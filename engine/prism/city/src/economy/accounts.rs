@@ -93,6 +93,15 @@ pub(crate) fn sum(balances: &Balances) -> i64 {
     households + landlords + utilities + lenders + municipal + region
 }
 
+/// What banks ask of a firm, and how much they trust it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Credit {
+    /// What it pays for its debts at a settlement, as a share of them.
+    pub interest: f64,
+    /// For so many cents of them the city vouches, so banks lend it that much more.
+    pub cover: i64,
+}
+
 impl Ledger {
     /// Gives the saved accounts to their firms, which must be all that are open.
     pub fn load<'a>(
@@ -190,8 +199,7 @@ impl Ledger {
         }
     }
 
-    /// Books what a firm earned and spent, and lends it what it lacks. `interest` is what it
-    /// pays for its debts, as a share of them.
+    /// Books what a firm earned and spent, and lends it what it lacks.
     pub fn settle(
         &mut self,
         firm: &mut Firm,
@@ -199,7 +207,7 @@ impl Ledger {
         tax_rate: f64,
         profit_rate: &ProfitRate,
         support: &Support,
-        interest: f64,
+        Credit { interest, cover }: Credit,
     ) -> Verdict {
         let sector = firm.sector();
         let mut account = firm
@@ -263,7 +271,7 @@ impl Ledger {
         account.revenue += lines.revenue;
         account.profit += profit(&lines);
 
-        let verdict = if account.debt > most_debt(firm, sector) {
+        let verdict = if account.debt > most_debt(firm, sector) + cover {
             self.insolvencies += 1;
             Verdict::Insolvent
         } else {
@@ -344,13 +352,18 @@ impl Ledger {
         jobs + added
     }
 
-    /// Closes an account. Cash pays the debts first, and owners get the rest.
-    pub fn close(&mut self, account: Account) {
+    /// Closes an account. Cash pays the debts first, and owners get the rest. The city vouched
+    /// for so many cents of the debts. Returns what it has to pay.
+    pub fn close(&mut self, account: Account, cover: i64) -> i64 {
         let mut account = account;
         let cash = account.cash;
         self.repay(&mut account, cash);
-        self.written_off += account.debt;
+        let paid = i64::min(account.debt, cover);
+        self.balances.municipal -= paid;
+        self.balances.lenders += paid;
+        self.written_off += account.debt - paid;
         self.balances.households += account.cash;
+        paid
     }
 }
 
@@ -485,6 +498,11 @@ fn add(sum: &mut Statement, lines: &Statement) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const USUAL: Credit = Credit {
+        interest: INTEREST,
+        cover: 0,
+    };
     use crate::economy::banks::INTEREST;
     use prism_domain::economy::{Commodity, FirmStatus};
 
@@ -520,7 +538,7 @@ mod tests {
                 0.1,
                 &ProfitRate::default(),
                 &Support::default(),
-                INTEREST,
+                USUAL,
             ),
             Verdict::Solvent(10)
         );
@@ -536,7 +554,7 @@ mod tests {
                 0.1,
                 &ProfitRate::default(),
                 &Support::default(),
-                INTEREST,
+                USUAL,
             ),
             Verdict::Insolvent
         );
@@ -545,7 +563,7 @@ mod tests {
         assert!(account.debt > 0);
         assert_eq!(total(&ledger, &firm), 0);
 
-        ledger.close(firm.account.take().unwrap());
+        ledger.close(firm.account.take().unwrap(), 0);
         assert_eq!(ledger.written_off, account.debt);
         assert_eq!(total(&ledger, &firm), 0);
     }
@@ -566,7 +584,7 @@ mod tests {
             0.1,
             &ProfitRate::default(),
             &Support::default(),
-            INTEREST,
+            USUAL,
         );
         let account = firm.account.unwrap();
         let rent = account.last.rent;
@@ -583,7 +601,7 @@ mod tests {
             0.1,
             &ProfitRate::default(),
             &Support::default(),
-            INTEREST,
+            USUAL,
         );
         let last = firm.account.unwrap().last;
         assert_eq!(profit(&last), -12_000 - last.rent - last.interest);
@@ -660,7 +678,7 @@ mod tests {
                 0.1,
                 &ProfitRate::default(),
                 &Support::default(),
-                INTEREST,
+                USUAL,
             );
             let last = firm.account.unwrap().last;
             assert!(profit(&last) > 0, "{kind:?}: {last:?}");
@@ -682,7 +700,7 @@ mod tests {
             0.0,
             &ProfitRate::default(),
             &Support::default(),
-            INTEREST,
+            USUAL,
         );
         assert_eq!(firm.account.unwrap().stock, Some(48_000));
     }
@@ -695,7 +713,7 @@ mod tests {
         };
         for _ in 0..times {
             let none = (ProfitRate::default(), Support::default());
-            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1, INTEREST);
+            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1, USUAL);
         }
         firm
     }
@@ -769,7 +787,7 @@ mod tests {
                 0.0,
                 &ProfitRate::default(),
                 &Support::default(),
-                INTEREST,
+                USUAL,
             ),
             Verdict::Solvent(6)
         );
@@ -781,7 +799,7 @@ mod tests {
                 0.0,
                 &ProfitRate::default(),
                 &Support::default(),
-                INTEREST,
+                USUAL,
             ),
             Verdict::Solvent(4)
         );
@@ -801,5 +819,30 @@ mod tests {
         };
         assert_eq!(jobs_with(cents(needed) + 1), 10);
         assert_eq!(jobs_with(cents(needed) - 2), 8);
+    }
+
+    #[test]
+    fn a_firm_can_owe_more_if_the_city_vouches_for_it_and_the_city_pays_that() {
+        let bad = Financials {
+            input_cost: 400.0,
+            ..Financials::default()
+        };
+        let end = |cover| {
+            let (mut ledger, mut firm) = (Ledger::default(), shop());
+            let (tax, help) = (ProfitRate::default(), Support::default());
+            let verdict =
+                ledger.settle(&mut firm, &bad, 0.1, &tax, &help, Credit { cover, ..USUAL });
+            let account = firm.account.take().unwrap();
+            let paid = ledger.close(account, cover);
+            assert_eq!(total(&ledger, &firm), 0);
+            assert_eq!(ledger.balances.municipal, -paid);
+            assert_eq!(ledger.written_off, account.debt - paid);
+            (verdict, paid, account.debt)
+        };
+        assert_eq!(end(0).0, Verdict::Insolvent);
+        assert_eq!(end(10_000).1, 10_000);
+        let (verdict, paid, debt) = end(100_000);
+        assert!(matches!(verdict, Verdict::Solvent(_)));
+        assert_eq!(paid, debt, "no more than the firm owes");
     }
 }

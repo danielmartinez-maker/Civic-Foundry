@@ -2,7 +2,9 @@
 
 use prism_city::city::City;
 use prism_city::elections::next_after;
-use prism_city::referendums::{Question, Referendum, ReferendumRefusal, day_of, has_passed, price};
+use prism_city::referendums::{
+    Question, REBUFF, Referendum, ReferendumRefusal, TalkRefusal, day_of, has_passed, price,
+};
 
 use super::elections::{months, share};
 use crate::numbers::{dollars, grouped};
@@ -85,6 +87,37 @@ pub fn why_not(city: &City, question: Question, refusal: ReferendumRefusal) -> S
             format!("A referendum costs {price}. The city does not have that much.")
         }
     }
+}
+
+/// What a campaign for a yes would cost and bring, or how it goes.
+pub fn campaign(city: &City) -> Result<String, String> {
+    let coming = city.elections().referendums().coming();
+    let now = |has_campaign| {
+        let opinion = coming.and_then(|it| city.opinion_spoken(it.question, has_campaign).city);
+        opinion.map_or_else(String::new, |it| {
+            share(it.votes_for, it.votes_for + it.votes_against)
+        })
+    };
+    let price = city.talk_price().map_err(|why| match why {
+        TalkRefusal::NoVote => {
+            "Before a vote, the mayor can speak for a yes. That wins votes, but costs trust if residents say no.".to_owned()
+        }
+        TalkRefusal::Underway => format!(
+            "The mayor speaks for a yes. If they voted today: {} yes, and {} without that.",
+            now(true),
+            now(false)
+        ),
+        TalkRefusal::InsufficientFunds => {
+            "The city does not have enough money to speak for a yes.".to_owned()
+        }
+    })?;
+    Ok(format!(
+        "To speak for a yes costs {}. If they voted today: {} yes, not {}. If they say no anyway, the mayor loses {} of the voters until the next election.",
+        dollars(price, 0),
+        now(true),
+        now(false),
+        share(REBUFF, 1.0)
+    ))
 }
 
 /// How residents voted. `None` if they have not yet.
@@ -190,6 +223,13 @@ mod tests {
             "Residents vote on taxes up to 2 points higher in 3 months."
         );
         assert_eq!((answers(&city), news(&city)), (String::new(), None));
+        let text = campaign(&city).unwrap();
+        assert!(text.contains("loses 3% of the voters"), "{text}");
+        let mut spoken = city.clone();
+        spoken.speak_for_a_yes().unwrap();
+        let text = campaign(&spoken).unwrap_err();
+        assert!(text.starts_with("The mayor speaks for a yes."), "{text}");
+        assert!(campaign(&fine).unwrap_err().starts_with("Before a vote"));
 
         let mut city = voted(city, 30, 20);
         let told = |city: &City| {

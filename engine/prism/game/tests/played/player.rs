@@ -26,19 +26,25 @@ use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
 use prism_city::rent_limit::Rise;
+use prism_city::rescue::Condition;
 use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::tariffs::SocialTariff;
+use prism_city::taxis::Licenses;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
+use prism_domain::car_tax::CarRate;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::emission_tax::EmissionRate;
+use prism_domain::fields::Crops;
 use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
 use prism_domain::subsidies::{MovingHelp, Trade};
 use prism_domain::transit::{StopKind, TransitMode};
+use prism_domain::wage_tax::WageRate;
+use prism_domain::woods::Cutting;
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
 use prism_game::preview;
@@ -290,7 +296,13 @@ fn plan_festival(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let park = pick(random, &parks).ok_or("no park")?;
     let date = pick(random, &days(city.tick)).ok_or("no date")?;
     let price = pick(random, &PRICES).ok_or("no price")?;
+    if city.festivals().planned().is_some() && price == 20 {
+        return city.call_off_festival().map(|_| ()).map_err(refusal);
+    }
     let done = city.plan_festival(park, date, price);
+    if done.is_ok() {
+        city.repeat_festival(price == 5).map_err(refusal)?;
+    }
     done.map(|_| ()).map_err(refusal)
 }
 
@@ -465,7 +477,9 @@ fn tax_emissions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
         EmissionRate::Medium,
         EmissionRate::High,
     ];
-    city.tax_emissions(rates[random.next_below(4)]);
+    let chosen = random.next_below(4);
+    city.tax_emissions(rates[chosen]);
+    city.tax_cars([CarRate::None, CarRate::Low, CarRate::High][chosen % 3]);
     Ok(())
 }
 
@@ -510,7 +524,14 @@ fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 }
 
 fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.pay_family_doctors(random.next_below(2) == 0);
+    let are_paid = random.next_below(2) == 0;
+    city.pay_family_doctors(are_paid);
+    city.build_internet(are_paid);
+    city.license_taxis(match (are_paid, city.tick % 2) {
+        (false, _) => Licenses::None,
+        (true, 0) => Licenses::Few,
+        (true, _) => Licenses::Many,
+    });
     Ok(())
 }
 
@@ -589,6 +610,8 @@ fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 
 fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let fee = pick(random, &TUITIONS).ok_or("no fee")?;
+    city.offer_scholarships(fee > TUITIONS[1])
+        .map_err(refusal)?;
     city.set_tuition(fee).map_err(refusal)
 }
 
@@ -604,6 +627,8 @@ fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 
 fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.light_parks(!city.has_park_lights());
+    city.pay_charging_points(city.has_park_lights());
+    city.pay_warnings(!city.has_park_lights());
     Ok(())
 }
 
@@ -673,7 +698,37 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 }
 
 fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.plant_street_trees(random.next_below(3) != 0);
+    let are_planted = random.next_below(3) != 0;
+    city.plant_street_trees(are_planted);
+    city.offer_park_programs(are_planted);
+    city.clean_ground(are_planted);
+    city.sell_licences(are_planted);
+    city.warn_each_other(are_planted);
+    city.keep_service_tunnels(are_planted);
+    city.lease_fields(if are_planted {
+        Crops::Grain
+    } else {
+        Crops::Rotation
+    });
+    city.water_fields(are_planted);
+    city.cut_woods(if are_planted {
+        Cutting::Careful
+    } else {
+        Cutting::None
+    });
+    city.offer_debt_advice(are_planted);
+    // Refused if it owes too much.
+    let _ = city.keep_debt_rule(are_planted);
+    city.run_image_campaign(are_planted);
+    city.raise_apprentice_wages(are_planted);
+    city.tax_wages(if are_planted {
+        WageRate::High
+    } else {
+        WageRate::None
+    });
+    city.agree_on_fire_aid(are_planted);
+    city.vouch_for_loans(are_planted);
+    city.run_city_radio(!are_planted);
     Ok(())
 }
 
@@ -725,6 +780,10 @@ fn watch_city_hall(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
     let is_yes = random.next_below(2) == 0;
     if city.oversight().scandal().is_none() {
         city.pay_auditors(is_yes);
+        // Not each time: most often, there is nobody to take to court.
+        if is_yes && city.trial_offer().is_ok() {
+            return city.sue_for_fraud().map_err(refusal);
+        }
         Ok(())
     } else if is_yes {
         city.admit_fraud().map(|_| ()).map_err(refusal)
@@ -1009,13 +1068,15 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         let points = pick(random, &POINTS).ok_or("no points")?;
         Question::Taxes { points }
     };
-    city.call_referendum(question).map(|_| ()).map_err(refusal)
+    city.call_referendum(question).map_err(refusal)?;
+    city.speak_for_a_yes().map(|_| ()).map_err(refusal)
 }
 
 /// What only a city without money can do, or one that the region helped.
 fn use_rescue(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    let result = match random.next_below(3) {
-        0 => city.accept_rescue(),
+    let result = match random.next_below(4) {
+        0 => city.accept_rescue(Condition::Taxes),
+        3 => city.accept_rescue(Condition::Services),
         1 => city.repay_rescue(),
         _ => city.default_on_bonds(),
     };

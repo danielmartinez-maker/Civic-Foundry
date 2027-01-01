@@ -42,6 +42,26 @@ pub struct SavedEnd {
     /// The money that the city got back.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub returned: f64,
+    /// What those who took it still have, if the city knows them and did not go to court.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub missing: f64,
+}
+
+/// The city is in court against those who took money.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedTrial {
+    pub since: u64,
+    /// What it wants back.
+    pub claim: f64,
+}
+
+/// How a trial ended.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedJudgment {
+    pub tick: u64,
+    /// The money that the city got back. Nothing if it lost.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub returned: f64,
 }
 
 /// The numbers are not checked here.
@@ -58,6 +78,11 @@ pub struct SavedOversight {
     /// How the last one ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<SavedEnd>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<SavedTrial>,
+    /// How the last trial ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judgment: Option<SavedJudgment>,
     /// The share of voters who turned against the mayor for it.
     #[serde(skip_serializing_if = "is_nothing")]
     pub distrust: f64,

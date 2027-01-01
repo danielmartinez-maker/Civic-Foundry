@@ -14,7 +14,7 @@ use crate::parks::ParkAccess;
 use crate::petitions::Petitions;
 use crate::press::Press;
 use crate::protests::Protests;
-use crate::referendums::Question;
+use crate::referendums::{CAMPAIGN_GAIN, Question};
 
 /// How satisfied everyone is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -59,7 +59,17 @@ impl City {
 
     /// The same, but votes are for or against what the mayor asks.
     pub fn opinion_on(&self, question: Question) -> PublicOpinion {
-        self.opinion_before(Ballot::Question(question), &self.votes_swung())
+        let coming = self.elections.referendums().coming();
+        let has_campaign = coming.is_some_and(|it| it.campaign && it.question == question);
+        self.opinion_spoken(question, has_campaign)
+    }
+
+    /// The same, if the mayor speaks for a yes, or does not.
+    pub fn opinion_spoken(&self, question: Question, has_campaign: bool) -> PublicOpinion {
+        let gain = if has_campaign { CAMPAIGN_GAIN } else { 0.0 };
+        let swings = self.votes_swung().into_iter().map(|it| it + gain);
+        let swings: Vec<_> = swings.collect();
+        self.opinion_before(Ballot::Question(question), &swings)
     }
 
     /// The same, if petitions and marches had won and lost these shares of the voters.
@@ -89,12 +99,14 @@ impl City {
 
     fn opinion_among(&self, ballot: Ballot, swings: &[f64], press: &Press) -> PublicOpinion {
         let places = &self.field_services.districts;
-        let trust = self.rescue.swing(self.tick) + press.swing(self.tick)
+        let trust = self.rescue.swing(self.tick)
+            + press.swing(self.tick) * self.city_radio().anger()
             - self.oversight.distrust()
+            - self.elections.referendums().rebuff()
             - self.reversals.doubt(self.tick)
             - self.appeals.envy(self.tick)
             + self.promise_swing();
-        let salience = press.salience(self.tick);
+        let salience = self.city_radio().calm(press.salience(self.tick));
         let annoyed = self.annoyed_districts();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let asked;

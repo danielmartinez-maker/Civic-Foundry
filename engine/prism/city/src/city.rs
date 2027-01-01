@@ -59,7 +59,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput};
 use crate::ecs::{Shared, Workers};
 use crate::elections::{Elections, is_within};
-use crate::emergencies::EmergencyKind;
+use crate::emergencies::{Course, EmergencyKind};
 use crate::emission_tax::EmissionTax;
 use crate::evictions::Evictions;
 use crate::family_allowance::FamilyAllowance;
@@ -119,7 +119,7 @@ use crate::rent_assistance::RentAssistance;
 use crate::rent_limit::RentLimit;
 use crate::reputation::Reputations;
 use crate::rescue::Rescue;
-use crate::research::{Effort, Research, boost};
+use crate::research::{Effort, Research};
 use crate::reserve_fund::ReserveFund;
 use crate::residents::{Moves, Residents};
 use crate::reversals::Reversals;
@@ -132,7 +132,7 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, FleetRefusal, Service, ServiceKind, Services};
+use crate::services::{DEPARTMENTS, Department, FleetRefusal, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::SewageCharges;
 use crate::shelters::Shelters;
@@ -169,6 +169,7 @@ pub mod abandonment;
 mod advertising;
 pub mod air;
 mod appeals;
+pub mod apprentice_wages;
 pub mod apprentices;
 mod areas;
 pub mod assessment;
@@ -179,9 +180,11 @@ pub mod brain_drain;
 mod breakdowns;
 pub mod building;
 mod building_code;
+pub mod car_tax;
 mod carbon;
 mod casualties;
 mod chronicle;
+pub mod city_radio;
 mod college;
 mod community;
 mod compensation;
@@ -192,6 +195,8 @@ mod credit_history;
 mod crowds;
 mod culture;
 mod deadlines;
+pub mod debt_advice;
+pub mod debt_rule;
 mod demography;
 mod difficulty;
 pub mod droughts;
@@ -199,12 +204,14 @@ pub mod earthquakes;
 pub mod earthworks;
 pub mod edits;
 mod elections;
+pub mod electric_cars;
 mod emission_tax;
 mod evictions;
 mod family_allowance;
 pub mod family_doctors;
 mod features;
 mod festivals;
+pub mod fire_aid;
 mod firm_moves;
 mod flood_insurance;
 mod floods;
@@ -213,6 +220,7 @@ pub mod founding;
 mod funerals;
 mod goals;
 mod grants;
+pub mod ground_cleaning;
 mod groundwater;
 pub mod hearings;
 mod heat_waves;
@@ -220,12 +228,16 @@ mod heating;
 mod heritage;
 #[cfg(test)]
 mod household_money;
+pub mod image_campaign;
 pub mod insight;
 mod inspections;
+pub mod internet;
 mod justice;
+mod land_use;
 mod leaving;
 mod levels;
 mod libraries;
+pub mod loan_guarantees;
 mod local;
 mod long_illness;
 pub mod minimum_wage;
@@ -239,6 +251,7 @@ mod opinion;
 mod outlook;
 mod oversight;
 pub mod park_lights;
+pub mod park_programs;
 mod park_wear;
 mod parking;
 mod passes;
@@ -262,10 +275,12 @@ pub mod rent_limit;
 mod reputation;
 mod rescue;
 mod research;
+pub mod research_licences;
 mod reserve_fund;
 mod reversals;
 mod saving;
 mod seasons;
+pub mod service_tunnels;
 mod sewage_charges;
 mod shelters;
 mod shortages;
@@ -283,8 +298,11 @@ pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
+pub mod taxis;
 mod tick;
 pub mod utility_corridors;
+pub mod wage_tax;
+pub mod warnings;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
 mod water_reuse_tests;
@@ -906,6 +924,10 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let mut aided = features.fire_aid.calls().iter();
+        if !aided.all(|call| field_services.is_burning(call)) {
+            return Err(CityError::Damaged("fire_aid"));
+        }
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let culture = Culture::load(saved.culture, districts)?;
@@ -1201,7 +1223,16 @@ impl City {
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.services.set_local_funding(city.areas.funding());
+        let budgets = DEPARTMENTS.map(|it| city.services.funding(it));
+        city.follow_region();
+        if budgets != DEPARTMENTS.map(|it| city.services.funding(it)) {
+            return Err(CityError::Damaged("rescue"));
+        }
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
+        let mut loans = city.features.loan_guarantees.loans().keys();
+        if !loans.all(|&number| city.economy.knows_firm(number)) {
+            return Err(CityError::Damaged("loan_guarantees"));
+        }
         if !city.has_known_owners() {
             return Err(CityError::Damaged("property"));
         }
@@ -1616,7 +1647,9 @@ impl City {
         }
         let water = &self.world.terrain().surface_water;
         let receiver = &self.world.hydrology().receiver;
+        let taken = self.dirt_taken();
         self.soil.pass_month(
+            taken,
             |cell| water[cell] != 0,
             |cell| usize::try_from(receiver[cell]).ok(),
         );
@@ -1944,6 +1977,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
+        self.bring_fire_aid(tick);
         self.field_services.step(
             (
                 &self.cores,
@@ -1955,7 +1989,10 @@ impl City {
             ),
             &mut self.junctions,
             &mut self.services,
-            |cell| self.buildings.in_use(cell),
+            Course {
+                used: |cell| self.buildings.in_use(cell),
+                aided: self.features.fire_aid.calls(),
+            },
             &mut self.obstructions,
             tick,
         );
@@ -2086,8 +2123,9 @@ impl City {
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
+            guarantees: &self.features.loan_guarantees,
             specialties: &self.specialties,
-            research: boost(self.research.knowledge()),
+            research: self.research_boost(),
             trust: self.appeals.trust(tick),
             cores,
             import_limits: &|cell, capacity| {
@@ -2108,6 +2146,9 @@ impl City {
         self.subsidies.owe(given as f64 / 100.0);
         let taxed = after.emission_tax - before.emission_tax;
         self.emission_tax.collect(taxed as f64 / 100.0);
+        let called = self.economy.take_called();
+        self.features.loan_guarantees.owe(called as f64 / 100.0);
+        self.follow_loans(tick);
     }
 
     pub fn market(&self) -> &Market {
@@ -2244,7 +2285,8 @@ impl City {
         let guests: Vec<_> = hotels
             .map(|(cell, it)| (cell, f64::from(it.guests())))
             .collect();
-        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, upkeep)
+        let care = (upkeep, self.park_programs().worth());
+        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, care)
     }
 
     /// How many live in each cell, in the order of the cells.
@@ -2354,8 +2396,9 @@ impl City {
         let sites = self.sites();
         let sites: Vec<_> = homes(&sites).collect();
         let quotes = self.cores.each(&sites, |site| {
-            let lot =
-                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, leisure);
+            let place = self.plots.lot_at(site.cell)?;
+            let parks = self.park_worth(place, &leisure.parks);
+            let lot = self.lot_conditions(place, person_accessibility, leisure);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -2378,6 +2421,8 @@ impl City {
                     utility_ratio: lot.utility_ratio,
                     schools: access.map(|it| it.education),
                     clinics: access.map(|it| it.healthcare),
+                    parks: Some(parks),
+                    quiet: Some(1.0 - leisure.surroundings.noise(site.cell)),
                 },
             };
             Some((address, site.definition, quote))
@@ -2449,6 +2494,8 @@ impl City {
             fines: self.inspections.hand_over(),
             emissions: self.emission_tax.settle(),
             power: climate.power_sales,
+            cars: self.features.car_tax.settle(),
+            wages: self.features.wage_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: {
                 let bill = self.services.total_operating_cost()
@@ -2458,6 +2505,7 @@ impl City {
                     + self.flood_premium(self.flood_insurance.in_force())
                     + self.flu.settle()
                     + self.flu.laboratory_cost()
+                    + self.flu.agreement_cost()
                     + self.long_illness.settle();
                 self.settle_features(bill)
                     + self.justice.settle()
@@ -2562,7 +2610,9 @@ impl City {
     pub fn household_month(&self, number: u32) -> Option<HouseholdMonth> {
         let household = self.households.find(number)?;
         let cost = |home| self.market.cost_of(home);
-        self.households.month_of(household, self.incomes(), cost)
+        let others = self.other_money();
+        self.households
+            .month_of(household, self.incomes(), &others, cost)
     }
 
     /// Income, the costs of living and those of homes, for the month up to a tick.
@@ -2574,12 +2624,16 @@ impl City {
         self.public_homes.collect(self.public_rents(None));
         let families = self.allowance_cost(self.paid_allowance());
         self.family_allowance.owe(families);
-        let incomes = self.incomes();
+        let (incomes, others) = (self.incomes(), self.other_money());
         let (market, public_homes) = (&self.market, &self.public_homes);
         let cost = |home| market.cost_of(home);
         let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
         self.households
-            .settle_month(&self.cores, tick, incomes, cost, are_public);
+            .settle_month(&self.cores, tick, (incomes, &others), cost, are_public);
+        let month = self.households.books().month;
+        self.features.car_tax.collect(month.car_tax);
+        self.features.wage_tax.collect(month.wage_tax);
+        self.features.debt_advice.owe(month.debt_help);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();
@@ -2701,7 +2755,9 @@ impl City {
                 Consumer {
                     cell,
                     user: User::Building(definition),
-                    power_demand: definition.power_demand + cooling_demand(definition, celsius),
+                    power_demand: definition.power_demand
+                        + cooling_demand(definition, celsius)
+                        + self.electric_cars().charging(definition),
                     heat_demand: heat_demand(definition, celsius, age(cell)),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)

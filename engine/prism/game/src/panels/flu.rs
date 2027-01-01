@@ -2,8 +2,8 @@
 
 use prism_city::city::City;
 use prism_city::flu::{
-    CLOSES_AT, CLOSES_EARLY_AT, COST_PER_DOSE, EARLY_NOTICE, LABORATORY_PRICE, NOTICE, Outbreak,
-    SOLD_TO_FEWER, is_season,
+    AGREEMENT_PRICE, CLOSES_AT, CLOSES_EARLY_AT, COST_PER_DOSE, EARLY_NOTICE, FIRST_WITH_WARNING,
+    LABORATORY_PRICE, NOTICE, Outbreak, SOLD_TO_FEWER, WARNING, is_season,
 };
 use prism_domain::flu::Distance;
 
@@ -117,6 +117,20 @@ pub fn laboratory(city: &City) -> String {
     )
 }
 
+/// What the cities of the region do for each other, and what it costs.
+pub fn agreement(city: &City) -> String {
+    let (price, earlier) = (money(AGREEMENT_PRICE), ticks(WARNING));
+    let fewer = percent(1.0 - FIRST_WITH_WARNING);
+    if city.flu().has_agreement() {
+        return format!(
+            "The cities of the region warn each other, for {price} a month. People know of the flu {earlier} earlier, and it reaches {fewer} fewer buildings at first."
+        );
+    }
+    format!(
+        "For {price} a month, the cities of the region would warn each other. People would know of the flu {earlier} earlier, and it would reach {fewer} fewer buildings at first."
+    )
+}
+
 /// What vaccinations do and cost.
 pub fn vaccinations(city: &City) -> String {
     let dose = money(COST_PER_DOSE);
@@ -175,6 +189,18 @@ mod tests {
         city.run_laboratory(true);
         assert!(laboratory(&city).starts_with("People hear of the flu 180 ticks before"));
         assert!(distance(&city).contains("while 1%"));
+    }
+
+    #[test]
+    fn players_read_what_cities_do_for_each_other() {
+        let mut city = City::living().ok().unwrap();
+        let text = agreement(&city);
+        assert!(
+            text.contains("would warn each other") && text.contains("60% fewer"),
+            "{text}"
+        );
+        city.warn_each_other(true);
+        assert!(agreement(&city).starts_with("The cities of the region warn each other, for $300"));
     }
 
     #[test]

@@ -20,6 +20,9 @@ pub struct SavedReferendum {
     /// When the mayor called it.
     pub tick: u64,
     pub question: Question,
+    /// Whether the mayor spoke for a yes. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub campaign: bool,
     /// Absent until residents have voted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<SavedVote>,

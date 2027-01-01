@@ -8,7 +8,8 @@ use crate::elections::{
 use crate::opinion::Concern;
 use crate::opponents::name;
 use crate::referendums::{
-    Question, REFERENDUM, Referendum, ReferendumRefusal, day_of, is_question, price, raised,
+    Question, REFERENDUM, Referendum, ReferendumRefusal, TalkRefusal, day_of, is_question, price,
+    raised, talk_price,
 };
 
 const TICKS_PER_MONTH: u64 = 50;
@@ -208,6 +209,29 @@ impl City {
         self.elections.referendums_mut().call(self.tick, question);
         Ok(price)
     }
+
+    /// What it costs now to speak for a yes in the next vote, or why that cannot be.
+    pub fn talk_price(&self) -> Result<f64, TalkRefusal> {
+        let coming = self.elections.referendums().coming();
+        if coming.ok_or(TalkRefusal::NoVote)?.campaign {
+            return Err(TalkRefusal::Underway);
+        }
+        let adults = self.public_opinion().city.map(|it| it.adults);
+        let price = talk_price(adults.ok_or(TalkRefusal::NoVote)?);
+        if price > self.treasury.balance() {
+            return Err(TalkRefusal::InsufficientFunds);
+        }
+        Ok(price)
+    }
+
+    /// Pays for a campaign for a yes, or changes nothing. Returns the price.
+    pub(super) fn do_speak_for_a_yes(&mut self) -> Result<f64, TalkRefusal> {
+        let price = self.talk_price()?;
+        let paid = self.treasury.try_debit(price, REFERENDUM.to_owned());
+        paid.map_err(|_| TalkRefusal::InsufficientFunds)?;
+        self.elections.referendums_mut().speak();
+        Ok(price)
+    }
 }
 
 #[cfg(test)]
@@ -261,6 +285,50 @@ mod tests {
         run(&mut city, TICKS_PER_TERM);
         assert!(!is_won(city.elections.results().last().unwrap()));
         city
+    }
+
+    #[test]
+    fn a_campaign_for_a_yes_wins_votes_and_costs_trust_if_it_fails() {
+        let mut city = beaten();
+        let question = Question::Bonds;
+        assert_eq!(city.speak_for_a_yes(), Err(TalkRefusal::NoVote));
+        city.call_referendum(question).unwrap();
+        let share = |city: &City| {
+            let it = city.opinion_on(question).city.unwrap();
+            it.votes_for / (it.votes_for + it.votes_against)
+        };
+        let (before, balance) = (share(&city), city.treasury.balance());
+        let price = city.speak_for_a_yes().unwrap();
+        assert_eq!(city.treasury.balance(), balance - price);
+        assert!(share(&city) > before, "{before}");
+        let minds = city.opinion_spoken(question, false).city.unwrap();
+        assert_eq!(
+            minds.votes_for / (minds.votes_for + minds.votes_against),
+            before
+        );
+        assert_eq!(city.speak_for_a_yes(), Err(TalkRefusal::Underway));
+        let day = day_of(city.tick);
+        run(&mut city, day - 20);
+        let mut loaded = City::load(&city.save_file().unwrap()).ok().unwrap();
+        run(&mut city, day);
+        run(&mut loaded, day);
+        assert_eq!(loaded.save_file().unwrap(), city.save_file().unwrap());
+        // Whatever they said: a no costs trust, and a yes does not.
+        let answered = |city: &City, yes: u64, no: u64| {
+            let mut save = serde_json::to_value(city.saved()).unwrap();
+            assert_eq!(save["referendums"][0]["campaign"], true);
+            let result = &mut save["referendums"][0]["result"];
+            (result["yes"], result["no"]) = (yes.into(), no.into());
+            City::load(save.to_string().as_bytes()).ok().unwrap()
+        };
+        let votes = |city: &City| city.public_opinion().city.unwrap().votes_for;
+        let (won, lost) = (answered(&city, 20, 10), answered(&city, 10, 20));
+        assert_eq!(won.elections().referendums().rebuff(), 0.0);
+        assert_eq!(
+            lost.elections().referendums().rebuff(),
+            crate::referendums::REBUFF
+        );
+        assert!(votes(&lost) < votes(&won));
     }
 
     #[test]

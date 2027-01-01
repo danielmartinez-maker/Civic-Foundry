@@ -169,6 +169,8 @@ impl City {
         AfterMonth "moves" => |city, tick| city.run_moves(tick, city.person_accessibility());
         EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         EarlyMonth "wear of parks" => |city, _| city.wear_parks();
+        EarlyMonth "research licences" => |city, _| city.sell_research();
+        EarlyMonth "fields and forests" => |city, _| city.work_the_land();
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandValues "values of land" => |city, tick| city.appraise_land(tick, city.person_accessibility());
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
@@ -207,6 +209,7 @@ impl City {
         EarlyMonth "goals" => |city, tick| city.review_goals(tick);
         Month "grants" => |city, tick| city.review_grants(tick);
         Month "petitions" => |city, tick| city.review_petitions(tick);
+        Month "festivals of each year" => |city, tick| city.plan_yearly_festival(tick);
         Month "appeals of firms" => |city, tick| city.review_appeals(tick);
         Month "protests" => |city, tick| city.review_protests(tick);
         Month "opponents" => |city, tick| city.review_opponents(tick);
@@ -335,6 +338,7 @@ impl City {
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
             incomes: self.incomes(),
             emissions: self.emission_rules(),
+            office_gain: self.internet().office_gain(),
         }
     }
 

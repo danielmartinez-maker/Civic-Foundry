@@ -4,13 +4,13 @@ Factories, gas power stations, cars and trucks, and waste depots make the air di
 
 **What makes it dirty.** Each source counts at the place where it is:
 
-| Source                                   | Counts  |
-| ---------------------------------------- | ------- |
-| A worker in a factory                    | 1       |
-| A unit of power from a gas station       | 0.6     |
-| A car or truck that is on the road       | 1       |
-| A waste depot                            | 40      |
-| Power from wind and sun, buses and trams | nothing |
+| Source                                                                            | Counts  |
+| --------------------------------------------------------------------------------- | ------- |
+| A worker in a factory                                                             | 1       |
+| A unit of power from a gas station                                                | 0.6     |
+| A car or truck that is on the road                                                | 1       |
+| A waste depot                                                                     | 40      |
+| Power from wind and sun, buses, trams and [electric cars](HIS03_ELECTRIC_CARS.md) | nothing |
 
 **Where it goes.** Dirt stays in the air for a while. In each tick:
 

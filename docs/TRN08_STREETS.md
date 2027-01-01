@@ -6,7 +6,7 @@
 - **Jams slow everyone.** The more vehicles are on a street, the slower they drive, but they never stand still for good: now and then one squeezes in.
 - **Trucks wait their turn.** They stand in the same queues at junctions as cars.
 - **Trams and BRT pass jams on wide streets.** They have lanes of their own on arterials and partly on collectors. On local streets they stand in the jam like a bus.
-- **Metro lines need tunnels.** Stations alone do not make a metro. The Transit panel says between which stations tunnels are missing and what they cost: $400 for each cell. **Dig tunnels** builds them, and trains leave right after.
+- **Metro lines need tunnels.** Stations alone do not make a metro. The Transit panel says between which stations tunnels are missing and what they cost: $400 for each cell, and [more in hard ground](SUB02_TUNNELS.md). **Dig tunnels** builds them, and trains leave right after.
 - **Lines and stops can go.** **Delete line** in the Transit panel ends a line, and Bulldoze removes a stop. Undo brings them back.
 
 ## Rules

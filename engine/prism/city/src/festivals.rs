@@ -29,6 +29,9 @@ const COST_PER_PLACE: f64 = 2.0;
 const PREPARATION: u64 = 100;
 /// How long before a festival visitors come for it.
 const EVE: u64 = 50;
+const YEAR: u64 = 600;
+/// The part of its cost that comes back if a festival is called off.
+const REFUND: f64 = 0.5;
 /// Places that bring as many visitors as a shop.
 const PLACES_PER_SIGHT: f64 = 20.0;
 
@@ -41,6 +44,8 @@ pub enum FestivalRefusal {
     /// Not one of the days, or not one of the prices.
     Terms,
     InsufficientFunds,
+    /// There is none to call off or to hold again.
+    NotPlanned,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +76,11 @@ pub fn places(kind: ParkKind) -> f64 {
     kind.definition().capacity
 }
 
+/// What comes back if one is called off.
+pub fn refund(kind: ParkKind) -> f64 {
+    REFUND * cost(kind)
+}
+
 /// What it costs to hold one.
 pub fn cost(kind: ParkKind) -> f64 {
     BASE_COST + COST_PER_PLACE * places(kind)
@@ -80,6 +90,7 @@ pub fn cost(kind: ParkKind) -> f64 {
 pub struct Festivals {
     planned: Option<Festival>,
     last: Option<PastFestival>,
+    yearly: Option<Festival>,
 }
 
 /// The days that the mayor can choose from. People travel only on some.
@@ -136,14 +147,13 @@ impl Festivals {
     ) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_day = |day: u64| day.is_multiple_of(TICKS_PER_ROUND);
-        let planned = saved.planned.map(|it| {
+        let [.., furthest] = days(tick);
+        let festival = |it: SavedFestival, from: u64, to: u64| {
             let cell = world.buildable_cell(it.x, it.y);
             let cell = cell.filter(|&cell| parks.at(cell).is_some());
             let cell = cell.ok_or(Invalid("festivals"))?;
-            let [.., furthest] = days(tick);
-            let is_right = is_day(it.tick)
-                && (tick + 1..=furthest).contains(&it.tick)
-                && PRICES.contains(&it.price);
+            let is_right =
+                is_day(it.tick) && (from..=to).contains(&it.tick) && PRICES.contains(&it.price);
             is_right
                 .then_some(Festival {
                     cell,
@@ -151,7 +161,12 @@ impl Festivals {
                     price: it.price,
                 })
                 .ok_or(Invalid("festivals"))
-        });
+        };
+        let planned = saved.planned.map(|it| festival(it, tick + 1, furthest));
+        // It is planned as soon as there is just enough time.
+        let yearly = saved
+            .yearly
+            .map(|it| festival(it, tick + PREPARATION + 1, furthest + YEAR));
         let last = saved.last.map(|it| {
             let room = PARKS.map(places).into_iter().fold(0.0, f64::max);
             let is_right = is_day(it.tick)
@@ -169,23 +184,26 @@ impl Festivals {
         Ok(Self {
             planned: planned.transpose()?,
             last: last.transpose()?,
+            yearly: yearly.transpose()?,
         })
     }
 
     /// `None` if there never was one, so that such a save is as it was before.
     pub(crate) fn saved(&self, width: usize) -> Option<SavedFestivals> {
+        let festival = |it: Festival| SavedFestival {
+            x: (it.cell % width) as f64,
+            y: (it.cell / width) as f64,
+            tick: it.tick,
+            price: it.price,
+        };
         let saved = SavedFestivals {
-            planned: self.planned.map(|it| SavedFestival {
-                x: (it.cell % width) as f64,
-                y: (it.cell / width) as f64,
-                tick: it.tick,
-                price: it.price,
-            }),
+            planned: self.planned.map(festival),
             last: self.last.map(|it| SavedPastFestival {
                 tick: it.tick,
                 people: it.people,
                 price: it.price,
             }),
+            yearly: self.yearly.map(festival),
         };
         (saved != SavedFestivals::default()).then_some(saved)
     }
@@ -202,9 +220,40 @@ impl Festivals {
         self.planned = Some(festival);
     }
 
+    /// The next one that is held again, if it is not planned yet.
+    pub fn yearly(&self) -> Option<Festival> {
+        self.yearly
+    }
+
+    /// Holds the festival that is planned again each year from now on, or no longer.
+    pub(crate) fn repeat(&mut self, is_yearly: bool) -> Result<(), FestivalRefusal> {
+        self.yearly = if is_yearly {
+            let it = self.planned.ok_or(FestivalRefusal::NotPlanned)?;
+            let tick = it.tick + YEAR;
+            Some(Festival { tick, ..it })
+        } else {
+            None
+        };
+        Ok(())
+    }
+
+    /// The one of this year, when it is time to prepare it. The one after that is a year
+    /// later.
+    pub(crate) fn next_yearly(&mut self, tick: u64) -> Option<Festival> {
+        let due = self.yearly.filter(|it| it.tick <= tick + PREPARATION)?;
+        let tick = due.tick + YEAR;
+        self.yearly = Some(Festival { tick, ..due });
+        Some(due)
+    }
+
+    pub(crate) fn call_off(&mut self) {
+        self.planned = None;
+    }
+
     /// There is no festival without its park.
     pub(crate) fn cancel_at(&mut self, cell: usize) {
         self.planned = self.planned.filter(|it| it.cell != cell);
+        self.yearly = self.yearly.filter(|it| it.cell != cell);
     }
 
     /// The one that is held in a tick.

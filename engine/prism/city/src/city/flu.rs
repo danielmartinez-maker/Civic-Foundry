@@ -29,6 +29,11 @@ impl City {
         self.flu.run_laboratory(runs);
     }
 
+    /// Agrees with the other cities of the region to warn each other, or ends that.
+    pub(super) fn do_warn_each_other(&mut self, is_agreed: bool) {
+        self.flu.agree(is_agreed);
+    }
+
     /// Closes schools, or also a part of the workplaces, whenever many are ill.
     pub(super) fn do_keep_distance(&mut self, distance: Distance) {
         self.flu.keep_distance(distance);
@@ -178,6 +183,33 @@ mod tests {
         }
         assert_eq!(known[0].unwrap() + 60, known[1].unwrap());
         assert!(ill[0] > 0.0 && ill[0] < ill[1], "{ill:?}");
+    }
+
+    #[test]
+    fn cities_that_warn_each_other_know_earlier_and_fewer_fall_ill_at_first() {
+        let mut with = City::living().ok().unwrap();
+        let mut without = with.clone();
+        with.warn_each_other(true);
+        let mut known = [None; 2];
+        let mut first = [None; 2];
+        while with.tick < 2_500 && first.iter().any(Option::is_none) {
+            for (at, city) in [&mut with, &mut without].into_iter().enumerate() {
+                city.step().unwrap();
+                if city.coming_flu().is_some() {
+                    known[at].get_or_insert(city.tick);
+                }
+                let sick = city.flu_report().sick;
+                if sick > 0.0 {
+                    first[at].get_or_insert(sick);
+                }
+            }
+        }
+        assert_eq!(known[0].unwrap() + crate::flu::WARNING, known[1].unwrap());
+        assert!(first[0].unwrap() < first[1].unwrap(), "{first:?}");
+        let save = serde_json::to_value(with.saved()).unwrap();
+        assert_eq!(save["flu"]["agreement"], true);
+        let loaded = City::load(save.to_string().as_bytes()).ok().unwrap();
+        assert!(loaded.flu().has_agreement());
     }
 
     #[test]

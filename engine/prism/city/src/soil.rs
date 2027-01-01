@@ -88,16 +88,17 @@ impl Soil {
         }
     }
 
-    /// The end of a month. Some fades, and some runs downhill. `downhill` is the next cell,
+    /// The end of a month. Crews take a share, some fades, and some runs downhill. `downhill` is the next cell,
     /// if there is one.
     pub(crate) fn pass_month(
         &mut self,
+        taken: f64,
         is_water: impl Fn(usize) -> bool,
         downhill: impl Fn(usize) -> Option<usize>,
     ) {
         for (cell, dirt) in std::mem::take(&mut self.dirt) {
             let gone = if is_water(cell) { WASHES } else { FADES };
-            let left = dirt * (1.0 - gone);
+            let left = dirt * (1.0 - taken) * (1.0 - gone);
             let runs = left * RUNS_OFF;
             *self.dirt.entry(cell).or_default() += left - runs;
             if let Some(next) = downhill(cell) {
@@ -127,7 +128,7 @@ mod tests {
         soil.soak(0, 500);
         assert_eq!((soil.at(0), soil.at(1)), (0.5, 0.0));
         let month = |soil: &mut Soil| {
-            soil.pass_month(|cell| cell == 4, |cell| (cell < 4).then_some(cell + 1))
+            soil.pass_month(0.0, |cell| cell == 4, |cell| (cell < 4).then_some(cell + 1))
         };
         for _ in 0..5 {
             month(&mut soil);

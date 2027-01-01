@@ -21,5 +21,6 @@ pub mod slots;
 pub mod sound;
 mod street_directory;
 pub mod streets;
+pub mod tables;
 pub mod tools;
 pub mod undo;

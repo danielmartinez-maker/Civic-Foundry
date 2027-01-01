@@ -36,12 +36,19 @@ impl City {
         self.carbon.leave(self.tick)
     }
 
-    /// Counts what is on the road now. Trams burn nothing.
+    /// Counts what is on the road now. Trams and electric cars burn nothing.
     pub(super) fn count_traffic(&mut self) {
         let streets = self.traffic.streets().iter();
         let all = streets.fold(0.0, |sum, it| sum + it.weighted_vehicles);
         let trams = self.transit.load_of(TransitMode::Tram, &self.network);
-        self.carbon.count_traffic(all - trams);
+        let share = self.electric_cars().share();
+        let electric = if share > 0.0 {
+            let cars = self.traffic.on_the_road(&self.network);
+            share * cars.fold(0.0, |sum, (_, cars)| sum + cars)
+        } else {
+            0.0
+        };
+        self.carbon.count_traffic(all - trams - electric);
     }
 
     pub(super) fn settle_carbon(&mut self) -> Month {

@@ -330,10 +330,16 @@ mod tests {
     #[test]
     fn empty_homes_of_the_city_bring_nobody_to_it() {
         let (mut city, _) = town();
-        // Those who wait for a home leave.
-        city.households.flow = -(city.households().homeless() as i64);
         let shelter = city.shelters().list().next().unwrap().0;
         city.tear_down(shelter).unwrap();
+        // Those who wait for a home leave.
+        let all = city.households().enumerate().map(|(_, it)| it);
+        let waiting: Vec<_> = all
+            .filter(|it| it.home().is_none())
+            .map(|it| it.number)
+            .collect();
+        let people = city.households().homeless();
+        city.households.send_away(people, waiting.into_iter());
         months(&mut city, 1);
         assert_eq!(city.households().homeless(), 0.0);
         let lots: Vec<_> = city.lots().iter().map(|it| it.cell).collect();

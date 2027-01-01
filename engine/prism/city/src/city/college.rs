@@ -3,9 +3,11 @@
 use super::{City, PlaceRefusal};
 use crate::college::{
     CONSTRUCTION_COST, COURSES, Course, LABEL, NoSuchFee, NoSuchPlaces, Training, paid,
+    share_helped,
 };
 use crate::festivals::{Draw, audience};
 use crate::people::Education;
+use crate::research::NoCollege;
 
 /// What a fee would do today.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,8 +75,32 @@ impl City {
         let students = students.iter().fold(0.0, |sum, it| sum + it.1);
         Some(TuitionForecast {
             students,
-            saved: paid(dollars, students, college.places),
+            saved: paid(
+                dollars,
+                students * (1.0 - share_helped(dollars, self.on_scholarship())),
+                college.places,
+            ),
         })
+    }
+
+    /// Lets those from poor homes come for free from now on, or no longer.
+    pub(super) fn do_offer_scholarships(&mut self, are_offered: bool) -> Result<(), NoCollege> {
+        self.training.offer_scholarships(are_offered)
+    }
+
+    /// The share of the workers whom a scholarship would help.
+    pub fn poor_students(&self) -> f64 {
+        self.wealth().all.share()
+    }
+
+    /// The share of the workers who get a scholarship.
+    fn on_scholarship(&self) -> f64 {
+        let is_offered = self.training.college().is_some_and(|it| it.scholarships);
+        if is_offered {
+            self.poor_students()
+        } else {
+            0.0
+        }
     }
 
     /// What the city pays for it each month.
@@ -97,7 +123,9 @@ impl City {
         let count = workers.iter().map(|it| it.1).sum();
         let draw = Draw {
             shares: [1.0, 0.0],
-            ready: self.training.willing(course, count, tuition),
+            ready: self
+                .training
+                .willing(course, count, tuition, self.on_scholarship()),
         };
         let is_joined = self.joined_to(college.cell);
         let workers = workers.into_iter().filter(|it| is_joined(it.0));
@@ -107,6 +135,7 @@ impl City {
     /// Those who came learn. Some who learned before stop working.
     pub(super) fn hold_classes(&mut self, students: f64) {
         let workers = COURSES.map(|it| self.workers_for(it).iter().map(|it| it.1).sum());
-        self.training.teach(students, workers);
+        let poor = self.on_scholarship();
+        self.training.teach(students, workers, poor);
     }
 }

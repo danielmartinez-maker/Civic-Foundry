@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::breakdowns::{CareRefusal, Health, Perils, UtilityCare, luck, rush_price};
+use crate::breakdowns::{CareRefusal, Health, Perils, REPAIR_TICKS, UtilityCare, luck, rush_price};
 use crate::difficulty::trouble;
 use crate::floods::DEEP;
 use crate::utilities::WATER_CAPACITY;
@@ -74,13 +74,15 @@ impl City {
         let unpaid = 1.0 - self.services.payment_ratio();
         let seed = self.world.climate().seed;
         let trouble = trouble(self.difficulty);
+        let tunnels = *self.service_tunnels();
         let usual = Perils {
             trouble,
+            repair_ticks: tunnels.repair_ticks(REPAIR_TICKS),
             ..Perils::USUAL
         };
         let perils = self.storm().map_or(usual, |storm| Perils {
             storm: storm.strength,
-            repair_ticks: self.storm_crews.repair_ticks(),
+            repair_ticks: tunnels.repair_ticks(self.storm_crews.repair_ticks()),
             ..usual
         });
         let mut loads = BTreeMap::new();

@@ -2,8 +2,26 @@
 
 use super::City;
 use crate::banks::{Banks, Customers};
+use crate::economy::banks::{loss_everywhere, savings_interest};
+use crate::households::Others;
 
 impl City {
+    /// What savings earn in a year, as a share of them. Banks that lose loans pay less.
+    pub fn savings_interest(&self) -> f64 {
+        savings_interest(loss_everywhere(self.economy.sectors()))
+    }
+
+    /// What a month brings households and costs them, besides work, aid and their home.
+    pub(super) fn other_money(&self) -> Others {
+        Others {
+            interest: self.savings_interest(),
+            car_tax: crate::car_tax::price(self.car_tax().rate()),
+            cars: self.car_shares(),
+            wage_tax: crate::wage_tax::share(self.wage_tax().rate()),
+            debt_help: self.debt_advice().most(),
+        }
+    }
+
     pub fn banks(&self) -> Banks {
         let accounts = self.economy.firms().filter_map(|it| it.account);
         let firms = accounts.fold(Customers::default(), |sum, it| Customers {

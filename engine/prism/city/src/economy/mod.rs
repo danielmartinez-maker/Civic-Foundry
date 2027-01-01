@@ -39,7 +39,9 @@ use crate::Invalid;
 use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::definitions::Definitions;
-use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked, wear};
+use crate::economy::accounts::{
+    Account, Credit, Ledger, Verdict, WAGE_PER_JOB, profit, stocked, wear,
+};
 use crate::economy::clusters::{Cluster, Field, Trades};
 use crate::economy::directory::Directory;
 use crate::economy::firms::{
@@ -61,6 +63,7 @@ use crate::ecs::{Shared, Workers as Cores};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::junctions::Junctions;
+use crate::loan_guarantees::LoanGuarantees;
 use crate::neighbors::Neighbors;
 use crate::network::Network;
 use crate::people::Job;
@@ -80,7 +83,7 @@ const TICKS_PER_ORDERS: u64 = 100;
 /// When little else happens, as to find ways for all orders takes long. Homes leave in all ticks
 /// that are odd.
 const ORDERS_AT: u64 = 12;
-const TICKS_PER_SETTLEMENT: u64 = 250;
+pub(crate) const TICKS_PER_SETTLEMENT: u64 = 250;
 /// Shifts and settlements come shortly before a month ends, so that all is made, sold and paid
 /// when it does, and in a tick in which little else happens.
 const BEFORE_MONTH_ENDS: u64 = 8;
@@ -144,6 +147,9 @@ pub struct EconomyInput {
     /// What people earn, which firms pay.
     #[serde(skip)]
     pub incomes: Incomes,
+    /// How much more offices earn because of fast internet.
+    #[serde(skip)]
+    pub office_gain: f64,
 }
 
 /// What a firm finds where it is.
@@ -195,6 +201,8 @@ pub struct Surroundings<'a> {
     pub profit_rate: ProfitRate,
     /// What firms get from the city.
     pub support: Support,
+    /// The young firms that the city vouches for.
+    pub guarantees: &'a LoanGuarantees,
     /// What the city is known for.
     pub specialties: &'a Specialties,
     /// How much more factories make thanks to research, from 1.
@@ -285,9 +293,17 @@ pub struct Economy {
     clearing: Option<Arc<Clearing>>,
     /// Jobs that the people do not know of yet.
     hired: Option<Vec<Option<Job>>>,
+    /// What banks ask the city for since anyone took note of it, in cents.
+    called: i64,
 }
 
 impl Economy {
+    /// What banks ask the city for, since it vouched for firms that failed, in cents. It is
+    /// up to the caller to pay it.
+    pub fn take_called(&mut self) -> i64 {
+        std::mem::take(&mut self.called)
+    }
+
     /// `civic_staff` is how many residents work for the city.
     pub fn load(
         saved: SavedBusinesses,
@@ -375,6 +391,7 @@ impl Economy {
             civic_staff,
             clearing: None,
             hired: None,
+            called: 0,
         };
         loaded
             .are_shipments_consistent(&economy.inventories.cargo)
@@ -535,6 +552,17 @@ impl Economy {
     }
 
     /// The first firm of the right kind that has workers starts a trade.
+    #[cfg(test)]
+    pub(crate) fn turn_shops_into_offices(&mut self) {
+        for firm in self.firms.iter_mut() {
+            if firm.kind == FirmKind::RetailLocal {
+                (firm.kind, firm.trade) = (FirmKind::Office, Trade::of(FirmKind::Office));
+                firm.stocks = Default::default();
+            }
+        }
+        self.books.close(self.firms.iter());
+    }
+
     #[cfg(test)]
     pub(crate) fn take_up(&mut self, trade: &str) {
         let trade = self.definitions.trade(trade).unwrap();
@@ -945,7 +973,7 @@ impl Economy {
         };
         let was_open = firm.is_open();
         firm.close(tick, Trouble::Removed);
-        self.wind_up(number, was_open);
+        self.wind_up(number, was_open, 0);
         self.cancel_orders(&HashSet::from([number]));
     }
 
@@ -1254,6 +1282,7 @@ impl Economy {
             let tax_rate = tax_rate * (around.tax_factor)(firm.cell);
             let mut values = firm.financials.unwrap_or_default();
             let bought = values;
+            let cover = around.guarantees.cover(firm);
             // Only goods that are gone are a cost.
             values.input_cost -= stocked(firm) as f64 / 100.0;
             values.tax_cost = values.revenue * f64::max(0.0, tax_rate);
@@ -1273,9 +1302,12 @@ impl Economy {
                 values.operating_margin *= 1.0 - profit_rate.share_after(settlements);
             }
             let before = firm.account;
-            let interest = banks::interest_in(self.books.last(), firm.sector());
+            let credit = Credit {
+                interest: banks::interest_in(self.books.last(), firm.sector()),
+                cover,
+            };
             let verdict =
-                (self.ledger).settle(firm, &bought, tax_rate, profit_rate, support, interest);
+                (self.ledger).settle(firm, &bought, tax_rate, profit_rate, support, credit);
             count_settlement(&mut self.books, firm, before);
             firm.judge(&values, tick);
             match verdict {
@@ -1291,7 +1323,7 @@ impl Economy {
                 Verdict::Solvent(_) => {}
             }
             if firm.is_closed() {
-                self.wind_up(number, true);
+                self.wind_up(number, true, cover);
                 closed.insert(number);
             } else {
                 firm.financials = Some(Financials::default());
@@ -1311,8 +1343,9 @@ impl Economy {
             .cancel_if(|order| is_closed(order.destination.firm()) || is_closed(order.exporter));
     }
 
-    /// Ends the business of a closed firm, but for its orders.
-    fn wind_up(&mut self, number: FirmNumber, was_open: bool) {
+    /// Ends the business of a closed firm, but for its orders. The city vouches for so many
+    /// cents of its debts.
+    fn wind_up(&mut self, number: FirmNumber, was_open: bool, cover: i64) {
         let us = Partner::Firm(number);
         let ours = self
             .trucks
@@ -1330,12 +1363,14 @@ impl Economy {
             firm.financials = None;
             if let Some(account) = firm.account.take() {
                 let repaid = account.debt.min(account.cash);
-                flows.repaid += repaid;
-                flows.written_off += account.debt - repaid;
+                let called = cover.min(account.debt - repaid);
+                flows.earned += called;
+                flows.repaid += repaid + called;
+                flows.written_off += account.debt - repaid - called;
                 flows.paid_out += account.cash - repaid;
                 flows.scrapped += account.equipment;
                 flows.jobs_closed += u64::from(firm.job_capacity);
-                self.ledger.close(account);
+                self.called += self.ledger.close(account, cover);
             }
         }
         self.totals.closures += u64::from(was_open);
@@ -1487,7 +1522,7 @@ impl Economy {
                 had,
                 output,
             };
-            let sales = sales + output.fees;
+            let sales = sales + output.fees * (1.0 + input.office_gain);
             let (filters, emission_tax) = if is_manufacturer(firm.kind) {
                 let rules = &input.emissions;
                 let places = firm.job_capacity;
@@ -2751,6 +2786,7 @@ mod supplier_index_tests {
             trust: 0.0,
             profit_rate: ProfitRate::default(),
             support: Support::default(),
+            guarantees: &LoanGuarantees::default(),
             network: &network,
             groups: &groups,
             road_revision: 0,
@@ -2846,6 +2882,7 @@ mod supplier_index_tests {
             civic_staff: 0,
             clearing: None,
             hired: None,
+            called: 0,
         };
         run(indexed, &around);
     }
@@ -3532,6 +3569,7 @@ mod supplier_index_tests {
                 tax_rate: 0.0,
                 emissions: Default::default(),
                 incomes: Default::default(),
+                office_gain: 0.0,
             };
 
             let mut baseline = economy.clone();

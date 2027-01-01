@@ -2,7 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::definitions::{MOST_MODS, ModError};
-use prism_domain::mods::ModFile;
+use prism_domain::mods::{ModFile, NeededMod};
 
 use super::budget::plural;
 use super::rows::{Row, rows_html};
@@ -53,6 +53,14 @@ pub fn html(city: &City) -> String {
     )
 }
 
+fn wanted(needed: &NeededMod) -> String {
+    let id = &needed.id;
+    match &needed.version {
+        Some(version) => format!("the mod “{id}” from version {version} on"),
+        None => format!("the mod “{id}”"),
+    }
+}
+
 /// Why a mod cannot be used.
 pub fn why_not(error: &ModError) -> String {
     match error {
@@ -62,6 +70,18 @@ pub fn why_not(error: &ModError) -> String {
         }
         ModError::TooMany => format!("A city can have {MOST_MODS} mods at most."),
         ModError::Known(id) => format!("The city has the mod “{id}” already."),
+        ModError::Missing(needed) => {
+            format!("This mod needs {}, so add that one first.", wanted(needed))
+        }
+        ModError::Old { needed, has } => {
+            format!(
+                "This mod needs {}, but the city has version {has}.",
+                wanted(needed)
+            )
+        }
+        ModError::Conflict(new, there) => {
+            format!("The mod “{new}” cannot be in a city with the mod “{there}”.")
+        }
         ModError::Wrong { id, field, rule } => {
             format!("The mod has a mistake. “{field}” of “{id}” must be: {rule}.")
         }
@@ -113,5 +133,28 @@ mod tests {
         );
         let text = why_not(&read(b"{}").unwrap_err());
         assert!(text.contains("missing field"), "{text}");
+    }
+
+    #[test]
+    fn players_read_which_other_mod_is_missing_or_in_the_way() {
+        let needed = |version: Option<&str>| NeededMod {
+            id: "base".to_owned(),
+            version: version.map(str::to_owned),
+        };
+        let missing = why_not(&ModError::Missing(needed(None)));
+        assert_eq!(
+            missing,
+            "This mod needs the mod “base”, so add that one first."
+        );
+        let old = ModError::Old {
+            needed: needed(Some("2")),
+            has: "1.4".to_owned(),
+        };
+        assert_eq!(
+            why_not(&old),
+            "This mod needs the mod “base” from version 2 on, but the city has version 1.4."
+        );
+        let conflict = ModError::Conflict("new".to_owned(), "base".to_owned());
+        assert!(why_not(&conflict).contains("“new” cannot be in a city with the mod “base”"));
     }
 }

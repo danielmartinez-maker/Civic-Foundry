@@ -151,15 +151,20 @@ pub struct LivingQuality {
     pub schools: Option<f64>,
     #[serde(default)]
     pub clinics: Option<f64>,
+    /// What parks nearby are worth, and how quiet it is, if that is known.
+    #[serde(default)]
+    pub parks: Option<f64>,
+    #[serde(default)]
+    pub quiet: Option<f64>,
 }
 
 /// What matters more to a household of some age than to others when it looks for a home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taste {
     None,
-    /// Families want good schools.
+    /// Families want good schools, and parks.
     Schools,
-    /// Old people want medical help.
+    /// Old people want medical help, and quiet.
     Clinics,
     /// Young people who live alone want to be near jobs.
     Jobs,
@@ -170,6 +175,17 @@ pub const TASTES: [Taste; 4] = [Taste::None, Taste::Schools, Taste::Clinics, Tas
 
 /// How much better or worse a home is that has all or nothing of what somebody wants.
 const TASTE: f64 = 0.1;
+/// How much of that is for parks or quiet, next to schools or medical help.
+const SECOND: f64 = 0.3;
+
+/// How much there is of the first wish together with the second. What is not known does not
+/// count.
+fn both(first: Option<f64>, second: Option<f64>) -> Option<f64> {
+    match (first.map(clamp01), second.map(clamp01)) {
+        (Some(first), Some(second)) => Some((1.0 - SECOND) * first + SECOND * second),
+        (first, _) => first,
+    }
+}
 
 impl Taste {
     pub fn of(kind: HouseholdKind) -> Self {
@@ -190,6 +206,8 @@ impl LivingQuality {
             && self.utility_ratio.is_finite()
             && self.schools.is_none_or(f64::is_finite)
             && self.clinics.is_none_or(f64::is_finite)
+            && self.parks.is_none_or(f64::is_finite)
+            && self.quiet.is_none_or(f64::is_finite)
     }
 
     /// How much there is for each taste, from 0 to 1. What is not known is in the middle.
@@ -197,8 +215,8 @@ impl LivingQuality {
         TASTES.map(|taste| {
             let known = match taste {
                 Taste::None => None,
-                Taste::Schools => self.schools,
-                Taste::Clinics => self.clinics,
+                Taste::Schools => both(self.schools, self.parks),
+                Taste::Clinics => both(self.clinics, self.quiet),
                 Taste::Jobs => Some(self.person_accessibility),
             };
             known.map_or(0.5, clamp01)
@@ -661,6 +679,8 @@ impl Market {
                     utility_ratio: it.utilities,
                     schools: it.schools,
                     clinics: it.clinics,
+                    parks: it.parks,
+                    quiet: it.quiet,
                 },
             };
             let is_valid = quote.quality.is_finite()
@@ -699,6 +719,8 @@ impl Market {
             utilities: quote.quality.utility_ratio,
             schools: quote.quality.schools,
             clinics: quote.quality.clinics,
+            parks: quote.quality.parks,
+            quiet: quote.quality.quiet,
         });
         SavedHomePrices {
             interest_rate: self.interest_rate,

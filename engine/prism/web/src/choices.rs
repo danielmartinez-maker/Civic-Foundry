@@ -34,6 +34,10 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
     (r#"[data-action="extend-bond"]"#, "Bond term"),
     (r#"[data-action="accept-rescue"]"#, "Rescue loan"),
+    (
+        r#"[data-action="accept-rescue-saving"]"#,
+        "Rescue loan with savings",
+    ),
     (r#"[data-action="repay-rescue"]"#, "Rescue payment"),
     (r#"[data-action="default-on-bonds"]"#, "Default on bonds"),
     (r#"[data-action="apply-tax-scenario"]"#, "New tax rates"),
@@ -45,6 +49,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="start-campaign"]"#, "Campaign"),
     (r#"[data-action="give-promise"]"#, "Promise"),
     (r#"[data-action="call-referendum"]"#, "Referendum"),
+    (r#"[data-action="speak-for-yes"]"#, "Campaign for a yes"),
     (r#"[data-action="vote-on-bonds"]"#, "Council bond motion"),
     (r#"[data-action="apply-for-grant"]"#, "Grant application"),
     (r#"[data-action="accept-grant"]"#, "Grant"),
@@ -63,6 +68,7 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-action="admit-fraud"], [data-action="deny-fraud"]"#,
         "Answer to the scandal",
     ),
+    (r#"[data-action="sue-for-fraud"]"#, "Trial after the fraud"),
     (
         r#"[data-action="promise-petition"], [data-action="decline-petition"]"#,
         "Answer to the petition",

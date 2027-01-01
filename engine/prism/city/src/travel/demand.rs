@@ -77,7 +77,8 @@ struct BandHabits {
 }
 
 impl BandHabits {
-    fn of(band: Band) -> Self {
+    /// `kept` is the share of cars that the band keeps, see `car_tax`.
+    fn of(band: Band, kept: f64) -> Self {
         let shares = arriving_shares(band);
         let average = |value: &dyn Fn(usize) -> f64| {
             shares
@@ -99,7 +100,7 @@ impl BandHabits {
         let average_carless = shares.iter().enumerate().fold(0.0, |sum, (at, share)| {
             sum + share * (1.0 - reduced[at]) * carless(at)
         }) / mobile;
-        let without = 1.0 - car_ownership(band);
+        let without = 1.0 - car_ownership(band) * kept;
         Self {
             shopping: per_person(|habits| habits.shopping),
             reduced,
@@ -125,6 +126,22 @@ fn reduced_share(kind: HouseholdKind) -> f64 {
         + adults * REDUCED_ADULTS / 1000.0
         + seniors * REDUCED_SENIORS / 1000.0;
     reduced / people.count()
+}
+
+/// The share of households with a car, by band and by kind.
+pub(crate) type CarShares = [[f64; KINDS.len()]; BANDS.len()];
+
+/// The same if each band keeps this share of its cars. Who cannot walk far keeps all.
+pub(crate) fn car_shares(kept: [f64; 3]) -> CarShares {
+    let mut shares = CarShares::default();
+    for band in BANDS {
+        let habits = BandHabits::of(band, kept[band as usize]);
+        for (at, kind) in KINDS.into_iter().enumerate() {
+            let reduced = habits.reduced[at];
+            shares[band as usize][kind as usize] = reduced + (1.0 - reduced) * habits.cars[at];
+        }
+    }
+    shares
 }
 
 /// People of one kind in a building.
@@ -164,19 +181,27 @@ pub(crate) struct Demand {
     /// Shares of the bands among the residents of a building, and of the city.
     mixes: BTreeMap<usize, [f64; 3]>,
     city_mix: [f64; 3],
+    /// The share of cars that each band keeps.
+    kept: [f64; 3],
 }
 
 impl Demand {
     /// Knows how people travel from these cells. In a large city that is few of all in a tick.
-    pub fn of(households: &Households, cells: impl IntoIterator<Item = usize>) -> Self {
+    /// `kept` is the share of cars that each band keeps, see `car_tax`.
+    pub fn of(
+        households: &Households,
+        cells: impl IntoIterator<Item = usize>,
+        kept: [f64; 3],
+    ) -> Self {
         let cells = cells.into_iter().collect();
-        let bands = BANDS.map(BandHabits::of);
+        let bands = BANDS.map(|it| BandHabits::of(it, kept[it as usize]));
         let (mixes, city_mix) = mixes(households, &cells);
         Self {
             buildings: buildings(households, &bands, &cells),
             bands,
             mixes,
             city_mix,
+            kept,
         }
     }
 
@@ -191,7 +216,7 @@ impl Demand {
         let mix = self.mixes.get(&cell).unwrap_or(&self.city_mix);
         match self.buildings.get(&cell) {
             Some(building) if !self.is_usual(building, mix) => self.segments_of(building),
-            _ => usual_segments(mix),
+            _ => usual_segments(mix, self.kept),
         }
     }
 
@@ -247,14 +272,14 @@ impl Demand {
 }
 
 /// The travelers of a usual mix of households, with these shares of the bands.
-fn usual_segments(mix: &[f64; 3]) -> Vec<Segment> {
+fn usual_segments(mix: &[f64; 3], kept: [f64; 3]) -> Vec<Segment> {
     let mut segments = Vec::new();
     for (&band, share) in BANDS.iter().zip(mix) {
         let share = share * (1.0 - REDUCED_MOBILITY);
         if share <= 0.0 {
             continue;
         }
-        let cars = car_ownership(band);
+        let cars = car_ownership(band) * kept[band as usize];
         for (part, has_car) in [(cars, true), (1.0 - cars, false)] {
             segments.push(Segment {
                 share: share * part,

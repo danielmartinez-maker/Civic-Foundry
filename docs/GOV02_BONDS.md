@@ -10,6 +10,8 @@ The city can borrow money at once and pay it back month by month. The panel **Bu
 | Most that a city can owe when it borrows | $50,000 and 24 months of taxes, fares, tolls and water charges, as in the last settlement, minus half of the [pensions](GOV04_PENSIONS.md) that no money is there for |
 | Bonds at once                            | 12                                                                                        |
 
+A city with a [rule on debt](GOV04_DEBT_RULE.md) can owe half of that, and its bonds cost less.
+
 Lenders refuse a city that did not pay all its operating costs or all its debt service in the last settlement.
 
 **What a month costs.** Every settlement charges interest and a part of the debt, in equal payments, so that the last payment is the last of the debt. Operating costs come first. The oldest bond is next in line. What the city cannot pay stays in the debt with its interest, so that later payments rise. After the last month of its term, a bond is due in full until it is paid.

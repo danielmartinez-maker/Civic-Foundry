@@ -52,12 +52,15 @@ pub fn lines(household: &Household, people: &[Person], month: &HouseholdMonth) -
     };
     add(support, month.support);
     add("Allowance for children", month.allowance);
+    add("Interest on savings", month.interest);
     add("Food, clothes and the like", -month.living);
     let home = match month.home.tenure {
         Tenure::Renter => "Rent",
         Tenure::Owner => "Costs of the home",
     };
     add(home, -month.home_cost);
+    add("Tax on cars", -month.car_tax);
+    add("Tax on wages", -month.wage_tax);
     let left = month.left();
     lines.push(match left {
         0.. if household.debt > 0 => format!(

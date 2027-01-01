@@ -24,6 +24,13 @@ const PRICE_PER_ADULT: f64 = 25.0;
 /// Prices are multiples of this.
 const PRICE_STEP: f64 = 100.0;
 pub const REFERENDUM: &str = "Referendum";
+/// What it costs to speak to each adult for a yes.
+const TALK_PER_ADULT: f64 = 15.0;
+/// The share of voters whom that wins for a yes.
+pub const CAMPAIGN_GAIN: f64 = 0.06;
+/// The share of voters whom the mayor loses until the next election if they said no to what
+/// the mayor spoke for.
+pub const REBUFF: f64 = 0.03;
 
 /// How much more people say yes who miss public services.
 pub(crate) const NEED: f64 = 0.75;
@@ -55,6 +62,21 @@ pub enum ReferendumRefusal {
 
 pub fn price(adults: f64) -> f64 {
     (adults * PRICE_PER_ADULT / PRICE_STEP).ceil() * PRICE_STEP
+}
+
+/// Why the mayor cannot speak for a yes. Nothing changed then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TalkRefusal {
+    /// Residents do not vote on anything soon.
+    NoVote,
+    /// The mayor already does.
+    Underway,
+    InsufficientFunds,
+}
+
+/// What it costs to speak for a yes in a city with so many adults.
+pub(crate) fn talk_price(adults: f64) -> f64 {
+    (adults * TALK_PER_ADULT / PRICE_STEP).ceil() * PRICE_STEP
 }
 
 /// When residents vote on what the mayor asks at a tick.
@@ -175,8 +197,26 @@ impl Referendums {
         self.list.push(Referendum {
             tick,
             question,
+            campaign: false,
             result: None,
         });
+    }
+
+    /// The mayor speaks for a yes to what residents vote on next.
+    pub(crate) fn speak(&mut self) {
+        let coming = self.list.last_mut().filter(|it| it.result.is_none());
+        if let Some(it) = coming {
+            it.campaign = true;
+        }
+    }
+
+    /// The share of voters whom the mayor lost, as they said no to what the mayor spoke for.
+    pub fn rebuff(&self) -> f64 {
+        let lost = self.list.iter().filter(|it| {
+            let said_no = it.result.as_ref().is_some_and(|vote| !has_passed(vote));
+            it.campaign && said_no
+        });
+        lost.count() as f64 * REBUFF
     }
 
     /// Counts the votes. A place that has become too small does not vote.
@@ -459,6 +499,7 @@ mod tests {
             no,
         };
         let asked = |tick, question, result| Referendum {
+            campaign: false,
             tick,
             question,
             result,

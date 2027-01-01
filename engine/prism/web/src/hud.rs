@@ -184,6 +184,9 @@ impl App {
         if let Some((text, is_good)) = oversight::ended_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
+        if let Some((text, is_good)) = oversight::judged_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
         if let Some(text) = reversals::turned_after(&self.city, known) {
             self.toast(&text, Mood::Bad);
         }

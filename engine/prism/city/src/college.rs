@@ -5,6 +5,7 @@ use prism_domain::training::{SavedCollege, SavedCourse, SavedTraining};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
+use crate::research::NoCollege;
 use crate::roads::Roads;
 use crate::zones::Zones;
 
@@ -86,18 +87,38 @@ pub struct College {
     pub students: f64,
     /// What each of them pays in a month, in dollars.
     pub tuition: u32,
+    /// Whether those from poor homes come for free.
+    pub scholarships: bool,
+    /// How many of those who came the last time did not have to pay.
+    pub helped: f64,
 }
 
 impl College {
     /// What fees pay of the upkeep each month. They never bring more than that.
     pub fn fees(&self) -> f64 {
-        paid(self.tuition, self.students, self.places)
+        paid(self.tuition, self.students - self.helped, self.places)
     }
 
     /// What is left for the city to pay each month.
     pub fn cost(&self) -> f64 {
         upkeep(self.places) - self.fees()
     }
+}
+
+/// The share of the workers who are ready to come for a fee, of those who would for free, and
+/// the share of these who do not have to pay it. `poor` is the share who get a scholarship.
+fn ready(tuition: u32, poor: f64) -> (f64, f64) {
+    let others = clamp01(1.0 - f64::from(tuition) / TOO_MUCH);
+    if tuition == 0 || poor <= 0.0 {
+        return (others, 0.0);
+    }
+    let all = poor + (1.0 - poor) * others;
+    (all, poor / all)
+}
+
+/// The share of the students who do not have to pay a fee.
+pub(crate) fn share_helped(tuition: u32, poor: f64) -> f64 {
+    ready(tuition, poor).1
 }
 
 /// What so many students pay of the upkeep of so many places.
@@ -150,7 +171,8 @@ impl Training {
                 .ok_or(Invalid("training"))?;
             let has_room = (0.0..=f64::from(it.places)).contains(&it.students);
             let is_fee = TUITIONS.contains(&it.tuition);
-            if !PLACES.contains(&it.places) || !has_room || !is_fee {
+            let is_help = (0.0..=it.students).contains(&it.helped);
+            if !PLACES.contains(&it.places) || !has_room || !is_fee || !is_help {
                 return Err(Invalid("training"));
             }
             Ok(College {
@@ -159,6 +181,8 @@ impl Training {
                 places: it.places,
                 students: it.students,
                 tuition: it.tuition,
+                scholarships: it.scholarships,
+                helped: it.helped,
             })
         });
         let is_count = |count: &f64| (0.0..=MOST_GRADUATES).contains(count);
@@ -183,6 +207,8 @@ impl Training {
             places: it.places,
             students: it.students,
             tuition: it.tuition,
+            scholarships: it.scholarships,
+            helped: it.helped,
         });
         (*self != Self::default()).then_some(SavedTraining {
             college,
@@ -247,6 +273,8 @@ impl Training {
             places: PLACES[0],
             students: 0.0,
             tuition: 0,
+            scholarships: false,
+            helped: 0.0,
         });
     }
 
@@ -263,6 +291,7 @@ impl Training {
         college.course = course;
         college.places = places;
         college.students = college.students.min(f64::from(places));
+        college.helped = college.helped.min(college.students);
         Ok(())
     }
 
@@ -275,24 +304,32 @@ impl Training {
         Ok(())
     }
 
+    pub(crate) fn offer_scholarships(&mut self, are_offered: bool) -> Result<(), NoCollege> {
+        let college = self.college.as_mut().ok_or(NoCollege)?;
+        college.scholarships = are_offered;
+        Ok(())
+    }
+
     /// How large the share of the workers with the skill that a course needs is who like to
-    /// take it for this fee. `workers` is how many have that skill. Those who learned do not come again.
-    pub(crate) fn willing(&self, course: Course, workers: f64, tuition: u32) -> f64 {
+    /// take it for this fee, which the share of the `poor` does not have to pay. `workers` is
+    /// how many have that skill. Those who learned do not come again.
+    pub(crate) fn willing(&self, course: Course, workers: f64, tuition: u32, poor: f64) -> f64 {
         if workers <= 0.0 {
             return 0.0;
         }
-        let ready = clamp01(1.0 - f64::from(tuition) / TOO_MUCH);
-        WILLING * ready * clamp01(1.0 - self.graduates[course as usize] / workers)
+        WILLING * ready(tuition, poor).0 * clamp01(1.0 - self.graduates[course as usize] / workers)
     }
 
     /// A round passes, in which so many students came. `workers` is how many have the skill
-    /// that each course needs: there cannot be more graduates.
-    pub(crate) fn teach(&mut self, students: f64, workers: [f64; 2]) {
+    /// that each course needs: there cannot be more graduates. The share of the `poor` does
+    /// not have to pay.
+    pub(crate) fn teach(&mut self, students: f64, workers: [f64; 2], poor: f64) {
         for count in &mut self.graduates {
             *count *= 1.0 - RETIRING;
         }
         if let Some(college) = &mut self.college {
             college.students = students.min(f64::from(college.places));
+            college.helped = college.students * share_helped(college.tuition, poor);
             self.graduates[college.course as usize] += college.students / ROUNDS_PER_COURSE;
         }
         for (count, workers) in self.graduates.iter_mut().zip(workers) {
@@ -346,16 +383,16 @@ mod tests {
     fn those_who_come_three_times_are_done_and_some_retire() {
         let mut training = Training::default();
         training.open(0);
-        training.teach(12.0, [100.0, 50.0]);
+        training.teach(12.0, [100.0, 50.0], 0.0);
         assert_eq!(training.graduates(), [4.0, 0.0]);
         training.plan(Course::Degrees, 40).unwrap();
-        training.teach(9.0, [100.0, 50.0]);
+        training.teach(9.0, [100.0, 50.0], 0.0);
         let [trades, degrees] = training.graduates();
         assert!(close(trades, 3.92) && close(degrees, 3.0));
         training.close();
-        training.teach(0.0, [100.0, 50.0]);
+        training.teach(0.0, [100.0, 50.0], 0.0);
         assert!(close(training.graduates()[1], 2.94), "they stay");
-        training.teach(0.0, [1.0, 0.0]);
+        training.teach(0.0, [1.0, 0.0], 0.0);
         assert_eq!(training.graduates(), [1.0, 0.0], "others left the city");
     }
 
@@ -363,13 +400,13 @@ mod tests {
     fn fewer_want_to_learn_what_most_have_learned() {
         let mut training = Training::default();
         training.open(0);
-        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.2);
-        training.teach(20.0, [30.0; 2]);
-        training.teach(20.0, [30.0; 2]);
-        training.teach(7.0, [15.0; 2]);
-        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.1);
-        assert_eq!(training.willing(Course::Trades, 15.0, 0), 0.0);
-        assert_eq!(training.willing(Course::Degrees, 0.0, 0), 0.0);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0, 0.0), 0.2);
+        training.teach(20.0, [30.0; 2], 0.0);
+        training.teach(20.0, [30.0; 2], 0.0);
+        training.teach(7.0, [15.0; 2], 0.0);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0, 0.0), 0.1);
+        assert_eq!(training.willing(Course::Trades, 15.0, 0, 0.0), 0.0);
+        assert_eq!(training.willing(Course::Degrees, 0.0, 0, 0.0), 0.0);
     }
 
     #[test]
@@ -515,6 +552,8 @@ mod tests {
             places: 80,
             students: 80.0,
             tuition: 20,
+            scholarships: false,
+            helped: 0.0,
         };
         assert_eq!(college.cost(), 0.0);
     }
@@ -575,5 +614,45 @@ mod tests {
         let mut both = save.clone();
         both["stadium"] = serde_json::json!({ "x": x, "y": y, "price": 20 });
         assert!(City::load(both.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn with_a_scholarship_the_poor_come_as_if_it_were_free() {
+        assert_eq!(ready(0, 0.5), (1.0, 0.0));
+        assert_eq!(ready(20, 0.0), (0.5, 0.0));
+        let (all, helped) = ready(20, 0.2);
+        assert!((all - 0.6).abs() < 1e-12 && (helped - 0.2 / 0.6).abs() < 1e-12);
+        let mut training = Training::default();
+        assert_eq!(training.offer_scholarships(true), Err(NoCollege));
+        training.open(7);
+        training.set_tuition(20).unwrap();
+        training.teach(12.0, [100.0; 2], 0.2);
+        let college = training.college().unwrap();
+        assert!((college.helped - 4.0).abs() < 1e-9);
+        assert!((college.fees() - 160.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn scholarships_bring_workers_from_poor_homes() {
+        let mut city = city().0;
+        run_to(&mut city, 200);
+        city.set_tuition(20).unwrap();
+        let without = city.tuition_forecast(20).unwrap();
+        city.offer_scholarships(true).unwrap();
+        let with = city.tuition_forecast(20).unwrap();
+        assert!(city.poor_students() > 0.0);
+        assert!(with.students > without.students && with.saved <= without.saved + 1e-9);
+        run_to(&mut city, 450);
+        let college = *city.training().college().unwrap();
+        assert!(college.helped > 0.0 && college.helped < college.students);
+        let mut loaded = City::load(&json(&city)).unwrap();
+        assert_eq!(loaded.training(), city.training());
+        run_to(&mut loaded, 600);
+        run_to(&mut city, 600);
+        assert_eq!(json(&loaded), json(&city));
+        let mut bad = serde_json::to_value(city.saved()).unwrap();
+        bad["training"]["college"]["helped"] = serde_json::json!(1000);
+        let refused = City::load(bad.to_string().as_bytes());
+        assert_eq!(refused.err(), Some(CityError::Damaged("training")));
     }
 }

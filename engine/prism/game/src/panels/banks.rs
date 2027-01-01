@@ -60,6 +60,10 @@ pub fn html(city: &City) -> String {
     } else {
         Row::new("Kept outside the city", dollars(-outside))
     });
+    rows.push(Row::new(
+        "Interest on savings of households",
+        format!("{} a year", percent(city.savings_interest())),
+    ));
     rows.push(at_risk(city));
     let mut risks: Vec<_> = city
         .economy()

@@ -27,6 +27,18 @@ fn month(city: &City) -> String {
         dollars(month.rent + month.public_rent),
         dollars(month.homes),
     );
+    if month.interest > 0 {
+        text += &format!(" · {} of interest on savings", dollars(month.interest));
+    }
+    if month.car_tax > 0 {
+        text += &format!(" · {} of tax on cars", dollars(month.car_tax));
+    }
+    if month.wage_tax > 0 {
+        text += &format!(" · {} of tax on wages", dollars(month.wage_tax));
+    }
+    if month.debt_help > 0 {
+        text += &format!(" · {} of debts paid by the city", dollars(month.debt_help));
+    }
     if month.bankruptcies > 0 {
         text += &format!(
             " · {} owners went bankrupt, and banks lost {}",

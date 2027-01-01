@@ -8,13 +8,16 @@ use serde_json::Value;
 use crate::advertising::SavedAdvertising;
 use crate::air::SavedAir;
 use crate::appeals::SavedAppeals;
+use crate::apprentice_wages::SavedApprenticeWages;
 use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
+use crate::car_tax::SavedCarTax;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
 use crate::chronicle::SavedChronicle;
+use crate::city_radio::SavedCityRadio;
 use crate::community::SavedCommunity;
 use crate::compat::envelope::{P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
@@ -22,21 +25,27 @@ use crate::counselors::SavedCounselors;
 use crate::credit_history::SavedCreditHistory;
 use crate::culture::SavedCulture;
 use crate::deadlines::SavedDeadlines;
+use crate::debt_advice::SavedDebtAdvice;
+use crate::debt_rule::SavedDebtRule;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, LoadingOverflow, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedCouncilBondVote, SavedElection, SavedOpponent};
+use crate::electric_cars::SavedElectricCars;
 use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::family_allowance::SavedFamilyAllowance;
 use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
+use crate::fields::SavedFields;
+use crate::fire_aid::SavedFireAid;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::funerals::SavedFunerals;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::ground_cleaning::SavedGroundCleaning;
 use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
 use crate::heating::SavedHeating;
@@ -44,12 +53,15 @@ use crate::heritage::SavedHeritage;
 use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
+use crate::image_campaign::SavedImageCampaign;
 use crate::inspections::SavedInspections;
+use crate::internet::SavedInternet;
 use crate::js_math::JS_MAX_SAFE_INTEGER_U64;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::justice::SavedJustice;
 use crate::leaving::SavedLeaving;
 use crate::libraries::SavedLibrary;
+use crate::loan_guarantees::SavedLoanGuarantees;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
@@ -58,6 +70,7 @@ use crate::nearness::SavedNearness;
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
+use crate::park_programs::SavedParkPrograms;
 use crate::parking::SavedParking;
 use crate::pensions::SavedPensions;
 use crate::people::SavedResidents;
@@ -80,9 +93,11 @@ use crate::rent_limit::{SavedRentCovenant, SavedRentLimit};
 use crate::reputation::SavedReputations;
 use crate::rescue::SavedRescue;
 use crate::research::SavedResearch;
+use crate::research_licences::SavedResearchLicences;
 use crate::reserve_fund::SavedReserveFund;
 use crate::reversals::SavedReversals;
 use crate::school_runs::SavedSchoolRun;
+use crate::service_tunnels::SavedServiceTunnels;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::social_tariff::SocialTariff;
@@ -93,6 +108,7 @@ use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
 use crate::street_trees::SavedStreetTrees;
 use crate::subsidies::SavedSubsidies;
+use crate::taxis::SavedTaxis;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
 use crate::transit::{
@@ -100,8 +116,11 @@ use crate::transit::{
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::utility_condition::SavedUtilityCondition;
+use crate::wage_tax::SavedWageTax;
+use crate::warnings::SavedWarnings;
 use crate::water_charges::SavedWaterCharges;
 use crate::wealth::SavedWealthYear;
+use crate::woods::SavedWoods;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -399,6 +418,63 @@ pub struct SavedCity {
     /// Absent if nobody has a family doctor and the city pays none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family_doctors: Option<SavedFamilyDoctors>,
+    /// Absent if the city has no network for fast internet and builds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internet: Option<SavedInternet>,
+    /// Absent if the city licenses no taxis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxis: Option<SavedTaxis>,
+    /// Absent if nobody was ever paid to clean the ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_cleaning: Option<SavedGroundCleaning>,
+    /// Absent if the city never sold what its college found out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research_licences: Option<SavedResearchLicences>,
+    /// Absent if there never were any tunnels for crews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tunnels: Option<SavedServiceTunnels>,
+    /// Absent if nobody cuts wood and all has grown back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub woods: Option<SavedWoods>,
+    /// Absent if farmers lease no land and the soil is as good as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<SavedFields>,
+    /// Absent if the city does not help with debts and owes nothing for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt_advice: Option<SavedDebtAdvice>,
+    /// Absent if the city has no rule on debt and never gave one up, or lenders forgot that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt_rule: Option<SavedDebtRule>,
+    /// Absent if the city runs no campaign for districts with a bad name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_campaign: Option<SavedImageCampaign>,
+    /// Absent if the city adds nothing to the wages of apprentices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apprentice_wages: Option<SavedApprenticeWages>,
+    /// Absent if nobody pays a tax on wages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wage_tax: Option<SavedWageTax>,
+    /// Absent if the city vouches for no loans and never paid for any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
+    /// Absent if there is no agreement with other towns and none of their crews is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_aid: Option<SavedFireAid>,
+    /// Absent if there is no tax on cars and all is handed over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub car_tax: Option<SavedCarTax>,
+    /// Absent if the city has no radio station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city_radio: Option<SavedCityRadio>,
+    /// Absent if the city offers none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub park_programs: Option<SavedParkPrograms>,
+    /// Absent if the city warns nobody and nobody remembers a drill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<SavedWarnings>,
+    /// Absent if all cars burn fuel and the city pays for no charging points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electric_cars: Option<SavedElectricCars>,
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
@@ -1147,6 +1223,12 @@ pub struct Settlement {
     /// What the region paid for power. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub power_revenue: f64,
+    /// What people paid for cars. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub car_tax_revenue: f64,
+    /// What people paid from their wages. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub wage_tax_revenue: f64,
     /// Pensions that the budget paid and what it set aside for them, a part of the
     /// operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1862,6 +1944,25 @@ pub struct ImportedCity {
     pub step_free: Option<SavedStepFree>,
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
+    pub internet: Option<SavedInternet>,
+    pub taxis: Option<SavedTaxis>,
+    pub ground_cleaning: Option<SavedGroundCleaning>,
+    pub research_licences: Option<SavedResearchLicences>,
+    pub service_tunnels: Option<SavedServiceTunnels>,
+    pub woods: Option<SavedWoods>,
+    pub fields: Option<SavedFields>,
+    pub debt_advice: Option<SavedDebtAdvice>,
+    pub debt_rule: Option<SavedDebtRule>,
+    pub image_campaign: Option<SavedImageCampaign>,
+    pub apprentice_wages: Option<SavedApprenticeWages>,
+    pub wage_tax: Option<SavedWageTax>,
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
+    pub fire_aid: Option<SavedFireAid>,
+    pub car_tax: Option<SavedCarTax>,
+    pub city_radio: Option<SavedCityRadio>,
+    pub park_programs: Option<SavedParkPrograms>,
+    pub warnings: Option<SavedWarnings>,
+    pub electric_cars: Option<SavedElectricCars>,
     pub promise: Option<SavedPromise>,
     pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
@@ -2280,6 +2381,25 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         step_free: save.step_free,
         community: save.community,
         family_doctors: save.family_doctors,
+        internet: save.internet,
+        taxis: save.taxis,
+        ground_cleaning: save.ground_cleaning,
+        research_licences: save.research_licences,
+        service_tunnels: save.service_tunnels,
+        woods: save.woods,
+        fields: save.fields,
+        debt_advice: save.debt_advice,
+        debt_rule: save.debt_rule,
+        image_campaign: save.image_campaign,
+        apprentice_wages: save.apprentice_wages,
+        wage_tax: save.wage_tax,
+        loan_guarantees: save.loan_guarantees,
+        fire_aid: save.fire_aid,
+        car_tax: save.car_tax,
+        city_radio: save.city_radio,
+        park_programs: save.park_programs,
+        warnings: save.warnings,
+        electric_cars: save.electric_cars,
         promise: save.promise,
         air: save.air,
         soil: save.soil,

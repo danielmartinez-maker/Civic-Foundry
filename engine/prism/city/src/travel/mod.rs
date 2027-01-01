@@ -39,7 +39,7 @@ pub(crate) use journeys::TransitMap;
 use journeys::{CHANGE_TICKS, Journey};
 use shops::Pull;
 
-mod demand;
+pub(crate) mod demand;
 pub mod journeys;
 mod shops;
 
@@ -47,7 +47,7 @@ mod shops;
 pub(crate) const TICKS_PER_ROUND: u64 = 100;
 /// Homes are in so many groups that leave one after the other. All at once, they would take
 /// too long for one tick, and fill the streets at the same time.
-const GROUPS: usize = 50;
+pub(crate) const GROUPS: usize = 50;
 const TICKS_PER_GROUP: u64 = TICKS_PER_ROUND / GROUPS as u64;
 /// Not when a round or a month ends, as much else happens then.
 const GROUPS_LEAVE_AT: u64 = 1;
@@ -199,6 +199,8 @@ pub struct Travel {
     reached: Reached,
     /// Not saved. The last ones, oldest first.
     journeys: VecDeque<StreetJourney>,
+    /// People who took a taxi and are not counted yet. Nobody is left between ticks.
+    taxi_rides: f64,
 }
 
 /// Where people from one place go.
@@ -235,6 +237,17 @@ pub(crate) struct Scene<'a, 'b> {
     pub crowds: BTreeMap<LineNumber, f64>,
     /// See `Tolls::prices`.
     pub tolls: &'a [f64],
+    pub taxis: Option<TaxiOffer>,
+}
+
+/// What people can count on who call a taxi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TaxiOffer {
+    /// In ticks.
+    pub wait: f64,
+    pub fare: f64,
+    /// How much more each cell costs.
+    pub per_cell: f64,
 }
 
 /// Where people travel from and to. The lists are in the order of the game's names.
@@ -330,6 +343,7 @@ enum Way {
     /// By the journey at this position.
     Transit(usize),
     Car,
+    Taxi,
     Unmet,
 }
 
@@ -339,7 +353,8 @@ impl Way {
             Self::Walk => TravelMode::Walk,
             Self::Cycle => TravelMode::Cycle,
             Self::Transit(_) => TravelMode::Transit,
-            Self::Car => TravelMode::Car,
+            // To others on the street, it is a car.
+            Self::Car | Self::Taxi => TravelMode::Car,
             Self::Unmet => TravelMode::Unmet,
         }
     }
@@ -366,7 +381,10 @@ struct Stroll {
 struct Ways {
     walk: Option<Stroll>,
     cycle: Option<Stroll>,
+    /// For taxis too.
     car: Option<Route>,
+    /// Whether there is a place to park at the end.
+    can_park: bool,
     /// The best journey, and if some people cannot use that, the best for them.
     transit: Vec<Journey>,
     /// The position of the journey for those who cannot walk far.
@@ -377,14 +395,15 @@ struct Ways {
 
 impl Ways {
     /// Decides who goes which way, takes their places and lets them go. Nobody
-    /// drives without a parking place. Returns each choice with how many made it.
+    /// drives without a parking place, which a taxi does not need. Returns each choice with how
+    /// many made it, and how many took a taxi.
     fn settle(
         &self,
         trip: &PersonTrip,
         choices: &[Vec<Choice>],
         weights: &[f64],
         scene: &mut Scene,
-    ) -> Vec<(Choice, f64)> {
+    ) -> (Vec<(Choice, f64)>, f64) {
         // The game also plans journeys without a ride, but nobody can take them.
         let can_ride = |at: usize| !self.transit[at].rides.is_empty();
         let choose = |driving: f64| -> Vec<_> {
@@ -392,7 +411,7 @@ impl Ways {
                 let possible = choices.iter().copied().filter(|choice| match choice.way {
                     Way::Car => can_drive,
                     Way::Transit(at) => can_ride(at),
-                    Way::Walk | Way::Cycle | Way::Unmet => true,
+                    Way::Walk | Way::Cycle | Way::Taxi | Way::Unmet => true,
                 });
                 split(possible.collect(), people)
             };
@@ -419,7 +438,9 @@ impl Ways {
             picks = choose(room as f64 / drivers);
             drivers = travelers(&picks, Way::Car);
         }
-        let drivers = whole(drivers, trip.number.get());
+        let drivers = whole(drivers, trip.number.get(), "drivers");
+        let passengers = travelers(&picks, Way::Taxi);
+        let passengers = whole(passengers, trip.number.get(), "passengers");
         let cars = (drivers as u64).min(room.unwrap_or(u64::MAX));
         if cars > 0 {
             let name = trip.name();
@@ -451,7 +472,8 @@ impl Ways {
                 transfer_since: None,
             });
         }
-        if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
+        if let Some(route) = self.car.as_ref().filter(|_| drivers + passengers > 0.0) {
+            let drivers = drivers + passengers;
             let start = Start::Junction(route.junctions[0]);
             let mover = Mover::car(drivers);
             let plan = scene.planner.follow(start, &route.carriageways, mover);
@@ -466,7 +488,7 @@ impl Ways {
                 trip.departed,
             );
         }
-        picks
+        (picks, passengers)
     }
 }
 
@@ -490,8 +512,8 @@ fn cells_between(grid: Grid, a: usize, b: usize) -> usize {
 
 /// How many people really get into a car if so many would on average. No car has a part of
 /// somebody in it. The number of the trip decides, so that it is the same every time.
-fn whole(people: f64, trip: u64) -> f64 {
-    let is_one_more = hash_unit(0, trip, "drivers") < people.fract();
+fn whole(people: f64, trip: u64, who: &str) -> f64 {
+    let is_one_more = hash_unit(0, trip, who) < people.fract();
     people.floor() + f64::from(u8::from(is_one_more))
 }
 
@@ -591,6 +613,7 @@ impl Travel {
             crossings: crossings.ok_or(Invalid("travel"))?.into(),
             reached,
             journeys: VecDeque::new(),
+            taxi_rides: 0.0,
         };
         is_valid.then_some(travel).ok_or(Invalid("travel"))
     }
@@ -629,6 +652,11 @@ impl Travel {
     #[cfg(test)]
     pub(crate) fn forget_decisions(&mut self) {
         self.decisions.clear();
+    }
+
+    /// How many people took a taxi since this was last asked.
+    pub(crate) fn taken_taxis(&mut self) -> f64 {
+        std::mem::take(&mut self.taxi_rides)
     }
 
     pub fn journeys(&self) -> &VecDeque<StreetJourney> {
@@ -926,7 +954,8 @@ impl Travel {
             segments, weights, ..
         } = prospect;
         let choices = self.choices(&trip, &segments, &ways, scene);
-        let picks = ways.settle(&trip, &choices, &weights, scene);
+        let (picks, passengers) = ways.settle(&trip, &choices, &weights, scene);
+        self.taxi_rides += passengers;
 
         let network = scene.streets.network;
         let mut arrived = 0.0;
@@ -1044,7 +1073,8 @@ impl Travel {
             Some((Way::Transit(at), cost, journey.waiting))
         };
         let car = |segment: &Segment| {
-            let route = ways.car.as_ref().filter(|_| segment.has_car)?;
+            let can_drive = segment.has_car && ways.can_park;
+            let route = ways.car.as_ref().filter(|_| can_drive)?;
             let [search, price] = supply.map_or([0.0; 2], |it| [it.search_ticks, it.price]);
             let fuel = route.carriageways.len() as f64 * FUEL_PER_CELL;
             let tolls = route.carriageways.iter();
@@ -1056,6 +1086,17 @@ impl Travel {
                 + (price + fuel + tolls) * segment.money_weight;
             Some((Way::Car, cost, 0.0))
         };
+        let taxi = |segment: &Segment| {
+            let (route, offer) = ways.car.as_ref().zip(scene.taxis)?;
+            let ways = route.carriageways.iter();
+            let tolls: f64 = ways.clone().filter_map(|&way| scene.tolls.get(way)).sum();
+            let fare = offer.fare + offer.per_cell * ways.len() as f64 + tolls;
+            let cost = route.cost
+                + scene.congestion * MOST_DELAY
+                + offer.wait
+                + fare * segment.money_weight;
+            Some((Way::Taxi, cost, offer.wait))
+        };
         let most = trip.purpose.most_ticks();
         let choices = segments.iter().map(|segment| {
             let all = [
@@ -1063,6 +1104,7 @@ impl Travel {
                 cycle(segment),
                 transit(segment),
                 car(segment),
+                taxi(segment),
             ];
             let mut choices: Vec<_> = all
                 .into_iter()
@@ -1282,7 +1324,8 @@ fn find_ways(
     let supply = scene
         .parking
         .supply(trip.destination, scene.streets.grid.width);
-    let car = if supply.is_none_or(|supply| supply.available > 0) {
+    let can_park = supply.is_none_or(|supply| supply.available > 0);
+    let car = if can_park || scene.taxis.is_some() {
         let drivers = segments.iter().zip(weights);
         let drivers = drivers.filter(|(segment, _)| segment.has_car);
         let mover = Mover::car(drivers.fold(0.0, |sum, (_, weight)| sum + weight));
@@ -1312,6 +1355,7 @@ fn find_ways(
             .shortest_ride
             .and_then(|cells| stroll(scene, trip.departed, ends, cells, true, can_cycle_on)),
         car,
+        can_park,
         transit: known.transit,
         gentle: known.gentle,
         end: network.junctions()[end].cell,
@@ -1447,10 +1491,10 @@ mod tests {
     fn as_many_people_drive_as_would_on_average() {
         for people in [0.0, 0.1, 0.5, 1.0, 2.3] {
             let trips = 1..=20_000;
-            let all: f64 = trips.map(|trip| whole(people, trip)).sum();
+            let all: f64 = trips.map(|trip| whole(people, trip, "drivers")).sum();
             assert!((all / 20_000.0 - people).abs() < 0.02, "{people}: {all}");
         }
-        assert_eq!(whole(0.4, 7), whole(0.4, 7));
+        assert_eq!(whole(0.4, 7, "drivers"), whole(0.4, 7, "drivers"));
     }
 
     fn choice(way: Way, cost: f64) -> Choice {

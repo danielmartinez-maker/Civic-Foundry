@@ -16,12 +16,15 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, council,
-    counselors, culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax,
-    escape, family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
-    inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
-    park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
-    step_free, storms, street_trees, unmatched, weather,
+    air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
+    city_radio, climate, community, council, counselors, culture, deadlines, debt_advice,
+    debt_rule, difficulty, drought, earthquakes, elections, electric_cars, emission_tax, escape,
+    family_doctors, fields, fire_aid, flood_insurance, floods, flu, goals, grants, ground_cleaning,
+    groundwater, hearings, image_campaign, inspections, internet, justice, loan_guarantees,
+    long_illness, medicines, mods, nightlife, opinion, oversight, park_lights, park_programs,
+    petitions, promises, protests, reconstruction, referendum, reputation, research_licences,
+    reversals, service_tunnels, step_free, storms, street_trees, taxis, unmatched, wage_tax,
+    warnings, weather, woods,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -64,6 +67,7 @@ const PROTEST_ANSWERS: &str = "[data-protest-answers]";
 const GIVE_PROMISE: &str = r#"[data-action="give-promise"]"#;
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
+const SPEAK_FOR_YES: &str = r#"[data-action="speak-for-yes"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
 const REDO: &str = r#"[data-do="redo"]"#;
@@ -183,6 +187,8 @@ impl App {
         page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
         page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
+        page::write("[data-trial]", &oversight::trial(&self.city));
+        page::set_hidden("[data-sue]", !oversight::can_sue(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
         page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
@@ -240,6 +246,52 @@ impl App {
         page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write(
+            "[data-electric-cars-status]",
+            &electric_cars::status(&self.city),
+        );
+        page::write("[data-warnings-status]", &warnings::status(&self.city));
+        page::write(
+            "[data-park-programs-status]",
+            &park_programs::status(&self.city),
+        );
+        page::write("[data-city-radio-status]", &city_radio::status(&self.city));
+        page::write("[data-car-tax-status]", &car_tax::status(&self.city));
+        page::write("[data-fire-aid-status]", &fire_aid::status(&self.city));
+        page::write(
+            "[data-loan-guarantees-status]",
+            &loan_guarantees::status(&self.city),
+        );
+        page::write("[data-wage-tax-status]", &wage_tax::status(&self.city));
+        page::write(
+            "[data-apprentice-wages-status]",
+            &apprentice_wages::status(&self.city),
+        );
+        page::write(
+            "[data-image-campaign-status]",
+            &image_campaign::status(&self.city),
+        );
+        page::write("[data-debt-rule-status]", &debt_rule::status(&self.city));
+        page::write(
+            "[data-debt-advice-status]",
+            &debt_advice::status(&self.city),
+        );
+        page::write("[data-fields-status]", &fields::status(&self.city));
+        page::write("[data-woods-status]", &woods::status(&self.city));
+        page::write(
+            "[data-service-tunnels-status]",
+            &service_tunnels::status(&self.city),
+        );
+        page::write(
+            "[data-research-licences-status]",
+            &research_licences::status(&self.city),
+        );
+        page::write(
+            "[data-ground-cleaning-status]",
+            &ground_cleaning::status(&self.city),
+        );
+        page::write("[data-taxis-status]", &taxis::status(&self.city));
+        page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
         page::write(
             "[data-referrals-status]",
@@ -258,6 +310,7 @@ impl App {
         );
         page::write("[data-distance-status]", &flu::distance(&self.city));
         page::write("[data-guests-status]", &flu::guests(&self.city));
+        page::write("[data-flu-agreement-status]", &flu::agreement(&self.city));
         page::write("[data-laboratory-status]", &flu::laboratory(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
@@ -280,6 +333,12 @@ impl App {
         page::set_disabled(CALL_REFERENDUM, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-referendum-offer]", &text.unwrap_or_default());
+        let campaign = referendum::campaign(&self.city);
+        page::set_disabled(SPEAK_FOR_YES, campaign.is_err());
+        page::write(
+            "[data-referendum-campaign]",
+            &campaign.unwrap_or_else(|why| why),
+        );
         page::write(
             "[data-referendum-answers]",
             &referendum::answers(&self.city),
@@ -313,6 +372,17 @@ impl App {
                 })
                 .map_err(council::why_not),
         );
+    }
+
+    fn speak_for_yes(&mut self) {
+        if let Ok(price) = self.city.speak_for_a_yes() {
+            let price = prism_game::numbers::dollars(price, 0);
+            let text = format!("The mayor speaks for a yes until the vote. It cost {price}.");
+            self.tell(Ok::<_, String>(text));
+        }
+        self.edited();
+        self.show_mood();
+        self.show_books();
     }
 
     fn call_referendum(&mut self) {
@@ -499,6 +569,17 @@ impl App {
         self.show_mood();
     }
 
+    fn sue_for_fraud(&mut self) {
+        let result = self.city.sue_for_fraud();
+        self.tell(match result {
+            Ok(()) => Ok(oversight::trial(&self.city)),
+            Err(_) => Err(oversight::refused(&self.city).to_owned()),
+        });
+        self.edited();
+        self.show_mood();
+        self.show_books();
+    }
+
     fn answer_scandal(&mut self, is_honest: bool) {
         let result = if is_honest {
             let result = self.city.admit_fraud();
@@ -669,6 +750,7 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
+            "speak-for-yes" => self.speak_for_yes(),
             "vote-on-bonds" => self.vote_on_bonds(),
             "apply-for-grant" => self.apply_for_grant(),
             "accept-grant" => self.accept_grant(),
@@ -680,6 +762,7 @@ impl App {
             "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
+            "sue-for-fraud" => self.sue_for_fraud(),
             "admit-fraud" => self.answer_scandal(true),
             "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),

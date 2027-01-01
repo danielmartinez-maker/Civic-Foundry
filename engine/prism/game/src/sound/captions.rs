@@ -17,6 +17,7 @@ fn name(layer: Layer) -> &'static str {
         Layer::People => "People",
         Layer::Rain => "Rain",
         Layer::Wind => "Wind",
+        Layer::Sirens => "Sirens",
     }
 }
 

@@ -25,6 +25,11 @@ impl City {
 
     /// How many would learn in firms now, if the city pays for them.
     pub fn apprentices(&self) -> f64 {
+        self.apprentices_with(self.apprentice_wages().wish())
+    }
+
+    /// The same if so many times as many as usual want to.
+    pub(super) fn apprentices_with(&self, wish: f64) -> f64 {
         let Some(report) = self.economy.labor_report() else {
             return 0.0;
         };
@@ -35,7 +40,7 @@ impl City {
         let workers = workers.fold(0.0, |sum, it| sum + it.1);
         let learned = self.training.graduates()[Course::Trades as usize];
         let room = f64::max(0.0, workers - learned);
-        willing.min(places).min(room)
+        (wish * willing).min(places).min(room)
     }
 
     /// The end of a month. Returns what it cost.

@@ -32,7 +32,8 @@ impl City {
     /// What weather and visitors do to the parks in a month.
     pub(super) fn wear_parks(&mut self) {
         let access = self.park_access();
-        self.parks.wear_down(access.list());
+        let programs = self.park_programs().wear();
+        self.parks.wear_down(access.list(), programs);
     }
 
     /// All parks that can be renewed, the most worn first.

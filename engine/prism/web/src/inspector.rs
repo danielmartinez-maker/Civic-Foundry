@@ -659,6 +659,31 @@ impl App {
         }
     }
 
+    /// Reserves or releases a corridor for utilities, if its parcel is still the one shown.
+    fn change_corridor(&mut self, at: usize, button: &Element, is_reserved: bool) {
+        let Some(expected) = button.get_attribute("data-parcel") else {
+            return;
+        };
+        let result = if is_reserved {
+            self.city
+                .reserve_utility_corridor(at, &expected)
+                .map(|()| "Municipal utility corridor reserved.".to_owned())
+        } else {
+            self.city
+                .release_utility_corridor(at, &expected)
+                .map(|()| "Municipal utility corridor released.".to_owned())
+        }
+        .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
+        let focus = &["#utility-corridor-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -667,27 +692,7 @@ impl App {
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
         if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
-            let Some(expected) = button.get_attribute("data-parcel") else {
-                return;
-            };
-            let result = if name == "reserve-utility-corridor" {
-                self.city
-                    .reserve_utility_corridor(at, &expected)
-                    .map(|()| "Municipal utility corridor reserved.".to_owned())
-            } else {
-                self.city
-                    .release_utility_corridor(at, &expected)
-                    .map(|()| "Municipal utility corridor released.".to_owned())
-            }
-            .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
-            let focus = &["#utility-corridor-heading"];
-            if result.is_ok() {
-                self.after_edit(result, focus);
-            } else {
-                self.tell(result);
-                self.show_inspector();
-                focus_first(focus);
-            }
+            self.change_corridor(at, button, name == "reserve-utility-corridor");
         } else if name == "review-assessment" {
             let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
                 .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
@@ -799,6 +804,13 @@ impl App {
             };
             let result = self.city.plan_festival(at, date, price);
             self.after_edit(festival::planned(result), &[FESTIVAL]);
+        } else if name == "festival-off" {
+            let result = self.city.call_off_festival();
+            self.after_edit(festival::called_off(result), &[FESTIVAL]);
+        } else if name == "festival-yearly" || name == "festival-once" {
+            let is_yearly = name == "festival-yearly";
+            let result = self.city.repeat_festival(is_yearly);
+            self.after_edit(festival::repeated(result, is_yearly), &[FESTIVAL]);
         } else if name == "stadium-set-price" {
             let price = page::value(r#"[data-testid="stadium-price"]"#);
             let Ok(price) = price.parse() else { return };
@@ -815,6 +827,16 @@ impl App {
         } else if name == "tuition-set" {
             let fee = page::value(r#"[data-testid="tuition-fee"]"#).parse();
             let Ok(fee) = fee else { return };
+            let is_wanted = page::value(r#"[data-testid="scholarships"]"#) == "yes";
+            let college = self.city.training().college();
+            let changes = college.is_some_and(|it| it.scholarships != is_wanted);
+            if changes && self.city.offer_scholarships(is_wanted).is_ok() {
+                self.after_edit(Ok(college::helped(is_wanted)), &[TUITION]);
+            }
+            let college = self.city.training().college();
+            if changes && college.is_some_and(|it| it.tuition == fee) {
+                return;
+            }
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
         } else if name == "clinical-study-commission" {

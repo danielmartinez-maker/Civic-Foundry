@@ -152,6 +152,25 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
+| Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
+| Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
+| Crews that clean dirty ground | `GroundCleaning` | [Cleaning dirty ground](RES06_CLEAN_GROUND.md) |
+| What firms elsewhere pay for research | `ResearchLicences` | [Licences for research](EDU04_RESEARCH_LICENCES.md) |
+| Tunnels for crews below plants | `ServiceTunnels` | [Service tunnels](SUB05_SERVICE_TUNNELS.md) |
+| Leased fields, soil that wears out, trees that stand | `Fields`, `Woods` | [Leased fields and timber](RES01_FIELDS.md) |
+| Plans for debts of households | `DebtAdvice`; `Households` has the debts | [Plans to pay debts back](REA02_DEBT_PLANS.md) |
+| The rule on debt | `DebtRule`; `Bonds` has the debt | [A rule on debt](GOV04_DEBT_RULE.md) |
+| What the ground costs for tunnels | `Ground` works it out from `Terrain` and keeps nothing | [Tunnels and stations](SUB02_TUNNELS.md) |
+| The campaign for districts | `ImageCampaign`; `Reputations` has the names | [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md) |
+| Higher wages for apprentices | `ApprenticeWages`; `Training` has who learned | [Wages for apprentices](ECO05_APPRENTICE_WAGES.md) |
+| The tax on wages | `WageTax`; `Households` has what each pays | [Tax on wages](ECO04_WAGE_TAX.md) |
+| Loans that the city vouches for | `LoanGuarantees`; the ledger of `Economy` keeps the debts | [Loans of new firms](FIN04_LOAN_GUARANTEES.md) |
+| Help with fires from other towns | `FireAid`; `Emergencies` keeps the fires | [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md) |
+| The tax on cars | `CarTax`; `Households` has what each pays | [Tax on cars](ENV02_CAR_TAX.md) |
+| The radio station of the city | `CityRadio`; `Press` keeps what newspapers wrote | [City radio](MED01_CITY_RADIO.md) |
+| Programs in parks | `ParkPrograms`; `Parks` keeps their wear | [Programs in parks](PUB01_PARK_PROGRAMS.md) |
+| Sirens and drills, and who knows what to do | `Warnings`; `Casualties` keeps who was hurt | [Warnings](RSK01_WARNINGS.md) |
+| Charging points and the share of electric cars | `ElectricCars` | [Electric cars](HIS03_ELECTRIC_CARS.md) |
 | Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.

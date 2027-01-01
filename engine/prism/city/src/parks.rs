@@ -214,12 +214,13 @@ impl Parks {
         }
     }
 
-    /// What a month does to all parks.
-    pub(crate) fn wear_down(&mut self, uses: &[ParkUse]) {
+    /// What a month does to all parks. `use_by_programs` says how much more visitors use them.
+    pub(crate) fn wear_down(&mut self, uses: &[ParkUse], use_by_programs: f64) {
         for it in uses {
             if let Some(park) = self.by_cell.get_mut(&it.cell) {
                 let crowd = it.visitors / park.kind.definition().capacity;
-                let more = WEAR_BY_WEATHER + WEAR_BY_VISITORS * crowd.min(MOST_CROWDED);
+                let more =
+                    WEAR_BY_WEATHER + WEAR_BY_VISITORS * use_by_programs * crowd.min(MOST_CROWDED);
                 park.wear = clamp01(park.wear + more);
             }
         }
@@ -266,13 +267,14 @@ pub struct ParkAccess {
 impl ParkAccess {
     /// `residents` has how many live in each cell, in a fixed order. `upkeep` is the share
     /// of the bills that the city pays: parks that nobody looks after are worth less.
+    /// `programs` says how much more they are worth with what the city offers there.
     /// `guests` are those who stay in the hotels. They take room, but parks do not serve them.
     pub fn of(
         parks: &Parks,
         streets: Streets,
         residents: &[(usize, f64)],
         guests: &[(usize, f64)],
-        upkeep: f64,
+        (upkeep, programs): (f64, f64),
     ) -> Self {
         let mut access = Self::default();
         if parks.by_cell.is_empty() {
@@ -315,7 +317,7 @@ impl ParkAccess {
                 1.0
             };
             let left = 1.0 - LOST_TO_WEAR * parks.wear(park.cell);
-            park.worth = definition.worth * room * clamp01(upkeep) * left;
+            park.worth = definition.worth * programs * room * clamp01(upkeep) * left;
         }
         let (all, pleased) = residents.iter().fold((0.0, 0.0), |sums, &(home, count)| {
             let worth = access.worth_at(streets, home);
@@ -444,7 +446,7 @@ mod tests {
     }
 
     fn worth(parks: &Parks, city: &City, homes: &[(usize, f64)], at: usize) -> f64 {
-        ParkAccess::of(parks, city.streets(), homes, &[], 1.0).worth_at(city.streets(), at)
+        ParkAccess::of(parks, city.streets(), homes, &[], (1.0, 1.0)).worth_at(city.streets(), at)
     }
 
     #[test]
@@ -467,7 +469,7 @@ mod tests {
         parks.add(ParkKind::PocketPark, cell(10, 13));
         let of = |guests: f64| {
             let (homes, hotels) = ([(cell(8, 11), 60.0)], [(cell(9, 11), guests)]);
-            ParkAccess::of(&parks, city.streets(), &homes, &hotels, 1.0)
+            ParkAccess::of(&parks, city.streets(), &homes, &hotels, (1.0, 1.0))
         };
         let (quiet, busy) = (of(60.0), of(180.0));
         assert_eq!([quiet.share(), busy.share()], [0.4, 0.2]);
@@ -476,8 +478,8 @@ mod tests {
         assert_eq!((park.visitors, park.guests), (240.0, 180.0));
         // They wear it down, too.
         let mut worn = [parks.clone(), parks.clone()];
-        worn[0].wear_down(quiet.list());
-        worn[1].wear_down(busy.list());
+        worn[0].wear_down(quiet.list(), 1.0);
+        worn[1].wear_down(busy.list(), 1.0);
         assert!(worn[0].wear(cell(10, 13)) < worn[1].wear(cell(10, 13)));
     }
 
@@ -490,7 +492,7 @@ mod tests {
         assert_eq!(worth(&parks, &city, &homes, cell(9, 11)), 0.2);
         parks.add(ParkKind::PocketPark, cell(11, 13));
         assert_eq!(worth(&parks, &city, &homes, cell(9, 11)), 0.8);
-        let access = ParkAccess::of(&parks, city.streets(), &homes, &[], 1.0);
+        let access = ParkAccess::of(&parks, city.streets(), &homes, &[], (1.0, 1.0));
         let visitors = access.list().iter().map(|it| it.visitors);
         assert_eq!(visitors.sum::<f64>(), 240.0, "nobody is counted twice");
         assert_eq!(access.served(), 240.0);
@@ -502,7 +504,7 @@ mod tests {
         let city = plain();
         let mut parks = Parks::default();
         parks.add(ParkKind::Playground, cell(10, 13));
-        let access = ParkAccess::of(&parks, city.streets(), &[], &[], 0.5);
+        let access = ParkAccess::of(&parks, city.streets(), &[], &[], (0.5, 1.0));
         assert_eq!(access.worth_at(city.streets(), cell(9, 11)), 0.25);
     }
 
@@ -514,8 +516,8 @@ mod tests {
         parks.add(ParkKind::PocketPark, cell(30, 13));
         let homes = [(cell(9, 11), 60.0)];
         let month = |parks: &mut Parks| {
-            let access = ParkAccess::of(parks, city.streets(), &homes, &[], 1.0);
-            parks.wear_down(access.list());
+            let access = ParkAccess::of(parks, city.streets(), &homes, &[], (1.0, 1.0));
+            parks.wear_down(access.list(), 1.0);
         };
         month(&mut parks);
         assert_eq!(parks.wear(cell(10, 13)), 0.02, "half full");

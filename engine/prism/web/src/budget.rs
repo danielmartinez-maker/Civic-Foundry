@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use prism_city::rescue::Condition;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
@@ -94,13 +95,17 @@ impl App {
         for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
             page::set_value(&format!(r#"[data-tax="{zone}"]"#), &percent(rate));
         }
+        self.show_service_budgets();
+        self.show_speed();
+    }
+
+    fn show_service_budgets(&self) {
         for input in page::all::<HtmlInputElement>("[data-service-budget]") {
             let name = input.get_attribute("data-service-budget");
             if let Some(department) = name.and_then(|it| department(&it)) {
                 input.set_value(&plain(self.city.services().funding(department)));
             }
         }
-        self.show_speed();
     }
 
     /// Reads the books of the city anew.
@@ -206,12 +211,18 @@ impl App {
                 self.tell(result.map_err(|why| bonds::why_not_extended(&self.city, why)));
                 page::focus("[data-bond-amount]");
             }
-            "accept-rescue" => {
-                let result = self.city.accept_rescue();
+            "accept-rescue" | "accept-rescue-saving" => {
+                let condition = if action == "accept-rescue" {
+                    Condition::Taxes
+                } else {
+                    Condition::Services
+                };
+                let result = self.city.accept_rescue(condition);
                 let result = result.map(|it| format!("The region lends ${}.", grouped(it, 0, 0)));
                 self.tell(result.map_err(|why| rescue::why_not(&self.city, why)));
-                // The region raises low rates.
+                // The region raises low rates, or lowers budgets.
                 self.reset_taxes("");
+                self.show_service_budgets();
             }
             "repay-rescue" => {
                 let result = self.city.repay_rescue();

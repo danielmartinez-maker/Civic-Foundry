@@ -18,6 +18,7 @@ One call is for all who are hurt in a building at that time. While it is open, n
 
 - **Make buildings safer** before anything happens; see [Earthquakes](RSK01_EARTHQUAKES.md). They lose half as much, so fewer people in them are hurt and fewer fires start.
 - **Build enough clinics and fire stations**, not all in one place, so that streets that are blocked do not cut them off.
+- **Warn people** with sirens and drills; see [Warnings](RSK01_WARNINGS.md).
 - **Put up barriers** in floods, so that less water gets deep.
 
 **What players see.** In the City panel, the part about each disaster says how many people were hurt in the last one and how many fires it started, how many of them got help and how many still wait. While somebody waits, a message says so for 100 ticks. If three or more calls were for people who were hurt, the newspapers write about that first.

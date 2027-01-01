@@ -268,6 +268,8 @@ pub struct Services {
     /// By how much that is multiplied, by cell. Only where it differs. Comes from the areas
     /// that players draw, so saves have it there.
     local_funding: BTreeMap<usize, f64>,
+    /// The most percent that any facility gets, if the region wants the city to save.
+    ceiling: Option<f64>,
     /// Share of its running costs that the city could pay.
     payment_ratio: f64,
     pub(crate) last_shift: Option<u64>,
@@ -319,6 +321,7 @@ impl Services {
             funding: [fire, police, healthcare, education, garbage]
                 .map(|percent| limit_funding(percent.unwrap_or(100.0))),
             local_funding: BTreeMap::new(),
+            ceiling: None,
             payment_ratio: saved.fiscal_payment_ratio.unwrap_or(1.0).clamp(0.0, 1.0),
             last_shift: None,
             patients: Patients::default(),
@@ -522,7 +525,7 @@ impl Services {
 
     /// Returns the percentage after applying the limits.
     pub fn set_funding(&mut self, department: Department, percent: f64) -> f64 {
-        let limited = limit_funding(percent);
+        let limited = self.below_ceiling(limit_funding(percent));
         self.funding[department as usize - 1] = limited;
         limited
     }
@@ -539,10 +542,21 @@ impl Services {
         };
     }
 
+    fn below_ceiling(&self, percent: f64) -> f64 {
+        self.ceiling.map_or(percent, |it| f64::min(it, percent))
+    }
+
+    /// Lowers the budgets to so many percent, or lets the city choose again.
+    pub(crate) fn limit_budgets(&mut self, ceiling: Option<f64>) {
+        self.ceiling = ceiling;
+        self.funding = self.funding.map(|it| self.below_ceiling(it));
+    }
+
     /// Percent of the normal budget of one facility.
     pub fn funding_at(&self, service: &Service) -> f64 {
         let factor = self.local_funding.get(&service.cell);
-        self.funding(service.definition.department) * factor.copied().unwrap_or(1.0)
+        let department = self.funding(service.definition.department);
+        self.below_ceiling(department * factor.copied().unwrap_or(1.0))
     }
 
     pub(crate) fn set_local_funding(&mut self, funding: BTreeMap<usize, f64>) {

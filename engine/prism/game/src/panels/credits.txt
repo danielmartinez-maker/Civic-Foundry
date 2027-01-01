@@ -1,0 +1,15 @@
+All pictures of this game were made for it, by programs in its repository. They have the same terms as the game.
+Clipper2, which joins and cuts shapes on the map, by Angus Johnson and Jeremy Tribby (BSL-1.0)
+(MIT OR Apache-2.0) AND Unicode-3.0: unicode-ident
+Apache-2.0: codespan-reporting
+Apache-2.0 OR MIT: autocfg, bit-set, bit-vec, concurrent-queue, equivalent, indexmap, pin-project-lite, portable-atomic, portable-atomic-util, rustc-hash
+Apache-2.0 OR MIT OR Zlib: macro_rules_attribute, macro_rules_attribute-proc_macro
+Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT: wasm-encoder, wasmparser
+BSD-2-Clause OR Apache-2.0 OR MIT: zerocopy, zerocopy-derive
+ISC: libloading
+MIT: cfg_aliases, crunchy, libm, redox_syscall, slab, tokio, zmij
+MIT OR Apache-2.0: anyhow, arrayvec, base64, bitflags, bumpalo, cfg-if, crossbeam-deque, crossbeam-epoch, crossbeam-utils, document-features, either, fallible-iterator, futures-core, futures-task, futures-util, gimli, glam, half, hashbrown, heck, id-arena, itoa, js-sys, leb128, leb128fmt, libc, litrs, lock_api, log, naga, naga-types, num-traits, once_cell, parking_lot, parking_lot_core, pastey, proc-macro2, profiling, quote, rayon, rayon-core, renderdoc-sys, rustc-demangle, rustversion, scopeguard, semver, serde, serde_core, serde_derive, serde_json, smallvec, stable_deref_trait, static_assertions, syn, thiserror, thiserror-impl, unicode-width, walrus, walrus-macro, wasm-bindgen, wasm-bindgen-cli-support, wasm-bindgen-futures, wasm-bindgen-macro, wasm-bindgen-macro-support, wasm-bindgen-shared, web-sys, wgpu, wgpu-core, wgpu-core-deps-linux-android-bsd, wgpu-core-deps-windows, wgpu-hal, wgpu-naga-bridge, wgpu-sync, wgpu-types, windows-link, windows-sys
+MIT OR Apache-2.0 OR Zlib: raw-window-handle
+Unlicense OR MIT: memchr, termcolor, winapi-util
+Zlib: foldhash
+Zlib OR Apache-2.0 OR MIT: bytemuck, bytemuck_derive

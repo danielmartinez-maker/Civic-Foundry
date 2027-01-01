@@ -147,7 +147,7 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "City hall",
         "city",
         Some("oversight"),
-        "auditors fraud scandal corruption trust oversight unexplained",
+        "auditors fraud scandal corruption trust oversight unexplained trial court lawyers judges",
     ),
     (
         "Protests",
@@ -493,6 +493,132 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "city",
         Some("family-doctors"),
         "health primary care general practitioner patients clinics",
+    ),
+    (
+        "Electric cars",
+        "city",
+        Some("electric-cars"),
+        "charging points fuel exhaust air pollution carbon vehicles power",
+    ),
+    (
+        "Warnings of disasters",
+        "city",
+        Some("warnings"),
+        "sirens drills alarm storm flood earthquake hurt evacuation safety",
+    ),
+    (
+        "Programs in parks",
+        "city",
+        Some("park-programs"),
+        "sports classes courses yoga parks playground events visitors",
+    ),
+    (
+        "Programs in parks",
+        "city",
+        Some("park-programs"),
+        "sports classes courses yoga parks playground visitors",
+    ),
+    (
+        "City radio",
+        "city",
+        Some("city-radio"),
+        "broadcaster station media press voters news television",
+    ),
+    (
+        "Tax on cars",
+        "city",
+        Some("car-tax"),
+        "vehicles drivers traffic congestion revenue ownership",
+    ),
+    (
+        "Fire crews from other towns",
+        "city",
+        Some("fire-aid"),
+        "mutual aid neighbors brigade firefighters agreement",
+    ),
+    (
+        "Loans of new firms",
+        "city",
+        Some("loan-guarantees"),
+        "guarantee banks startups insolvency vouch",
+    ),
+    (
+        "Tax on wages",
+        "city",
+        Some("wage-tax"),
+        "income tax payroll workers earnings revenue",
+    ),
+    (
+        "Wages for apprentices",
+        "city",
+        Some("apprentice-wages"),
+        "training trade skills workers pay",
+    ),
+    (
+        "Campaign for districts",
+        "city",
+        Some("image-campaign"),
+        "reputation image bad name neighborhood marketing",
+    ),
+    (
+        "Rule on debt",
+        "city",
+        Some("debt-rule"),
+        "fiscal limit bonds borrowing promise interest",
+    ),
+    (
+        "Plans for debts",
+        "city",
+        Some("debt-advice"),
+        "households owe rent arrears pay back advice",
+    ),
+    (
+        "Leased fields",
+        "city",
+        Some("fields"),
+        "farms farmers agriculture crops soil fertility irrigation land",
+    ),
+    (
+        "Timber",
+        "city",
+        Some("woods"),
+        "forest trees wood cut forestry logging",
+    ),
+    (
+        "Credits",
+        "city",
+        Some("credits"),
+        "about licenses authors libraries terms made by",
+    ),
+    (
+        "Service tunnels",
+        "city",
+        Some("service-tunnels"),
+        "underground pipes cables repair crews maintenance breakdown",
+    ),
+    (
+        "Research licences",
+        "city",
+        Some("research-licences"),
+        "college knowledge patents sell firms income licenses",
+    ),
+    (
+        "Cleaning dirty ground",
+        "city",
+        Some("ground-cleaning"),
+        "soil sewage pollution remediation reclamation contaminated land",
+    ),
+    (
+        "Taxis",
+        "city",
+        Some("taxis"),
+        "cab ride hailing taxi licenses driver passengers fare without a car",
+    ),
+    (
+        "Fast internet",
+        "city",
+        Some("internet"),
+        "telecom broadband fiber cables network home office remote work offices",
     ),
     (
         "Trees along streets",
@@ -1226,7 +1352,7 @@ mod tests {
     #[test]
     fn words_in_any_order_and_other_words_find_things() {
         assert_eq!(titles("  RATES tax ")[0], "Tax rates");
-        assert_eq!(titles("loan"), ["Bonds"]);
+        assert_eq!(titles("loan"), ["Loans of new firms", "Bonds"]);
         assert!(titles("homes").contains(&"Residential zone".to_owned()));
         // What is called like that comes before what only has to do with it.
         assert_eq!(titles("water")[0], "Water works");

@@ -6,6 +6,7 @@ pub mod synth;
 use prism_city::city::City;
 use prism_city::city::on_street::{Fleet, OnStreet};
 use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::compat::city_save::{SavedDuty, SavedResponderKind};
 use prism_domain::transit::TransitMode;
 use prism_world::js_math::clamp01;
 
@@ -22,15 +23,18 @@ pub enum Layer {
     Rain,
     /// In storms.
     Wind,
+    /// Of services on their way to a call.
+    Sirens,
 }
 
-pub const LAYERS: [Layer; 6] = [
+pub const LAYERS: [Layer; 7] = [
     Layer::Traffic,
     Layer::Trams,
     Layer::Works,
     Layer::People,
     Layer::Rain,
     Layer::Wind,
+    Layer::Sirens,
 ];
 
 impl Layer {
@@ -42,12 +46,13 @@ impl Layer {
             Self::People => "people",
             Self::Rain => "rain",
             Self::Wind => "wind",
+            Self::Sirens => "sirens",
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Self::Traffic | Self::Trams => Group::Traffic,
+            Self::Traffic | Self::Trams | Self::Sirens => Group::Traffic,
             Self::Works => Group::Works,
             Self::People => Group::People,
             Self::Rain | Self::Wind => Group::Weather,
@@ -58,7 +63,7 @@ impl Layer {
     fn half(self) -> f64 {
         match self {
             Self::Traffic | Self::People => 12.0,
-            Self::Trams => 1.5,
+            Self::Trams | Self::Sirens => 1.5,
             _ => 3.0,
         }
     }
@@ -190,7 +195,16 @@ const DAMP: f64 = 0.6;
 
 /// All in the city that makes a sound. `people` is where they walk.
 pub fn sources(city: &City, people: impl Iterator<Item = Point>) -> Vec<Source> {
-    let vehicles = city.on_street().into_iter().filter_map(of_vehicle);
+    let on_street = city.on_street();
+    let sirens = on_street.iter().filter(|it| has_siren(&it.fleet));
+    let sirens: Vec<_> = sirens
+        .map(|it| Source {
+            layer: Layer::Sirens,
+            at: Point::new(it.x, it.y),
+            loudness: 1.0,
+        })
+        .collect();
+    let vehicles = on_street.into_iter().filter_map(of_vehicle);
     let width = city.world.terrain().grid.width;
     let lots = city.buildings().on_lots().iter();
     let sites = lots.filter(|(_, it)| it.status == LotBuildingStatus::Construction);
@@ -204,7 +218,21 @@ pub fn sources(city: &City, people: impl Iterator<Item = Point>) -> Vec<Source> 
         at,
         loudness: 1.0,
     });
-    vehicles.chain(sites).chain(people).collect()
+    let all = vehicles.chain(sites).chain(people);
+    all.chain(sirens).collect()
+}
+
+/// Nobody needs a siren to collect garbage, or to go home.
+fn has_siren(fleet: &Fleet) -> bool {
+    match fleet {
+        Fleet::Service(kind, SavedDuty::Outbound) => match kind {
+            SavedResponderKind::FireEngine
+            | SavedResponderKind::PatrolCar
+            | SavedResponderKind::Ambulance => true,
+            SavedResponderKind::GarbageTruck => false,
+        },
+        _ => false,
+    }
 }
 
 fn of_vehicle(vehicle: OnStreet) -> Option<Source> {
@@ -346,6 +374,32 @@ mod tests {
     }
 
     #[test]
+    fn services_on_their_way_to_a_call_have_sirens() {
+        use SavedResponderKind::{Ambulance, FireEngine, GarbageTruck, PatrolCar};
+        for kind in [Ambulance, FireEngine, PatrolCar] {
+            assert!(has_siren(&Fleet::Service(kind, SavedDuty::Outbound)));
+            assert!(!has_siren(&Fleet::Service(kind, SavedDuty::Servicing)));
+            assert!(!has_siren(&Fleet::Service(kind, SavedDuty::Returning)));
+        }
+        let collects = Fleet::Service(GarbageTruck, SavedDuty::Outbound);
+        assert!(!has_siren(&collects) && !has_siren(&Fleet::Private));
+        // They also hum like all other vehicles.
+        let mut city = living();
+        let mut most = 0;
+        for _ in 0..600 {
+            city.step().unwrap();
+            let on_street = city.on_street();
+            let calls = on_street.iter().filter(|it| has_siren(&it.fleet)).count();
+            let all = sources(&city, std::iter::empty());
+            let of = |layer| all.iter().filter(|it| it.layer == layer).count();
+            assert_eq!(of(Layer::Sirens), calls);
+            assert!(of(Layer::Traffic) >= calls);
+            most = most.max(calls);
+        }
+        assert!(most > 0, "nobody called");
+    }
+
+    #[test]
     fn storms_bring_wind_and_rain() {
         let mut city = living();
         let hear = |city: &City, layer| voice(&mix(city, &[], here, 1.0), layer).volume;
@@ -384,7 +438,7 @@ mod tests {
         assert_eq!(levels.of(Group::Traffic), Volume::Off);
         let left = levels.apply(loud);
         let volumes = left.map(|it| it.volume);
-        assert_eq!(volumes, [0.0, 0.0, 0.8, 0.8, 0.4, 0.4]);
+        assert_eq!(volumes, [0.0, 0.0, 0.8, 0.8, 0.4, 0.4, 0.0]);
         assert!(left.iter().all(|it| it.side == 0.5));
         for it in GROUPS {
             assert_eq!(Group::of_id(it.id()), Some(it));

@@ -21,6 +21,8 @@ A yes lasts until the next election. After a yes or a no, the mayor cannot ask a
 
 So of two people who are as unhappy, the one who misses a park says yes sooner than the one whose rent is too high. Even so, serving people well wins more votes than serving them badly. Adults without a home say no, but those with a bed in [a shelter](SOC02_SHELTERS.md) do not vote.
 
+**A campaign for a yes.** Until the vote, the mayor can speak for a yes, once, for $15 for each adult, rounded up to whole hundreds. Then 6 more in 100 of those who vote say yes. But if residents say no anyway, 3 in 100 voters turn against the mayor until the next election. What people think of the city does not change.
+
 The question needs more yes than no. A tie is a no. If fewer than 100 adults live in the city on the day, nobody votes and nothing changes.
 
 **What players see.** The City panel shows what each question costs, when the vote would be and how it would end today, or why there can be none. After the vote it shows the result. The news tells of it for a month. What the council allows, in the City panel, takes the answers into account.
@@ -29,4 +31,4 @@ The question needs more yes than no. A tie is a no. If fewer than 100 adults liv
 
 **Saves.** One optional field, without a new format. See [the save format](SAVE_FORMAT.md#referendums). A city whose mayor never asks develops as before.
 
-**Not there yet.** There are no votes that residents start, no votes about single buildings or streets, and no campaigns for or against a question.
+**Not there yet.** There are no votes that residents start, no votes about single buildings or streets, and nobody speaks for a no.

@@ -50,6 +50,16 @@ fn interest(loss: f64, everywhere: f64) -> f64 {
     INTEREST * (1.0 + MOST_MORE * loss + MOST_MORE_EVERYWHERE * everywhere)
 }
 
+/// What savings earn in a year if everybody repays their loans, as a share of them.
+pub const SAVINGS_INTEREST: f64 = 0.01;
+/// They earn nothing once banks lost this share of all loans.
+const NOTHING_LEFT: f64 = 0.2;
+
+/// What savings earn in a year, given the share of all loans that banks lost.
+pub fn savings_interest(lost: f64) -> f64 {
+    SAVINGS_INTEREST * clamp01(1.0 - lost / NOTHING_LEFT)
+}
+
 /// What banks could lose at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Exposure {

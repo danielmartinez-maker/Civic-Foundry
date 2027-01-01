@@ -10,10 +10,16 @@ The city can pay a laboratory that looks for the [flu](HLT03_FLU.md) in sewage a
 
 The laboratory alone stops nobody from falling ill. It makes [vaccinations and closing](HLT03_FLU.md) work better, and players choose those as before. Vaccinations still start in autumn, reach only those whom healthcare reaches, and end at 60% who are immune.
 
-**What players see.** **City → Flu → Warning** has the choice, what it does and what it costs. The messages and the panel tell of the flu earlier.
+## Warnings between cities
+
+The city can also agree with the other cities of the region that they warn each other. It costs $300 a month, all year. People then know of the flu 30 ticks earlier, with a laboratory or without one. Those who are ill stay at home and do not travel, so the flu reaches 60% fewer buildings at first. It still spreads from there.
+
+## Both
+
+**What players see.** **City → Flu → Warning** and **Other cities** have the choices, what they do and what they cost. The messages and the panel tell of the flu earlier.
 
 **Who owns it.** `Flu` in `engine/prism/city/src/flu.rs`.
 
-**Saves.** The optional field [`laboratory`](SAVE_FORMAT.md#laboratory) in `flu`.
+**Saves.** The optional fields [`laboratory` and `agreement`](SAVE_FORMAT.md#laboratory) in `flu`.
 
-**Not there yet.** Other diseases, single patients, a building for the laboratory, and warnings between cities. The numbers are first guesses.
+**Not there yet.** Other diseases, single patients, and a building for the laboratory. The numbers are first guesses.

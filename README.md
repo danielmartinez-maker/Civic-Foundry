@@ -239,6 +239,26 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 
 - Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
 - Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
+- A network for **fast internet** lets office workers stay at home on some days, and offices earn more. See [Fast internet](docs/UTL02_INTERNET.md).
+- **Taxis** help people who have no car or find no place to park, and fill the streets. See [Taxis](docs/MOB01_TAXIS.md).
+- **Cleaning crews** take the dirt of sewage out of the ground. See [Cleaning dirty ground](docs/RES06_CLEAN_GROUND.md).
+- **Licences for research** bring money from firms in other cities, but factories at home gain less. See [Licences for research](docs/EDU04_RESEARCH_LICENCES.md).
+- **Service tunnels** let crews repair power stations and water plants in half the time. See [Service tunnels](docs/SUB05_SERVICE_TUNNELS.md).
+- **Leased fields and timber** bring money from empty land. Soil wears out and forests grow back. See [Leased fields and timber](docs/RES01_FIELDS.md).
+- **Plans for debts**: the city adds to what households pay back, so that fewer lose their home. See [Plans to pay debts back](docs/REA02_DEBT_PLANS.md).
+- A **rule on debt** makes bonds cheaper for a city that promises to owe less. See [A rule on debt](docs/GOV04_DEBT_RULE.md).
+- **Tunnels** for the metro cost more through rock, wet ground and below water. See [Tunnels and stations](docs/SUB02_TUNNELS.md).
+- **Tables** of the last months and of all payments can be downloaded for other programs. See [Numbers as tables](docs/ANA06_TABLES.md).
+- A **campaign for districts** with a bad name makes people think better of them sooner. See [A campaign for districts](docs/IDN02_IMAGE_CAMPAIGN.md).
+- **Wages for apprentices**: if the city adds to them, more people learn a trade. See [Wages for apprentices](docs/ECO05_APPRENTICE_WAGES.md).
+- A **tax on wages** brings money, but fewer people move in. See [Tax on wages](docs/ECO04_WAGE_TAX.md).
+- **Loans of new firms**: the city vouches for their debts, so that more of them survive, and pays if one fails. See [Loans of new firms](docs/FIN04_LOAN_GUARANTEES.md).
+- **Fire crews from other towns** come for a price when the city has nobody to send. See [Fire crews from other towns](docs/CIV03_OUTSIDE_FIRE_AID.md).
+- A **tax on cars** brings money, and some people give their car up. See [Tax on cars](docs/ENV02_CAR_TAX.md).
+- A **radio station of the city** makes front pages weigh less with voters, and secrets cost more. See [City radio](docs/MED01_CITY_RADIO.md).
+- **Sports and classes in parks** make them worth more to people who live near, but wear them down faster. See [Programs in parks](docs/PUB01_PARK_PROGRAMS.md).
+- **Sirens and drills** teach residents what to do, so storms, floods and earthquakes hurt fewer of them. See [Warnings](docs/RSK01_WARNINGS.md).
+- With charging points, residents buy **electric cars** that leave the air clean but need power at home. See [Electric cars](docs/HIS03_ELECTRIC_CARS.md).
 - Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
 - Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
@@ -253,6 +273,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Institutions: **a board for water prices** — experts set the prices of water and sewage, so that they cover the costs and no more. See [A board for water prices](docs/INS01_UTILITY_BOARD.md).
 - Money: **help with water bills** — households with low incomes pay half or nothing for water and sewage, and the city earns less. See [Help with water bills](docs/UTL09_SOCIAL_TARIFF.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
+- Education: **scholarships** — students from poor homes come to the college for free. See [Scholarships](docs/EDU02_SCHOLARSHIPS.md).
 - Residents: **family allowance** — all families, or only those with low incomes, get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).

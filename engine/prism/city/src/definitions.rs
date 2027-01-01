@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use prism_domain::buildings::Use;
 use prism_domain::economy::{Commodity, FirmKind};
 use prism_domain::mods::{
-    BuildingFile, FORMAT, FlowFile, GoodFile, ModFile, PolicyFile, StockFile, TradeFile,
+    BuildingFile, FORMAT, FlowFile, GoodFile, ModFile, NeededMod, PolicyFile, StockFile, TradeFile,
 };
 
 use crate::areas;
@@ -24,6 +24,8 @@ pub const MOST_MODS: usize = 8;
 const MOST_BUILDINGS: usize = 32;
 const MOST_TRADES: usize = 16;
 const MOST_POLICIES: usize = 16;
+/// Other mods that a mod can name as needed, or as in its way.
+const MOST_OTHERS: usize = 8;
 const LONGEST_ABOUT: usize = 200;
 const LONGEST_ID: usize = 40;
 const LONGEST_NAME: usize = 60;
@@ -41,6 +43,16 @@ pub enum ModError {
     TooMany,
     /// The city has a mod with this id already.
     Known(String),
+    /// A mod needs another one that the city does not have.
+    Missing(NeededMod),
+    /// The city has the other one, but it is too old.
+    Old {
+        needed: NeededMod,
+        /// The version that the city has.
+        has: String,
+    },
+    /// Two mods that cannot be in the same city: the new one, and one that is there.
+    Conflict(String, String),
     /// Something in the file cannot be.
     Wrong {
         /// The mod or the thing in it.
@@ -205,6 +217,7 @@ impl Definitions {
                 return Err(wrong(field, NAMES));
             }
         }
+        self.check_others(file)?;
         if file.buildings.len() > MOST_BUILDINGS {
             return Err(wrong("buildings", "at most 32"));
         }
@@ -233,6 +246,47 @@ impl Definitions {
         file.policies.iter().try_for_each(check_policy)
     }
 
+    /// Whether a mod gets along with those that the city has.
+    fn check_others(&self, file: &ModFile) -> Result<(), ModError> {
+        let wrong = |field, rule| Err(wrong_in(&file.id, field, rule));
+        if file.needs.len() > MOST_OTHERS {
+            return wrong("needs", "at most 8");
+        }
+        if file.conflicts.len() > MOST_OTHERS {
+            return wrong("conflicts", "at most 8");
+        }
+        let is_other = |id: &str| is_id(id) && id != file.id;
+        if !file.conflicts.iter().all(|it| is_other(it)) {
+            return wrong("conflicts", "ids of other mods");
+        }
+        for it in &file.needs {
+            if !is_other(&it.id) || file.conflicts.contains(&it.id) {
+                return wrong("needs", "ids of other mods that are not in the way");
+            }
+            let wanted = it.version.as_deref().map(version);
+            if wanted == Some(None) {
+                return wrong("needs", "versions such as 2 or 1.4");
+            }
+            let Some(there) = self.mods.iter().find(|there| there.id == it.id) else {
+                return Err(ModError::Missing(it.clone()));
+            };
+            // A version that cannot be read is older than all others.
+            if wanted.is_some_and(|wanted| version(&there.version) < wanted) {
+                return Err(ModError::Old {
+                    needed: it.clone(),
+                    has: there.version.clone(),
+                });
+            }
+        }
+        let in_the_way = self
+            .mods
+            .iter()
+            .find(|there| file.conflicts.contains(&there.id) || there.conflicts.contains(&file.id));
+        in_the_way.map_or(Ok(()), |there| {
+            Err(ModError::Conflict(file.id.clone(), there.id.clone()))
+        })
+    }
+
     /// Things of one kind in a mod have names of their own.
     fn check_ids(
         &self,
@@ -256,6 +310,17 @@ impl Definitions {
         }
         Ok(())
     }
+}
+
+/// The numbers of a version such as `1.4`, so that `1.10` comes after `1.9` and `2` is the same
+/// as `2.0`. `None` if it is something else.
+fn version(text: &str) -> Option<Vec<u32>> {
+    let numbers = text.split('.').map(|it| it.parse().ok());
+    let mut numbers = numbers.collect::<Option<Vec<u32>>>()?;
+    while numbers.last() == Some(&0) {
+        numbers.pop();
+    }
+    Some(numbers)
 }
 
 const IDS: &str = "1 to 40 small letters, digits and underscores";
@@ -507,6 +572,85 @@ mod tests {
         assert_eq!(file.trades.iter().try_for_each(check_trade), Ok(()));
         assert_eq!(file.policies.iter().try_for_each(check_policy), Ok(()));
         assert_eq!(kinds.goods().list().count(), COMMODITIES.len());
+    }
+
+    /// A mod that brings nothing.
+    fn empty(id: &str, version: &str) -> ModFile {
+        let file = serde_json::json!({ "format": 1, "id": id, "name": id, "version": version });
+        serde_json::from_value(file).unwrap()
+    }
+
+    fn needing(needed: &str, version: Option<&str>) -> ModFile {
+        let mut file = empty("new", "1");
+        file.needs.push(NeededMod {
+            id: needed.to_owned(),
+            version: version.map(str::to_owned),
+        });
+        file
+    }
+
+    #[test]
+    fn a_mod_only_comes_after_those_that_it_needs() {
+        let stock = Definitions::stock();
+        let base = stock.with(empty("base", "1.10")).unwrap();
+        for version in [None, Some("1"), Some("1.9"), Some("1.10"), Some("1.10.0")] {
+            assert!(base.with(needing("base", version)).is_ok(), "{version:?}");
+        }
+        for version in ["1.11", "2", "1.10.1"] {
+            let needed = needing("base", Some(version));
+            let has = "1.10".to_owned();
+            let needed_mod = needed.needs[0].clone();
+            let old = ModError::Old {
+                needed: needed_mod,
+                has,
+            };
+            assert_eq!(base.with(needed), Err(old));
+        }
+        let needed = needing("other", None);
+        let missing = ModError::Missing(needed.needs[0].clone());
+        assert_eq!(base.with(needed), Err(missing));
+        // Nobody knows how old this one is.
+        let odd = stock.with(empty("base", "spring edition")).unwrap();
+        assert!(odd.with(needing("base", None)).is_ok());
+        let result = odd.with(needing("base", Some("1")));
+        assert!(matches!(result, Err(ModError::Old { .. })));
+    }
+
+    #[test]
+    fn mods_in_the_way_of_each_other_cannot_be_in_one_city() {
+        let stock = Definitions::stock();
+        let mut picky = empty("picky", "1");
+        picky.conflicts.push("other".to_owned());
+        let error =
+            |new: &str, there: &str| Err(ModError::Conflict(new.to_owned(), there.to_owned()));
+        let other = stock.with(empty("other", "1")).unwrap();
+        assert_eq!(other.with(picky.clone()), error("picky", "other"));
+        let there = stock.with(picky).unwrap();
+        assert_eq!(there.with(empty("other", "1")), error("other", "picky"));
+        assert!(there.with(empty("third", "1")).is_ok());
+    }
+
+    #[test]
+    fn what_a_mod_says_about_others_must_make_sense() {
+        let stock = Definitions::stock();
+        let field = |file: ModFile| match stock.with(file) {
+            Err(ModError::Wrong { field, .. }) => field,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(field(needing("new", None)), "needs", "itself");
+        assert_eq!(field(needing("Base", None)), "needs");
+        assert_eq!(field(needing("base", Some("new one"))), "needs");
+        let mut both = needing("base", None);
+        both.conflicts.push("base".to_owned());
+        assert_eq!(field(both), "needs");
+        let mut itself = empty("new", "1");
+        itself.conflicts.push("new".to_owned());
+        assert_eq!(field(itself), "conflicts");
+        let mut many = empty("new", "1");
+        many.conflicts = (0..9).map(|it| format!("mod{it}")).collect();
+        assert_eq!(field(many), "conflicts");
+        let text = serde_json::to_string(&empty("new", "1")).unwrap();
+        assert!(!text.contains("needs") && !text.contains("conflicts"));
     }
 
     #[test]

@@ -16,6 +16,8 @@ Players build parks beside roads, on free land without a zone. The toolbar has a
 
 **Light.** The city can light its parks at night, which makes homes near them safer. See [Lights in parks](PUB01_PARK_LIGHTS.md).
 
+**Programs.** The city can offer sports and classes there. See [Programs in parks](PUB01_PARK_PROGRAMS.md).
+
 **What players see.** The Inspector shows the visitors, the room, the walking distance, the worth and the upkeep of a park, and the parks near a home. The layer **Services → Parks within a walk** shows the worth for each home and the visitors of each park. The cash statement has the upkeep of all parks. Bulldozing a park gives no money back. The street in front of a park cannot be removed while no other leads there.
 
 **Who owns it.** `engine/prism/city/src/parks.rs` owns where parks are and works out who uses them. Nothing about their use is stored: it follows from the parks, the streets, the residents and the bills. Parks are drawn with the pictures that used to be scenery. The playgrounds, courts and pocket parks that stood beside roads without any use are gone, so all that looks like a park is one. Picnic tables, fitness bars, bicycle stands, trailheads and dog runs remain as scenery.
