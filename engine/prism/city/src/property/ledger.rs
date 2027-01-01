@@ -2,6 +2,7 @@
 //! accounts always sum to zero.
 
 use crate::Invalid;
+use crate::banks::Customers;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -139,6 +140,15 @@ impl Ledger {
 
     pub fn has_owner(&self, id: &str) -> bool {
         self.owners.contains_key(id)
+    }
+
+    /// What all owners have in the bank and owe it. Who spent more than they had owes that too.
+    pub(crate) fn with_banks(&self) -> Customers {
+        let owners = self.owners.values();
+        owners.fold(Customers::default(), |sum, it| Customers {
+            deposits: sum.deposits + i64::max(0, it.cash),
+            loans: sum.loans + it.debt + it.construction_debt + i64::max(0, -it.cash),
+        })
     }
 
     /// What each owner owes for buildings that are not finished and full yet.

@@ -100,6 +100,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
 | Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
+| What everyone has in the bank and owes it, and what loans cost firms | nobody: `City::banks` adds it up from the accounts of others, and `city/src/economy/banks.rs` follows from `SectorBooks` | [Banks](FIN01_BANKS.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |

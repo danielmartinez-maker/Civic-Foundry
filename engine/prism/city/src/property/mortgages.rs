@@ -380,6 +380,11 @@ impl Mortgages {
         });
     }
 
+    /// What everyone together still has to repay, in cents, without interest.
+    pub(crate) fn outstanding(&self) -> i64 {
+        self.loans.iter().map(|it| it.balance).sum()
+    }
+
     pub fn at(&self, address: Address) -> HomeLoans {
         let loans = self.loans.iter().filter(|loan| loan.address == address);
         let sum = |of: fn(&Mortgage) -> i64| loans.clone().map(of).sum::<i64>() as f64;

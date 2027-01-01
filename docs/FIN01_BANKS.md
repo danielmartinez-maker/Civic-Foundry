@@ -1,0 +1,28 @@
+# Banks
+
+The Economy panel says what everyone in the city has in the bank and what they owe it:
+
+| Who                   | What they have         | What they owe                                          |
+| --------------------- | ---------------------- | ------------------------------------------------------ |
+| Households            | Their savings          | What they borrowed when their income was too low       |
+| Buyers of homes       | Counted with households | What is left of their mortgages                       |
+| Owners and developers | Cash from rents and sales | Loans for land, buildings and construction          |
+| Firms                 | Their cash             | What they borrowed when they lost money, or to move    |
+
+What banks lent beyond what people in the city brought them comes from outside the city. If people brought more, the rest is kept outside.
+
+**The risk of loans.** A firm that closes repays what it can. The rest is lost to the banks. At each settlement, every 5 months, banks look at how much of all that a sector owed in the 5 months before the last settlement was never repaid, and ask all firms in it for more:
+
+```text
+interest = 2% × (1 + 2 × share never repaid)
+```
+
+So firms pay from 2% of their debt at each settlement to 6%, if nobody in their sector repaid anything. Sectors that repay their loans again pay 2% again after the next settlement. More interest means more debt, and a firm with too much debt [closes](ECO08_SECTORS.md).
+
+**What players can do with it.** The panel lists the sectors where loans cost more, those with the most risk first. Fewer firms have to close where there are workers, goods, good services and lower taxes, and [subsidies](ECO04_SUBSIDIES.md) help firms with losses. Then loans become cheaper for all others in the sector too.
+
+**Who owns it.** Nobody keeps books for the banks. `City::banks` adds up the accounts of firms, owners, mortgages and households. `engine/prism/city/src/economy/banks.rs` says what loans cost, from the [books of the sectors](ECO08_SECTORS.md). The city's own bonds are [elsewhere](GOV02_REFINANCING.md).
+
+**Saves.** Nothing new: all of it follows from what is saved already.
+
+**Not there yet.** Banks cannot fail and lend to everyone within their limits. Savings earn no interest, and the risk of mortgages does not change their price. The numbers are first guesses.

@@ -1,6 +1,7 @@
 //! Businesses, jobs, goods and freight.
 
 pub mod accounts;
+pub mod banks;
 pub mod clusters;
 mod directory;
 pub mod equipment;
@@ -1205,9 +1206,9 @@ impl Economy {
                 values.operating_margin *= 1.0 - profit_rate.share_after(settlements);
             }
             let before = firm.account;
-            let verdict = self
-                .ledger
-                .settle(firm, &bought, tax_rate, profit_rate, support);
+            let interest = banks::interest_in(self.books.last(), firm.sector());
+            let verdict =
+                (self.ledger).settle(firm, &bought, tax_rate, profit_rate, support, interest);
             count_settlement(&mut self.books, firm, before);
             firm.judge(&values, tick);
             match verdict {
