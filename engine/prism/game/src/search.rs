@@ -567,6 +567,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "wastewater price money tariffs firms",
     ),
     (
+        "Help with water bills",
+        "budget",
+        Some("social-tariff"),
+        "low incomes poor sewage price free discount",
+    ),
+    (
         "Reserve fund",
         "budget",
         Some("reserve-fund"),

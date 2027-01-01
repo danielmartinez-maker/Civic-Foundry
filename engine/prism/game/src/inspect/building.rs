@@ -145,11 +145,21 @@ fn water_bill(city: &City, cell: usize) -> Option<String> {
     let bill = city.water_bill(cell)?;
     (city.water_charges().price() > 0.0).then(|| {
         format!(
-            "Water bill: {} each month · {} of the water is paid for",
+            "Water bill: {} each month · {} of the water is paid for{}",
             dollars(bill.monthly, 2),
-            percent(bill.paid_share)
+            percent(bill.paid_share),
+            spared(bill.spared)
         )
     })
+}
+
+/// Nothing if everyone pays the same.
+fn spared(amount: f64) -> String {
+    if amount == 0.0 {
+        return String::new();
+    }
+    let amount = dollars(amount, 2);
+    format!(" · {amount} less, as low incomes pay less")
 }
 
 /// Nothing if sewage is free.
@@ -157,9 +167,10 @@ fn sewage_bill(city: &City, cell: usize) -> Option<String> {
     let bill = city.sewage_bill(cell)?;
     (city.sewage_charges().price() > 0.0).then(|| {
         format!(
-            "Sewage bill: {} each month · {} of the sewage is paid for",
+            "Sewage bill: {} each month · {} of the sewage is paid for{}",
             dollars(bill.monthly, 2),
-            percent(bill.paid_share)
+            percent(bill.paid_share),
+            spared(bill.spared)
         )
     })
 }
@@ -237,6 +248,8 @@ fn fire_risk(risk: &FireRisk) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use prism_city::tariffs::SocialTariff;
+
     use super::*;
 
     #[test]
@@ -260,6 +273,11 @@ mod tests {
         let monthly = city.water_bill(home).unwrap().monthly;
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");
+        assert!(!line.contains("low incomes"), "{line}");
+        city.set_social_tariff(SocialTariff::Half);
+        let mut lines = homes.iter().flat_map(|it| building(&city, it.cell).lines);
+        let line = lines.find(|it| it.contains(" less, as low incomes pay less"));
+        assert!(line.unwrap().starts_with("Water bill: $"));
     }
 
     #[test]

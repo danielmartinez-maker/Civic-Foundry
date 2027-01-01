@@ -122,6 +122,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         tariffs::of_water(city),
         sewage::status(city),
         tariffs::of_sewage(city),
+        tariffs::of_low_incomes(city),
         profit_tax::status(city),
         room_tax::status(city),
         pensions::status(city),

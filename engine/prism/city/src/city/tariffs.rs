@@ -17,14 +17,14 @@ impl City {
         Ok(())
     }
 
-    /// What everyone pays for water, if firms pay the price of homes.
+    /// What everyone pays for water, if all pay the price of homes.
     pub fn water_bills(&self) -> Bills {
         let readings = self.water_readings().iter();
         let readings = readings.map(|it| (it.cell, it.delivered_units));
         self.bills(readings, self.water_charges.price())
     }
 
-    /// What everyone pays for sewage, if firms pay the price of homes.
+    /// What everyone pays for sewage, if all pay the price of homes.
     pub fn sewage_bills(&self) -> Bills {
         let readings = self.sewage_readings().iter();
         let readings = readings.map(|it| (it.cell, it.collected_units));
@@ -41,6 +41,7 @@ impl City {
             let units = units_each(units, self.places_at(cell), people + jobs);
             let each = units * price * READINGS_PER_MONTH;
             bills.homes += people * each;
+            bills.low_incomes += self.households.low_incomes_at(cell) * each;
             bills.firms += jobs * each;
         }
         bills
