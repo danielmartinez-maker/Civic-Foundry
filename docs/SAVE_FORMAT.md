@@ -255,7 +255,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="soil"></a>
 
-**Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
+**Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. Municipal treatment reduces or removes the existing cell entry and posts the fee to the existing treasury. No extra fields are added; a fully clean site is omitted. See [Pipes, sewers and dirty ground](UTL11_PIPES.md) and [soil treatment](ENV04_SOIL_TREATMENT.md).
 
 <a id="heating"></a>
 

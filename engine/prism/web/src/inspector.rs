@@ -17,8 +17,8 @@ use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::rental_covenant;
 use prism_game::inspect::{
     self, Inspection, area, college, controls, equipment, festival, fleet, heritage, household,
-    journey, land, library, parcel, park, property, public_homes, shelter, source, stadium,
-    station_interior,
+    journey, land, library, parcel, park, property, public_homes, shelter, soil_treatment, source,
+    stadium, station_interior,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -211,6 +211,7 @@ impl App {
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        html += &soil_treatment::controls(&self.city, at);
         self.offers.site_order = self.city.site_order_at(at);
         if let Some(order) = self.offers.site_order {
             html += &prism_game::panels::reconstruction::site_order_form(order);
@@ -666,7 +667,35 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
+        if name == "treat-soil" {
+            let Some(expected) = button
+                .get_attribute("data-before")
+                .and_then(|value| value.parse::<f64>().ok())
+            else {
+                return;
+            };
+            let result = self
+                .city
+                .treat_soil(at, expected)
+                .map(|quote| {
+                    format!(
+                        "Municipal treatment removed {} percentage points of dirt.",
+                        prism_game::numbers::fixed(quote.removed * 100.0, 1)
+                    )
+                })
+                .map_err(|reason| soil_treatment::refused(reason).to_owned());
+            let focus = &["#soil-treatment-heading"];
+            if result.is_ok() {
+                self.after_edit(result, focus);
+                if self.city.soil().at(at) == 0.0 {
+                    focus_inspector();
+                }
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(focus);
+            }
+        } else if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
             let Some(expected) = button.get_attribute("data-parcel") else {
                 return;
             };

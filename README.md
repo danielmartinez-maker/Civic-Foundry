@@ -66,6 +66,10 @@ Terrain inspection reports the actual upper soil material, in-place volume, grou
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
 
+## Municipal soil remediation
+
+Inspect a dirty vacant public tile to commission one $100 cleanup. It removes up to 25 percentage points of actual sewage dirt, not terrain chemistry; occupied, surveyed, zoned or wet land remains protected. See [soil treatment](docs/ENV04_SOIL_TREATMENT.md).
+
 ## Municipal utility corridors
 
 Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md).

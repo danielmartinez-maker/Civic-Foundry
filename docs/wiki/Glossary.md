@@ -38,6 +38,8 @@
 
 **Easement** — legal access/use constraint crossing or affecting parcel land.
 
+**Municipal soil treatment**: a paid, bounded removal of the real sewage-dirt index on one vacant unsurveyed public tile. It is not a measurement of contaminant mass. [Treatment](../ENV04_SOIL_TREATMENT.md).
+
 **Municipal utility corridor** — a whole vacant surveyed parcel reserved exclusively for future utilities, with development and land edits protected until administrative release.
 
 **Dimensional zoning** — zoning expressed through constraints such as allowed use, FAR, height, coverage, setbacks, and frontage.
