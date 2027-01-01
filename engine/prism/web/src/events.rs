@@ -317,6 +317,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.use_selection(&comparison);
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
+    } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {
+        app.inspect_service_reach(button);
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
