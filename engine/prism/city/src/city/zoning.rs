@@ -13,6 +13,13 @@ impl City {
         cells: &[(f64, f64)],
         zoning: Zoning,
     ) -> Result<usize, SurveyRefusal> {
+        if cells
+            .iter()
+            .filter_map(|&(x, y)| self.world.buildable_cell(x, y))
+            .any(|cell| self.plots.utility_corridor(cell))
+        {
+            return Err(SurveyRefusal::ProtectedParcel);
+        }
         let cells: Vec<_> = cells
             .iter()
             .filter_map(|&(x, y)| self.world.buildable_cell(x, y))
@@ -35,6 +42,7 @@ impl City {
         let now = self.zones.cells()[cell].map(Zoning::kind);
         let is_built = self.buildings.on_lots().contains_key(&cell);
         self.world.terrain().buildable[cell] != 0
+            && !self.plots.utility_corridor(cell)
             && self.roads.cells()[cell].is_none()
             && (!self.is_occupied(cell) || is_built && now == Some(zoning.kind()))
     }

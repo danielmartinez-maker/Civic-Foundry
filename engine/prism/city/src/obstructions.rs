@@ -167,6 +167,8 @@ pub struct WorkSite {
     pub y: usize,
     /// When the road works there end, if there are any.
     pub end_tick: Option<u64>,
+    /// The active work record blocks the whole link, not just some capacity.
+    pub complete_closure: bool,
 }
 
 /// In the order of the game's checks. Codes are shared with `scripts/prism/`.
@@ -180,6 +182,12 @@ pub enum WorksRefusal {
     /// There are road works already.
     AlreadyThere = 4,
     TooMany = 5,
+    /// The physical road detour was absent, already blocked, or unknown.
+    NoKnownDetour = 6,
+    /// A road transit vehicle still needs this link on an already-started ride.
+    ActiveTransitRoute = 7,
+    /// A freight truck or responder is presently on the link.
+    Occupied = 8,
 }
 
 /// Whether one can still get from one end of a street to the other without it.
@@ -577,22 +585,27 @@ impl Obstructions {
             .map(|&way| {
                 let (x, y) = network.position(network.carriageways()[way].to);
                 let segment_id = network.segment_name(way);
-                let end_tick = self.works_end(&segment_id, tick);
+                let work = self.active_work(&segment_id, tick);
+                let end_tick = work.map(|it| it.end_tick);
                 WorkSite {
                     segment_id,
                     x,
                     y,
                     end_tick,
+                    complete_closure: work.is_some_and(complete_work),
                 }
             })
             .collect()
     }
 
     /// When the road works on a street end, if there are any.
-    fn works_end(&self, segment: &str, tick: u64) -> Option<u64> {
+    fn active_work(&self, segment: &str, tick: u64) -> Option<&Obstruction> {
         self.get(&works_name(segment))
             .filter(|it| is_works(it) && is_active(it, tick))
-            .map(|it| it.end_tick)
+    }
+
+    fn works_end(&self, segment: &str, tick: u64) -> Option<u64> {
+        self.active_work(segment, tick).map(|it| it.end_tick)
     }
 
     fn works(&self, tick: u64) -> impl Iterator<Item = &Obstruction> {
@@ -612,6 +625,28 @@ impl Obstructions {
         tick: u64,
         duration: f64,
     ) -> Result<(), WorksRefusal> {
+        self.start_work(network, way, tick, duration, false)
+    }
+
+    /// Complete work shares the original owner, duration and eight-work ceiling.
+    pub(crate) fn start_complete_works(
+        &mut self,
+        network: &Network,
+        way: usize,
+        tick: u64,
+        duration: f64,
+    ) -> Result<(), WorksRefusal> {
+        self.start_work(network, way, tick, duration, true)
+    }
+
+    fn start_work(
+        &mut self,
+        network: &Network,
+        way: usize,
+        tick: u64,
+        duration: f64,
+        complete: bool,
+    ) -> Result<(), WorksRefusal> {
         let end = tick as f64 + duration;
         if !(FEWEST_WORK_TICKS..=MOST_WORK_TICKS).contains(&duration)
             || !is_safe_integer(duration)
@@ -626,6 +661,14 @@ impl Obstructions {
         if self.works(tick).count() >= MOST_WORKS {
             return Err(WorksRefusal::TooMany);
         }
+        if complete
+            && !self
+                .detours(network, way, tick)
+                .iter()
+                .all(|detour| matches!(detour, Detour::Alternate(_)))
+        {
+            return Err(WorksRefusal::NoKnownDetour);
+        }
         self.insert(Obstruction {
             id: works_name(&segment_id),
             kind: ObstructionKind::Closure,
@@ -633,8 +676,8 @@ impl Obstructions {
             lane_ids: Vec::new(),
             start_tick: tick,
             end_tick: end as u64,
-            capacity_multiplier: WORKS_OPEN_SHARE,
-            traversal_penalty_ticks: WORKS_DELAY,
+            capacity_multiplier: if complete { 0.0 } else { WORKS_OPEN_SHARE },
+            traversal_penalty_ticks: if complete { 0.0 } else { WORKS_DELAY },
             required_response: NeededHelp::None,
         });
         Ok(())
@@ -663,18 +706,21 @@ impl Obstructions {
         capacity: f64,
         tick: u64,
     ) -> Option<f64> {
-        self.is_narrow_entrance(network, grid, cell, tick)
-            .then(|| (capacity * WORKS_OPEN_SHARE).floor())
+        self.entrance_share(network, grid, cell, tick)
+            .map(|share| (capacity * share).floor())
     }
 
-    /// Whether everything that comes into the city at a cell has to pass road works.
-    fn is_narrow_entrance(&self, network: &Network, grid: &Grid, cell: usize, tick: u64) -> bool {
-        if self.works(tick).next().is_none() {
-            return false;
-        }
-        let Some(start) = network.junction_at(cell) else {
-            return false;
-        };
+    /// Whether every physical inward path crosses a work site. If a later road edit
+    /// removes the detour around a full closure, no new cargo can use that entrance.
+    fn entrance_share(
+        &self,
+        network: &Network,
+        grid: &Grid,
+        cell: usize,
+        tick: u64,
+    ) -> Option<f64> {
+        self.works(tick).next()?;
+        let start = network.junction_at(cell)?;
         let has_works = |way| self.works_end(&network.segment_name(way), tick).is_some();
         let gets_in = |is_open: &dyn Fn(usize) -> bool| {
             let is_inside = |junction| {
@@ -699,7 +745,18 @@ impl Obstructions {
             }
             false
         };
-        gets_in(&|_| true) && !gets_in(&|way| !has_works(way))
+        if !gets_in(&|_| true) {
+            return None;
+        }
+        if self.works(tick).any(complete_work)
+            && !gets_in(&|way| {
+                self.active_work(&network.segment_name(way), tick)
+                    .is_none_or(|work| !complete_work(work))
+            })
+        {
+            return Some(0.0);
+        }
+        (!gets_in(&|way| !has_works(way))).then_some(WORKS_OPEN_SHARE)
     }
 
     /// Whether there are ways around a street, for both directions, from that of the
@@ -872,6 +929,11 @@ fn is_works(it: &Obstruction) -> bool {
     it.kind == ObstructionKind::Closure && it.id == works_name(&it.segment_id)
 }
 
+/// A complete work uses the existing zero-capacity closure representation.
+fn complete_work(it: &Obstruction) -> bool {
+    it.capacity_multiplier == 0.0
+}
+
 /// The cell for the middle of a street, which is one of its ends.
 fn middle(network: &Network, way: usize) -> usize {
     // To the east or south, cells have higher numbers.
@@ -912,6 +974,64 @@ mod tests {
         assert_eq!(again, Err(WorksRefusal::AlreadyThere));
         let late = obstructions.stop_works(&network, there, 15);
         assert_eq!(late, Err(WorksRefusal::NoWorks));
+    }
+
+    #[test]
+    fn complete_construction_closure_uses_one_shared_work_and_clear_order() {
+        let network = block();
+        let selected = way(&network, 0, 1);
+        let mut works = Obstructions::default();
+        assert_eq!(
+            works.start_complete_works(&network, selected, 5, 9.0),
+            Err(WorksRefusal::Duration)
+        );
+        works
+            .start_complete_works(&network, selected, 5, 10.0)
+            .unwrap();
+        let site = works
+            .work_sites(&network, 0, 5)
+            .into_iter()
+            .find(|site| site.segment_id == network.segment_name(selected))
+            .unwrap();
+        assert!(site.complete_closure);
+        assert_eq!(site.end_tick, Some(15));
+        assert_eq!(
+            works.start_works(&network, selected, 5, 10.0),
+            Err(WorksRefusal::AlreadyThere)
+        );
+        let other = way(&network, 1, 2);
+        assert_eq!(
+            works.start_complete_works(&network, other, 5, 10.0),
+            Err(WorksRefusal::NoKnownDetour)
+        );
+        works
+            .stop_works(&network, network.opposite(selected), 5)
+            .unwrap();
+        assert_eq!(works.effects(&network, 5)[selected], Effect::NONE);
+    }
+
+    #[test]
+    fn complete_construction_closure_prevents_import_when_a_later_edit_loses_the_detour() {
+        let grid = Grid {
+            width: 4,
+            height: 4,
+        };
+        let mut cells = vec![None; grid.len()];
+        for cell in [0, 1, 4, 5] {
+            cells[cell] = Some(RoadKind::Local);
+        }
+        let network = Network::build(&Roads::from_cells(cells.clone()), grid.width);
+        let mut works = Obstructions::default();
+        let selected = way(&network, 0, 1);
+        works
+            .start_complete_works(&network, selected, 5, 10.0)
+            .unwrap();
+        assert_eq!(works.import_limit(&network, &grid, 0, 100.0, 5), None);
+        cells[4] = None;
+        let changed = Network::build(&Roads::from_cells(cells), grid.width);
+        works.follow_roads(&changed, 5);
+        assert_eq!(works.import_limit(&changed, &grid, 0, 100.0, 5), Some(0.0));
+        assert_eq!(works.import_limit(&changed, &grid, 0, 100.0, 15), None);
     }
 
     #[test]

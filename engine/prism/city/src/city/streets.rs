@@ -240,10 +240,62 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        let effects = self.obstructions.effects(&self.network, tick);
+        self.refresh_work_effects();
+        Ok(())
+    }
+
+    /// A complete construction closure is admitted only when no road transit vehicle
+    /// has it on an already-started route and no nonprivate vehicle occupies the link.
+    /// Existing car trips retain the established diversion/drain behavior.
+    pub(super) fn do_start_construction_closure(
+        &mut self,
+        cells: [usize; 2],
+        duration: f64,
+    ) -> Result<(), WorksRefusal> {
+        let way = self
+            .network
+            .way_through(cells)
+            .ok_or(WorksRefusal::NoStreet)?;
+        let uses_transit = self.transit.vehicles().values().any(|vehicle| {
+            let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                return false;
+            };
+            route.get(*step..).is_some_and(|remaining| {
+                remaining
+                    .windows(2)
+                    .any(|link| link == cells || link == [cells[1], cells[0]])
+            })
+        });
+        if uses_transit {
+            return Err(WorksRefusal::ActiveTransitRoute);
+        }
+        let directions = [way, self.network.opposite(way)];
+        // A truck occupies its actual link even if its recorded shipment weight is zero.
+        let has_truck = self.economy.trucks().any(|truck| {
+            truck
+                .way(&self.network)
+                .is_some_and(|here| directions.contains(&here))
+        });
+        if has_truck {
+            return Err(WorksRefusal::Occupied);
+        }
+        let responder_loads = self.field_services.responders.loads(&self.network);
+        if directions
+            .iter()
+            .any(|&direction| responder_loads[direction] > 0.0)
+        {
+            return Err(WorksRefusal::Occupied);
+        }
+        self.obstructions
+            .start_complete_works(&self.network, way, self.tick, duration)?;
+        self.refresh_work_effects();
+        Ok(())
+    }
+
+    fn refresh_work_effects(&mut self) {
+        let effects = self.obstructions.effects(&self.network, self.tick);
         self.price_streets(&effects);
         self.look_at_streets(&effects);
-        Ok(())
     }
 
     /// When the next road works end.
@@ -298,6 +350,158 @@ fn cost(network: &Network, way: usize, ticks: f64, effect: &Effect) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn construction_order(cells: [usize; 2], duration: f64) -> crate::city::edits::Edit {
+        serde_json::from_value(serde_json::json!({
+            "do": "startConstructionClosure",
+            "cells": cells,
+            "duration": duration
+        }))
+        .expect("journal knows the complete construction closure edit")
+    }
+
+    #[test]
+    fn construction_closure_blocks_both_directions_and_reopens_after_reload() {
+        let mut city = City::starter().ok().expect("starter");
+        let width = city.world.terrain().grid.width;
+        let cells = [31 * width + 48, 31 * width + 49];
+        let way = city.network.way_through(cells).expect("loop link");
+        let directions = [way, city.network.opposite(way)];
+        assert!(
+            city.detours(cells)
+                .unwrap()
+                .iter()
+                .all(|detour| matches!(detour, Detour::Alternate(_)))
+        );
+        let edit = construction_order(cells, 10.0);
+        assert!(city.redo(&edit));
+        let effects = city.obstructions.effects(&city.network, city.tick);
+        for direction in directions {
+            assert!(effects[direction].is_closed());
+            assert!(city.street_costs[direction].is_infinite());
+            assert!(city.car_costs()[direction].is_infinite());
+        }
+        for direction in directions {
+            let street = city.network.carriageways()[direction];
+            let route = city
+                .network
+                .cheapest_route(street.from, street.to, |way| city.street_costs[way])
+                .expect("physical alternate remains routable");
+            assert!(
+                !route
+                    .carriageways
+                    .iter()
+                    .any(|way| directions.contains(way))
+            );
+        }
+        let saved = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&saved).expect("valid construction closure save");
+        assert_eq!(serde_json::to_vec(&loaded.saved()).unwrap(), saved);
+        for _ in 0..10 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        let effects = city.obstructions.effects(&city.network, city.tick);
+        for direction in directions {
+            assert!(!effects[direction].is_closed());
+            assert!(city.street_costs[direction].is_finite());
+        }
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).unwrap(),
+            serde_json::to_vec(&loaded.saved()).unwrap()
+        );
+    }
+
+    #[test]
+    fn construction_closure_refuses_a_gateway_link_without_an_alternate() {
+        let mut city = City::starter().ok().expect("starter");
+        let width = city.world.terrain().grid.width;
+        let cells = [56, width + 56];
+        assert_eq!(city.detours(cells), Some([Detour::NoAlternate; 2]));
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(!city.redo(&construction_order(cells, 10.0)));
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
+    #[test]
+    fn construction_closure_refuses_an_actual_road_transit_vehicle_route() {
+        let mut city = City::living().ok().expect("living city");
+        let mut selected = None;
+        for _ in 0..100 {
+            selected = city.transit.vehicles().values().find_map(|vehicle| {
+                let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                    return None;
+                };
+                route.get(*step..)?.windows(2).find_map(|link| {
+                    let cells = [link[0], link[1]];
+                    city.detours(cells)
+                        .filter(|directions| {
+                            directions
+                                .iter()
+                                .all(|it| matches!(it, Detour::Alternate(_)))
+                        })
+                        .map(|_| cells)
+                })
+            });
+            if selected.is_some() {
+                break;
+            }
+            city.step().unwrap();
+        }
+        let cells = selected.expect("a moving bus with a possible physical detour");
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(!city.redo(&construction_order(cells, 10.0)));
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
+    #[test]
+    fn construction_closure_refuses_a_real_truck_on_the_link() {
+        let mut city = City::living().ok().expect("living city");
+        let mut found = None;
+        for _ in 0..600 {
+            // Select an actually traveling truck on a link with a physical alternate,
+            // excluding links also needed by a road transit vehicle.
+            found = city.economy.trucks().find_map(|truck| {
+                let way = truck.way(&city.network)?;
+                let cells = city.network.ends_of(way);
+                let has_alternate = city
+                    .detours(cells)?
+                    .iter()
+                    .all(|it| matches!(it, Detour::Alternate(_)));
+                let has_bus = city.transit.vehicles().values().any(|vehicle| {
+                    let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                        return false;
+                    };
+                    route.get(*step..).is_some_and(|remaining| {
+                        remaining
+                            .windows(2)
+                            .any(|link| link == cells || link == [cells[1], cells[0]])
+                    })
+                });
+                (has_alternate && !has_bus).then_some(cells)
+            });
+            if found.is_some() {
+                break;
+            }
+            city.step().unwrap();
+        }
+        let cells = found.expect("a real freight truck on an otherwise closable road link");
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        let network = city.economy().business_network();
+        assert!(network.goods.iter().any(|good| good.local.trucks
+            + good.imports.trucks
+            + good.exports.trucks
+            + good.unresolved.trucks
+            > 0));
+        assert_eq!(
+            city.start_construction_closure(cells, 10.0),
+            Err(WorksRefusal::Occupied)
+        );
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+        assert_eq!(city.economy().business_network(), network);
+        let loaded = City::load(&before).unwrap();
+        assert_eq!(loaded.economy().business_network(), network);
+    }
 
     /// Cars go on over small junctions after it was counted how full streets are, so a loaded
     /// city finds them elsewhere.

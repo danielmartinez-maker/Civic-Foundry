@@ -23,7 +23,7 @@ use crate::credit_history::SavedCreditHistory;
 use crate::culture::SavedCulture;
 use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
-use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
+use crate::economy::{Employment, LoadingOverflow, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedCouncilBondVote, SavedElection, SavedOpponent};
 use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
@@ -1993,6 +1993,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let marker = read_marker(header)?;
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
+    if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "economyDomain.freightVehicles.loadingOverflow requires save format 2".into(),
+        });
+    }
     if save
         .appeals
         .as_ref()

@@ -922,6 +922,7 @@ impl App {
         self.next_connection = 0;
         self.restart_autosave();
         self.selected = None;
+        self.ruler_origin = None;
         self.imports += 1;
         page::set_value("#local-terrain-raster", "");
         self.set_raster(None, "");

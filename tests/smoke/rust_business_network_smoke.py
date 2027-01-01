@@ -49,6 +49,25 @@ def check(width, height):
                 label = row.locator(".economy-row").filter(has_text=title)
                 expect(label.locator("strong")).to_contain_text(f"{categories[commodity][title]} trucks")
         snapshot = result.inner_text()
+        # LOG04 is a real typed setting. It must not reclassify assigned cargo merely
+        # because future full-bay behaviour changes. Undo and redo clear stale samples.
+        policy = page.get_by_test_id("loading-overflow")
+        expect(policy).to_have_value("streetFallback")
+        policy.select_option("returnAndRetry")
+        opted = game.save()
+        assert opted["economyDomain"]["freightVehicles"]["vehicles"] == vehicles
+        assert opted["economyDomain"]["orders"] == econ["orders"]
+        button.click()
+        assert result.inner_text() == snapshot
+        assert game.save() == opted
+        page.get_by_test_id("undo").click()
+        expect(result).to_contain_text("No snapshot sampled yet.")
+        assert game.save() == saved
+        button.click()
+        assert result.inner_text() == snapshot
+        page.get_by_test_id("redo").click()
+        expect(result).to_contain_text("No snapshot sampled yet.")
+        assert game.save() == opted
         game.load(saved)
         if not button.is_visible():
             page.get_by_test_id("tab-economy").click()
