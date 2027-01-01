@@ -512,6 +512,10 @@ impl App {
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
                 self.show_receiving_status();
+                page::write(
+                    "[data-freight-dispatch-status]",
+                    &economy::dispatch_status(&self.city),
+                );
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 page::write("[data-firm-trust]", &appeals::trust(&self.city));
                 let can_answer = appeals::can_answer(&self.city);

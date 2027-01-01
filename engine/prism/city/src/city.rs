@@ -2664,6 +2664,13 @@ impl City {
         self.economy.set_warehouse_admission(admission);
     }
 
+    pub(super) fn do_set_dispatch_ordering(
+        &mut self,
+        ordering: prism_domain::economy::DispatchOrdering,
+    ) {
+        self.economy.set_dispatch_ordering(ordering);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }

@@ -21,10 +21,10 @@ use std::sync::Arc;
 
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
-    CargoStatus, Commodity, Employment, Financials, FirmKind, FirmStatus, FirmZone, OrderStatus,
-    SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
-    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Sector, Stock, Trouble,
-    WarehouseAdmission,
+    CargoStatus, Commodity, DispatchOrdering, Employment, Financials, FirmKind, FirmStatus,
+    FirmZone, OrderStatus, SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy,
+    SavedFinancials, SavedFirm, SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade,
+    Sector, Stock, Trouble, WarehouseAdmission,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_domain::sectors::SectorBook;
@@ -97,6 +97,22 @@ const TOLERANCE: f64 = 1e-9;
 const GATEWAY_CAPACITY: f64 = 60.0;
 /// More than the last digits of a time on streets can be wrong by.
 const ROUNDING: f64 = 1e-6;
+
+/// Outstanding requests that have not yet been assigned a truck.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DispatchBacklog {
+    pub orders: usize,
+    pub oldest_age: Option<u64>,
+}
+
+/// A read-only report from the existing truck and order owners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FreightPressure {
+    pub fleet_capacity: u64,
+    pub active_trucks: usize,
+    pub supplies: DispatchBacklog,
+    pub exports: DispatchBacklog,
+}
 
 /// What firms need to know from elsewhere in each tick.
 #[derive(Clone, Debug, Deserialize)]
@@ -533,6 +549,34 @@ impl Economy {
     /// Where goods come and go, and how much each can take in a cycle.
     pub fn gateways(&self) -> impl Iterator<Item = (Place, f64)> {
         self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
+    }
+
+    pub fn dispatch_ordering(&self) -> DispatchOrdering {
+        self.trucks.dispatch_ordering
+    }
+
+    pub(crate) fn set_dispatch_ordering(&mut self, ordering: DispatchOrdering) {
+        self.trucks.dispatch_ordering = ordering;
+    }
+
+    /// The live fleet and waiting requests. No future arrival, extra trucks or cargo are invented.
+    pub fn freight_pressure(&self, tick: u64) -> FreightPressure {
+        let mut report = FreightPressure {
+            fleet_capacity: self.trucks.dispatch_capacity(),
+            active_trucks: self.trucks.list().len(),
+            ..FreightPressure::default()
+        };
+        for order in self.orders.waiting() {
+            let group = if order.destination.gateway().is_some() {
+                &mut report.exports
+            } else {
+                &mut report.supplies
+            };
+            group.orders += 1;
+            let age = tick.saturating_sub(order.created_tick);
+            group.oldest_age = Some(group.oldest_age.map_or(age, |old| old.max(age)));
+        }
+        report
     }
 
     pub fn warehouse_admission(&self) -> WarehouseAdmission {
@@ -1441,7 +1485,23 @@ impl Economy {
         if waiting.is_empty() || !self.trucks.can_send() {
             return;
         }
-        waiting.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+        let order = self.dispatch_ordering();
+        waiting.sort_by(|a, b| {
+            let priority = || b.priority.total_cmp(&a.priority);
+            match order {
+                DispatchOrdering::SupplyFirst => priority(),
+                DispatchOrdering::OldestFirst => a
+                    .created_tick
+                    .cmp(&b.created_tick)
+                    .then_with(priority)
+                    .then_with(|| a.number.cmp(&b.number)),
+                DispatchOrdering::LargestFirst => b
+                    .quantity
+                    .total_cmp(&a.quantity)
+                    .then_with(priority)
+                    .then_with(|| a.number.cmp(&b.number)),
+            }
+        });
         let mut suppliers = SupplierIndex::new(&self.firms, &waiting);
         self.send_waiting(tick, around, &waiting, &mut suppliers);
     }
@@ -2478,6 +2538,7 @@ mod supplier_index_tests {
                     dispatch_capacity: 5,
                     receiving_window: Default::default(),
                     warehouse_admission: Default::default(),
+                    dispatch_ordering: Default::default(),
                     vehicles: vec![],
                 },
                 &grid,
@@ -2579,6 +2640,146 @@ mod supplier_index_tests {
         )
         .unwrap();
         number
+    }
+
+    #[test]
+    fn freight_dispatch_ordering_selects_actual_orders_for_the_last_slot() {
+        with_freight_fixture(|mut original, around| {
+            original.orders.cancel_if(|_| true);
+            let good = Commodity::ConsumerGoods;
+            let buyer = Partner::Firm(FirmNumber::new(2));
+            // ID order, age order and load-size order deliberately differ.
+            for (qty, tick) in [(2.0, 10), (3.0, 1), (5.0, 5)] {
+                original.orders.add(good, qty, buyer, None, tick);
+            }
+            // This request has no street frontage and cannot hold the slot.
+            original
+                .orders
+                .add(good, 99.0, Partner::Firm(FirmNumber::new(3)), None, 0);
+            let total = original.goods_accounted();
+            for (mode, quantity) in [
+                ("supplyFirst", 2.0),
+                ("oldestFirst", 3.0),
+                ("largestFirst", 5.0),
+            ] {
+                let mut economy = original.clone();
+                let mut saved = serde_json::to_value(economy.trucks.saved(around.network)).unwrap();
+                saved["dispatchCapacity"] = serde_json::json!(1);
+                saved["dispatchOrdering"] = serde_json::json!(mode);
+                economy.trucks = Trucks::load(
+                    serde_json::from_value(saved).unwrap(),
+                    &economy.grid,
+                    around.network,
+                )
+                .unwrap();
+                economy.send_trucks(12, around);
+                assert_eq!(economy.trucks.list().len(), 1);
+                let load = economy.trucks.list()[0].shipment;
+                assert_eq!(load.quantity, quantity, "{mode}");
+                assert_eq!(economy.orders.waiting().count(), 3);
+                let report = economy.freight_pressure(12);
+                assert_eq!(report.fleet_capacity, 1);
+                assert_eq!(report.active_trucks, 1);
+                assert_eq!(report.supplies.orders, 3);
+                assert_eq!(report.supplies.oldest_age, Some(12));
+                assert_eq!(report.exports.orders, 0);
+                assert_eq!(report.exports.oldest_age, None);
+                let cargos = economy.trucks.remove_if(|_| true);
+                economy.end_shipments(
+                    cargos
+                        .into_iter()
+                        .map(|shipment| Ending {
+                            shipment,
+                            lateness: None,
+                        })
+                        .collect(),
+                    around.surcharges,
+                );
+                assert_eq!(economy.goods_accounted(), total);
+                assert_eq!(economy.freight_pressure(13).active_trucks, 0);
+                assert_eq!(economy.freight_pressure(13).supplies.orders, 4);
+                assert_eq!(economy.goods_accounted(), total);
+                assert_eq!(economy.totals.deliveries, 0);
+                assert!(economy.are_shipments_right());
+            }
+        });
+    }
+
+    #[test]
+    fn freight_dispatch_ordering_older_exports_can_use_the_last_slot() {
+        with_freight_fixture(|mut original, around| {
+            original.orders.cancel_if(|_| true);
+            let good = Commodity::ConsumerGoods;
+            let gateway = Place::of(24, original.grid.width);
+            original.gateways.insert(gateway);
+            original.orders.add(
+                good,
+                2.0,
+                Partner::Gateway(gateway),
+                Some(FirmNumber::new(1)),
+                1,
+            );
+            original
+                .orders
+                .add(good, 2.0, Partner::Firm(FirmNumber::new(2)), None, 10);
+            let waiting = original.freight_pressure(12);
+            assert_eq!(waiting.supplies.oldest_age, Some(2));
+            assert_eq!(waiting.exports.oldest_age, Some(11));
+            for (policy, is_export) in [
+                (DispatchOrdering::SupplyFirst, false),
+                (DispatchOrdering::OldestFirst, true),
+            ] {
+                let mut economy = original.clone();
+                let mut saved = economy.trucks.saved(around.network);
+                saved.dispatch_capacity = 1;
+                economy.trucks = Trucks::load(saved, &economy.grid, around.network).unwrap();
+                economy.set_dispatch_ordering(policy);
+                economy.send_trucks(12, around);
+                assert_eq!(economy.trucks.list().len(), 1);
+                assert_eq!(
+                    economy.trucks.list()[0].shipment.to.gateway().is_some(),
+                    is_export
+                );
+                assert_eq!(economy.goods_accounted(), original.goods_accounted());
+                assert!(economy.are_shipments_right());
+            }
+        });
+    }
+
+    #[test]
+    fn freight_dispatch_ordering_is_optional_validated_and_journaled() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        let before = city.save_file().unwrap();
+        let mut replay = City::load(&before).unwrap();
+        assert_eq!(
+            city.economy().dispatch_ordering(),
+            DispatchOrdering::SupplyFirst
+        );
+        assert!(!String::from_utf8_lossy(&before).contains("dispatchOrdering"));
+        city.set_dispatch_ordering(DispatchOrdering::OldestFirst);
+        let saved = city.save_file().unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        assert_eq!(
+            loaded.economy().dispatch_ordering(),
+            DispatchOrdering::OldestFirst
+        );
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        for _ in 0..30 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+            replay.step().unwrap();
+        }
+        assert_eq!(city.save_file(), loaded.save_file());
+        assert_eq!(replay.save_file(), loaded.save_file());
+        let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        invalid["economyDomain"]["freightVehicles"]["dispatchOrdering"] =
+            serde_json::json!("unknown");
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        loaded.set_dispatch_ordering(DispatchOrdering::SupplyFirst);
+        assert!(
+            !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("dispatchOrdering")
+        );
     }
 
     #[test]
