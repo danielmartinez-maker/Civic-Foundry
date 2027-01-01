@@ -58,6 +58,12 @@ Wages come from the jobs that its members have, and help may come from the city.
 
 Who works where is found at each shift of 50 ticks, by skill and by how long the way is. People keep their job as long as the firm has it. If the building is torn down, they lose it at once.
 
+### Who gets what
+
+Jobs, seats at school and what services can do are matched in one way, in `city/src/matching.rs`: of all pairs that are still possible, the one that costs the least comes first. So nobody gets more than there is, and no two could change with each other so that both are better off. For services and schools, the cost is the time on the way. For jobs, it is the distance in cells plus up to 20 for a firm that is about to close, and people first take what fits their skills. Nobody loses a job to somebody who lives nearer.
+
+Homes go by need instead: those who lost theirs choose first, then those who have waited longest, and each takes the best that is left. The city panel says under "Who finds nothing" how many look in vain, and why.
+
 ### A day of traffic
 
 Every second tick, a fiftieth of the homes sends out trips, so that each home does once in 100 ticks, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Drivers count the wait at junctions too. Nobody leaves if a commute would take 720 ticks or more, or shopping 405. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).

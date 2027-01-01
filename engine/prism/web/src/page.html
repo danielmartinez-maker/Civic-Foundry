@@ -130,6 +130,7 @@
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
+        <section class="economy-summary" aria-label="Who finds nothing"><h3>Who finds nothing</h3><div data-unmatched data-testid="unmatched"></div></section>
         <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>
           <p class="legend">People prefer districts with a good name, and homes there cost more. Safety, doctors, schools, parks and clean streets make it, but slowly.</p>
           <div data-reputation data-testid="reputation"></div>
@@ -1222,6 +1223,16 @@
         <p data-reuse-reading data-testid="reuse-reading" role="status"></p>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="road-appropriation-heading">
+        <h3 id="road-appropriation-heading">Road construction budget</h3>
+        <p class="legend" id="road-appropriation-help">Monthly limit for new roads and bridges. Blank means no limit; 0 blocks construction. This does not set aside cash or limit maintenance. The limit locks once it pays for work.</p>
+        <label class="field-row">
+          <span>Monthly limit ($)</span>
+          <input type="text" inputmode="decimal" maxlength="12" data-road-appropriation data-testid="road-appropriation" aria-describedby="road-appropriation-help road-appropriation-reading">
+        </label>
+        <button class="action-btn" type="button" data-action="apply-road-appropriation" data-testid="apply-road-appropriation">Apply road limit</button>
+        <p id="road-appropriation-reading" data-road-appropriation-status data-testid="road-appropriation-status"></p>
+        <p data-road-appropriation-feedback data-testid="road-appropriation-feedback" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
         <h3 id="reserve-fund-heading">Reserve fund</h3>
         <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>
@@ -1389,6 +1400,7 @@
               <option value="earthquakes">Earthquake risk</option>
               <option value="condition">Condition of buildings</option>
               <option value="air">Dirty air</option>
+              <option value="noise">Noise</option>
               <option value="power-lines">Power lines</option>
               <option value="water-pipes">Water pipes</option>
               <option value="heating">Heating</option>

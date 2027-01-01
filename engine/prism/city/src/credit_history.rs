@@ -139,6 +139,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: cost - unpaid,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let bill = Bill {
             services: cost,

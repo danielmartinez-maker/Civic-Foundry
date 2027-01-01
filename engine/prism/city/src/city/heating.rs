@@ -131,7 +131,7 @@ mod tests {
             .collect();
         assert!(!cold.is_empty());
         let air = city.air();
-        assert!(city.harm_at(cold[0], &air) > air.harm(cold[0]));
+        assert!(city.harm_at(cold[0]) > air.harm(cold[0]));
         // No save has a repair in the future.
         for station in city.utilities.of_kind_mut(UtilityKind::Power) {
             station.health.repaired_tick = None;

@@ -8,7 +8,7 @@ use prism_domain::js_math::round;
 use prism_world::world::World;
 
 use crate::numbers::{Numbers, RoadNumbers};
-use crate::treasury::{InsufficientFunds, Treasury};
+use crate::treasury::{RoadDebitRefusal, Treasury};
 
 /// How many times as much as on easy ground a road costs where it crosses water.
 const BRIDGE_PRICE: f64 = 10.0;
@@ -104,6 +104,7 @@ pub enum RoadRefusal {
     Unbuildable,
     AlreadyThere,
     InsufficientFunds { cost: f64 },
+    AppropriationExceeded { cost: f64 },
 }
 
 /// A saved road where nothing can be built.
@@ -151,6 +152,7 @@ impl Roads {
         kind: RoadKind,
         world: &World,
         treasury: &mut Treasury,
+        tick: u64,
     ) -> Result<f64, RoadRefusal> {
         if path.is_empty() {
             return Err(RoadRefusal::EmptyPath);
@@ -179,8 +181,11 @@ impl Roads {
             cost + kind.cost_per_cell() * difficulty
         }));
         treasury
-            .try_debit(cost, format!("Build {} road", kind.name()))
-            .map_err(|InsufficientFunds| RoadRefusal::InsufficientFunds { cost })?;
+            .try_road_debit(tick, cost, format!("Build {} road", kind.name()))
+            .map_err(|why| match why {
+                RoadDebitRefusal::Cash => RoadRefusal::InsufficientFunds { cost },
+                RoadDebitRefusal::Appropriation => RoadRefusal::AppropriationExceeded { cost },
+            })?;
         for cell in added {
             self.cells[cell] = Some(kind);
         }
@@ -226,6 +231,80 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn road_appropriation_charges_a_bridge_once() {
+        let (world, mut roads, mut treasury) = town(1000.0);
+        treasury.set_road_appropriation(49, Some(40_000)).unwrap();
+        let initial = treasury.clone();
+        let route = [(0.0, 2.0), (1.0, 2.0)];
+        assert_eq!(
+            roads.place(&route, RoadKind::Local, &world, &mut treasury, 49),
+            Err(RoadRefusal::AppropriationExceeded { cost: 440.0 })
+        );
+        assert_eq!(treasury, initial);
+        assert_eq!(roads.revision(), 0);
+        treasury.set_road_appropriation(49, Some(44_000)).unwrap();
+        assert_eq!(
+            roads.place(&route, RoadKind::Local, &world, &mut treasury, 49),
+            Ok(440.0)
+        );
+        assert_eq!(treasury.balance(), 560.0);
+        assert_eq!(treasury.postings().len(), 1);
+        assert_eq!(treasury.postings()[0].amount, -440.0);
+        assert_eq!(
+            treasury.road_appropriation(49).unwrap().remaining_cents(),
+            0
+        );
+        assert_eq!(treasury.set_road_appropriation(49, Some(44_000)), Ok(()));
+        assert_eq!(
+            treasury.road_appropriation(49).unwrap().remaining_cents(),
+            0
+        );
+        assert!(treasury.set_road_appropriation(49, None).is_err());
+
+        assert_eq!(roads.remove(8), Some(RoadKind::Local));
+        assert_eq!(
+            treasury.road_appropriation(49).unwrap().remaining_cents(),
+            0
+        );
+        assert_eq!(
+            treasury.road_appropriation(50).unwrap().remaining_cents(),
+            44_000
+        );
+        assert_eq!(treasury.road_appropriation(50).unwrap().renews_at, 100);
+        assert_eq!(
+            roads.place(&route, RoadKind::Local, &world, &mut treasury, 50),
+            Ok(40.0)
+        );
+        assert_eq!(
+            treasury.road_appropriation(50).unwrap().remaining_cents(),
+            40_000
+        );
+    }
+
+    #[test]
+    fn road_appropriation_ignores_unpaid_roads_and_maintenance() {
+        let (world, mut roads, mut treasury) = town(40.0);
+        treasury.set_road_appropriation(0, Some(10_000)).unwrap();
+        assert_eq!(
+            roads.place(
+                &[(0.0, 0.0), (1.0, 0.0)],
+                RoadKind::Local,
+                &world,
+                &mut treasury,
+                0
+            ),
+            Err(RoadRefusal::InsufficientFunds { cost: 80.0 })
+        );
+        assert_eq!(treasury.road_appropriation(0).unwrap().spent_cents, 0);
+        assert_eq!(roads.revision(), 0);
+        assert!(treasury.postings().is_empty());
+        assert_eq!(treasury.try_debit(3.0, "Road upkeep".into()), Ok(()));
+        assert_eq!(treasury.road_appropriation(0).unwrap().spent_cents, 0);
+        assert_eq!(treasury.set_road_appropriation(0, None), Ok(()));
+        assert_eq!(treasury.road_appropriation(0), None);
+    }
+
     /// Flat, easy ground with one cell in the corner that cannot be built on.
     fn town(balance: f64) -> (World, Roads, Treasury) {
         let mut terrain = Terrain::blank(4, 3, 30.0).unwrap();
@@ -241,6 +320,7 @@ mod tests {
         let treasury = SavedTreasury {
             balance,
             transactions: Vec::new(),
+            road_appropriation: None,
         };
         (world, roads, treasury.into())
     }
@@ -248,7 +328,7 @@ mod tests {
     #[test]
     fn only_new_cells_are_paid_for_and_changed() {
         let (world, mut roads, mut treasury) = town(1000.0);
-        let mut place = |path: &[_], kind| roads.place(path, kind, &world, &mut treasury);
+        let mut place = |path: &[_], kind| roads.place(path, kind, &world, &mut treasury, 0);
         assert_eq!(place(&[(1.0, 1.0)], RoadKind::Arterial), Ok(100.0));
         let row = [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)];
         assert_eq!(place(&row, RoadKind::Local), Ok(80.0));
@@ -277,7 +357,7 @@ mod tests {
     fn roads_cross_water_at_the_price_of_a_bridge() {
         let (world, mut roads, mut treasury) = town(1000.0);
         let path = [(0.0, 2.0), (1.0, 2.0), (2.0, 2.0)];
-        let cost = roads.place(&path, RoadKind::Local, &world, &mut treasury);
+        let cost = roads.place(&path, RoadKind::Local, &world, &mut treasury, 0);
         assert_eq!(cost, Ok(480.0));
         assert_eq!(treasury.balance(), 520.0);
         let cell = |x: u32, y: u32| SavedRoad {
@@ -310,7 +390,7 @@ mod tests {
             ),
         ];
         for (path, refusal) in refused {
-            let result = roads.place(path, RoadKind::Local, &world, &mut treasury);
+            let result = roads.place(path, RoadKind::Local, &world, &mut treasury, 0);
             assert_eq!(result, Err(refusal));
         }
         assert_eq!((roads, treasury), before);

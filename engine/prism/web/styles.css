@@ -600,6 +600,8 @@ kbd {
   font-size: 13px;
   font-weight: 600;
   color: var(--cream-dim);
+  /* A long value must not squeeze the name to single letters. */
+  overflow-wrap: break-word;
 }
 
 .hud-stat strong,
