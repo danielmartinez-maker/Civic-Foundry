@@ -1,5 +1,6 @@
 //! The budget page.
 
+use prism_city::appeals::CONTINUANCE_POSTING;
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
@@ -197,7 +198,10 @@ impl Category {
             {
                 Self::Operations
             }
-            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL | PATENT_FILING if is_debit => {
+            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL | CONTINUANCE_POSTING
+            | PATENT_FILING
+                if is_debit =>
+            {
                 Self::Operations
             }
             FROM_FUND if is_credit => Self::Reserve,
@@ -501,4 +505,34 @@ pub fn road_access(city: &City) -> String {
     format!(
         "{summary}<p>Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity only; no journey time, turn permissions or accessibility rating.</p>{coverage}<ul>{alerts}</ul>"
     )
+}
+
+#[cfg(test)]
+mod continuance_tests {
+    use super::*;
+
+    #[test]
+    fn continuance_is_an_operating_debit() {
+        let posting = Posting {
+            amount: -250.0,
+            reason: CONTINUANCE_POSTING.to_owned(),
+            balance_after: 750.0,
+        };
+        assert_eq!(Category::of(&posting), Category::Operations);
+    }
+}
+
+#[cfg(test)]
+mod patent_posting_tests {
+    use super::*;
+
+    #[test]
+    fn patent_filing_is_an_operating_debit() {
+        let posting = Posting {
+            amount: -1500.0,
+            reason: PATENT_FILING.to_owned(),
+            balance_after: 750.0,
+        };
+        assert_eq!(Category::of(&posting), Category::Operations);
+    }
 }
