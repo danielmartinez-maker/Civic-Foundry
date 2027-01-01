@@ -41,6 +41,8 @@ pub struct Account {
     pub stock: Option<i64>,
     /// What machines, vehicles and shelves are worth, see `full_equipment`.
     pub equipment: i64,
+    /// Losses that can still lower the tax on its profits.
+    pub losses: i64,
 }
 
 impl Account {
@@ -56,6 +58,7 @@ impl Account {
             settlements: 0,
             stock: Some(0),
             equipment: full_equipment(jobs, Profile::of(sector)),
+            losses: 0,
         }
     }
 }
@@ -113,6 +116,7 @@ impl Ledger {
                 && is_safe(saved.last.stocked)
                 && saved.stock.is_none_or(is_amount)
                 && saved.equipment.is_none_or(is_amount)
+                && saved.losses.is_none_or(|it| it > 0 && is_safe(it))
                 && saved.cycles <= MAX_SAFE_INTEGER as u64;
             if !is_valid {
                 return Err(Invalid("accounts"));
@@ -129,6 +133,7 @@ impl Ledger {
                 settlements: saved.cycles,
                 stock: saved.stock,
                 equipment: saved.equipment.unwrap_or(full),
+                losses: saved.losses.unwrap_or(0),
             });
         }
         let Balances {
@@ -173,6 +178,7 @@ impl Ledger {
                 cycles: account.settlements,
                 stock: account.stock,
                 equipment: (account.equipment != full).then_some(account.equipment),
+                losses: (account.losses > 0).then_some(account.losses),
             })
         });
         SavedAccounts {
@@ -220,7 +226,8 @@ impl Ledger {
             capex: 0,
         };
         lines.subsidy = support.due(&lines, firm.kind);
-        lines.profit_tax = profit_rate.due(&lines, account.settlements);
+        let assessment = profit_rate.assess(&lines, account.settlements, account.losses);
+        (lines.profit_tax, account.losses) = (assessment.due, assessment.losses);
         // Water and sewage are paid already, and goods in stock are no money.
         account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked;
         account.equipment -= wear(account.equipment);

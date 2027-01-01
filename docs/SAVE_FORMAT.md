@@ -84,7 +84,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="parks"></a>
 
-**Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md).
+**Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md). A worn park has `wear`, above 0 and at most 1; without it, the park is like new. See [Parks that wear](PUB01_PARK_WEAR.md).
 
 <a id="bonds"></a>
 
@@ -108,7 +108,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="water-charges"></a>
 
-**Water charges.** `waterCharges` has the `price` for each unit of water, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. `firmShare` is what firms pay for each dollar that homes pay, 0.5 or 2. It is absent if they pay the same. Other numbers make a save invalid. Without the field water is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `waterRevenue`, the financials of a firm have `waterCost` and statements in `firmAccounts` have `water` if they are not 0. See [Water charges](UTL09_WATER_CHARGES.md).
+**Water charges.** `waterCharges` has the `price` for each unit of water, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. `firmShare` is what firms pay for each dollar that homes pay, 0.5 or 2. It is absent if they pay the same. `baseFee` is what each home and firm pays in a month whatever it uses, 2, 5 or 10. It is absent if there is none, and it cannot be there together with `utilityBoard`. Other numbers make a save invalid. Without the field water is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `waterRevenue`, the financials of a firm have `waterCost` and statements in `firmAccounts` have `water` if they are not 0. See [Water charges](UTL09_WATER_CHARGES.md).
 
 **Sewage charges.** `sewageCharges` has the `price` for each unit of sewage that plants collected, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. `firmShare` is what firms pay for each dollar that homes pay, 0.5 or 2. It is absent if they pay the same. Other numbers make a save invalid. Without the field sewage is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `sewageRevenue`, the financials of a firm have `sewageCost` and statements in `firmAccounts` have `sewage` if they are not 0. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
 
@@ -120,7 +120,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 An optional `reconstruction.siteOrders` lists pairs of building identifier and approved dollar ceiling for extra strengthening. Missing or empty means no site orders. The reader rejects duplicate sites, nonpositive or nonfinite ceilings, orders on undamaged or already strengthened buildings, and a redundant order alongside blanket strengthening. See [site change orders](BLD04_SITE_CHANGE_ORDERS.md).
 
-**Profit tax.** `profitTax` has the `rate` as a share of profits, from 0 to 0.3, whether new firms are spared, as `sparesNew`, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field there is no such tax and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `profitTaxRevenue` and statements in `firmAccounts` have `profitTax` if they are not 0. See [Profit tax](ECO04_PROFIT_TAX.md).
+**Profit tax.** `profitTax` has the `rate` as a share of profits, from 0 to 0.3, whether new firms are spared, as `sparesNew`, whether losses lower later tax, as `offsetsLosses`, only if `true`, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field there is no such tax and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `profitTaxRevenue` and statements in `firmAccounts` have `profitTax` if they are not 0. An account has `losses`, in cents and above 0, while the firm can still count them. See [Profit tax](ECO04_PROFIT_TAX.md).
 
 **Rent assistance.** `rentAssistance` has the `help` that players chose, which is `none`, `half` or `full`, and what the city `owed` for it at the time of the save, in dollars and not below 0. Other values make a save invalid. Without the field there is no help and nothing is owed, as in all cities before, and a city like that leaves it out. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
 
@@ -164,6 +164,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Medicines.** `medicines` in `longIllness` is true if the city pays for them, and absent if not. See [Medicines](HLT04_MEDICINES.md).
 
+<a id="renewal-budget"></a>
+
+**Budget for renewals.** `renewalBudget` has the `monthly` dollars that the city may spend, 2000, 5000, 10000, 20000 or 50000, and what it `spent` in the last month on how many parks, buildings and fleets (`renewed`). It is absent if there is no budget. Other amounts, or money without renewals, make a save invalid. See [Budget for renewals](CIV02_RENEWAL_BUDGET.md).
+
 <a id="reserve-fund"></a>
 
 **Reserve fund.** `reserveFund` has how many `months` of costs the fund is meant to hold, 1, 3 or 6, and its `balance`. It is absent if the city has no fund. Another size, or a balance below 0, makes a save invalid. See [Reserve fund](FIN02_RESERVE_FUND.md).
@@ -195,6 +199,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 <a id="apprentices"></a>
 
 **Apprentices.** `apprentices` in `training` is `true` if the city pays firms that take apprentices, and absent if not. Those who are done count in `graduates`. See [Apprentices](ECO05_APPRENTICES.md).
+
+<a id="stay-grants"></a>
+
+**Help for graduates.** `stayGrants` in `training` is `true` if the city pays graduates without a fitting job to stay, and absent if not. See [Graduates who leave](EDU04_GRADUATES_LEAVE.md).
 
 <a id="recruits"></a>
 
@@ -287,7 +295,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="chronicle"></a>
 
-**Chronicle.** `chronicle` has `events` and `years`, each absent if empty, with the oldest first. An event has its `tick`, `what` happened and, for `residents`, how many `people`. Events are sorted by tick and then by kind, none is in the future, and a size or a first building is there once. A year has the `tick` at which it ended, `people`, `jobs`, `cash` and, unless nobody lived there, `approval` from 0 to 1. At most 300 events and 200 years. Anything else makes a save invalid. A city without the field starts its chronicle when it is opened. See [Chronicle](HIS04_CHRONICLE.md).
+**Chronicle.** `chronicle` has `events`, `years` and `notes`, each absent if empty, with the oldest first. An event has its `tick`, `what` happened and, for `residents`, how many `people`. Events are sorted by tick and then by kind, none is in the future, and a size or a first building is there once. A year has the `tick` at which it ended, `people`, `jobs`, `cash` and, unless nobody lived there, `approval` from 0 to 1. A note has the `tick` in which the player wrote it and its `text`, one line of 1 to 200 characters without control characters or needless spaces. At most 300 events, 200 years and 100 notes. Anything else makes a save invalid. A city without the field starts its chronicle when it is opened. See [Chronicle](HIS04_CHRONICLE.md).
 
 <a id="counselors"></a>
 

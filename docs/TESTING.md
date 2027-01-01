@@ -75,11 +75,24 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
-`cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
+`cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser. `cargo test -p prism-city --lib water_charges` checks the base fee: each home and firm with water pays it, a board ends it, and a loaded city goes on with it.
 
 ## Who wants which home
 
-`cargo test -p prism-city --lib banks` checks that the [balance sheet of the banks](FIN01_BANKS.md) matches the ledger of firms, the households and the owners, that sectors that did not repay pay more, and saves.
+`cargo test -p prism-city --lib pensions` checks [pensions](GOV04_PENSIONS.md): what a promise saves and costs, the fund, and how lenders count claims.
+
+`cargo test -p prism-city --lib brain_drain` checks how many [graduates leave](EDU04_GRADUATES_LEAVE.md), what it costs to keep them, and saves.
+`cargo test -p prism-city --lib renewal_budget` checks what the [budget for renewals](CIV02_RENEWAL_BUDGET.md) pays for and in which order, that it never spends more or takes money that bills need, and saves.
+
+`cargo test -p prism-city --lib park` checks how weather and visitors [wear parks down](PUB01_PARK_WEAR.md), what a worn park is worth, and that a renewal costs what was agreed or changes nothing. `check_park_wear` of the play smoke renews one in the Inspector. It also checks that only parks under water suffer in a flood, and all of them in a storm.
+
+`cargo test -p prism-city --lib chronicle` checks what the [chronicle](HIS04_CHRONICLE.md) tells, the limits of the notes that players write, and saves. `check_chronicle` of the play smoke writes a note in the browser and takes it out.
+
+`cargo test -p prism-game --lib sound` checks what can be [heard](AUD01_CITY_SOUNDS.md) and how captions say it. `check_sounds` and `check_sound_captions` of the play smoke use both in a browser.
+
+`cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.
+
+`cargo test -p prism-city --lib banks` checks that the [balance sheet of the banks](FIN01_BANKS.md) matches the ledger of firms, the households and the owners, that sectors that did not repay pay more, and saves. It also checks that losses in one sector make loans dearer in all, and which loans are at risk.
 
 `cargo test -p prism-city --lib -- firm_moves moving::` checks that [firms without a building](URB05_FIRM_MOVES.md) move with all they have, that no money appears, when they close instead, and saves. `check_firm_moves` in the play smoke reads what players are told.
 
@@ -88,6 +101,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 ## Last months of households
 
 `cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
+
+`cargo test -p prism-city --lib demography` compares the [outlook for the population](HOU05_POPULATION_OUTLOOK.md) with a town that lives for five years, and checks that it counts everyone. `check_population_outlook` of the play smoke reads it in the Housing panel.
 
 ## Tolls
 

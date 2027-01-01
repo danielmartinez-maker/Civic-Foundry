@@ -179,6 +179,10 @@ fn money(firm: &Firm, account: &Account) -> [String; 4] {
         0 => String::new(),
         paid => format!(" · profit tax {}", dollars(paid)),
     };
+    let losses = match account.losses {
+        0 => String::new(),
+        left => format!(" · losses for later tax {}", dollars(left)),
+    };
     [
         format!("Sector: {}", sector_name(account.sector)),
         equipment(firm, account),
@@ -189,7 +193,7 @@ fn money(firm: &Firm, account: &Account) -> [String; 4] {
             dollars(credit_limit(firm, account.sector))
         ),
         format!(
-            "Last cycle: revenue {} · goods {} · payroll {} · rent {}{water}{sewage}{tax}{subsidy} · profit {}",
+            "Last cycle: revenue {} · goods {} · payroll {} · rent {}{water}{sewage}{tax}{subsidy} · profit {}{losses}",
             dollars(last.revenue),
             dollars(i64::max(0, last.inputs - last.stocked)),
             dollars(last.payroll),

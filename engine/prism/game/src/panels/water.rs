@@ -17,7 +17,7 @@ pub fn status(city: &City) -> String {
     let costs = money(plants as f64 * UtilityKind::Water.operating_cost());
     let revenue = city.last_settlement().water_revenue;
     let costs = format!("Water plants cost {costs} each month.");
-    if charges.price() == 0.0 && revenue == 0.0 && charges.collected() == 0.0 {
+    if charges.is_free() && revenue == 0.0 && charges.collected() == 0.0 {
         return format!(
             "Water is free. {costs} A plant that runs full earns that at {} for each unit.",
             money(FAIR_PRICE)
@@ -29,7 +29,12 @@ pub fn status(city: &City) -> String {
         money(charges.collected())
     );
     if charges.appeal() < 1.0 {
-        text += " People find water too expensive, so the city is less attractive.";
+        let why = if charges.price() > FAIR_PRICE {
+            "find water too expensive"
+        } else {
+            "do not like the base fee"
+        };
+        text += &format!(" People {why}, so the city is less attractive.");
     }
     text
 }
@@ -58,5 +63,8 @@ mod tests {
         assert!(!status(&city).contains("too expensive"));
         city.set_water_price(1.0).unwrap();
         assert!(status(&city).contains("too expensive"));
+        city.set_water_price(0.0).unwrap();
+        city.set_water_fee(2.0).unwrap();
+        assert!(status(&city).contains("do not like the base fee"));
     }
 }

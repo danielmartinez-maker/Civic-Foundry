@@ -285,6 +285,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.do_action(&name);
     } else if button.class_list().contains("disclosure") {
         layers::toggle(button);
+    } else if let Some(number) = get("data-remove-note") {
+        app.remove_note(&number);
     } else if let Some(name) = get("data-filter") {
         app.filter_tools(&name);
     } else if let Some(name) = get("data-dock-tab") {
@@ -357,6 +359,10 @@ fn change(app: &mut App, control: &Element) {
         }
         if list.id() == "volume" {
             app.choose_volume(&list.value());
+            return;
+        }
+        if list.id() == "sound-captions" {
+            app.show_sound_captions(list.value() == storage::SHOWN);
             return;
         }
         let group = list.get_attribute("data-sound-group");

@@ -37,6 +37,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bonds::BondRefusal;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -62,6 +63,39 @@ mod tests {
         // A year later they cost something, too.
         pass(&mut city, 600);
         assert!(city.last_settlement().pension_cost > 0.0);
+    }
+
+    #[test]
+    fn lenders_count_half_of_the_claims_without_money_as_debt() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 150);
+        let offer = |city: &City| city.bond_offer(10_000.0, 24).unwrap().rate;
+        let (limit, rate) = (city.debt_limit(), offer(&city));
+        let with = |owed, fund| {
+            let mut save = serde_json::to_value(city.saved()).unwrap();
+            save["pensions"] = serde_json::json!({
+                "promised": true, "setAside": "half", "owed": owed, "fund": fund
+            });
+            City::load(save.to_string().as_bytes()).ok().unwrap()
+        };
+        let claims = 0.4 * limit;
+        let owing = with(claims, 0.0);
+        assert!((limit - owing.debt_limit() - 0.5 * claims).abs() < 1e-6);
+        // A fifth of the limit more debt, at 3 points for all of it.
+        assert!((offer(&owing) - rate - 0.03 * 0.2).abs() < 1e-9);
+
+        // Nobody lends more than what is left, and the same amount is fine with a fund.
+        let all = (limit - 1_000.0).floor();
+        assert!(city.bond_offer(all, 24).is_ok());
+        assert_eq!(owing.bond_offer(all, 24), Err(BondRefusal::Limit));
+        let covered = with(claims, claims);
+        assert_eq!(offer(&covered), rate);
+        assert!(covered.bond_offer(all, 24).is_ok());
+
+        // Claims beyond the limit leave nothing to borrow.
+        let broke = with(3.0 * limit, 0.0);
+        assert_eq!(broke.debt_limit(), 0.0);
+        assert_eq!(broke.bond_offer(10_000.0, 24), Err(BondRefusal::Limit));
     }
 
     #[test]

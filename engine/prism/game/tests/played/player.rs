@@ -49,7 +49,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 101] = [
+const EDITS: [(&str, Edit); 106] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -89,6 +89,7 @@ const EDITS: [(&str, Edit); 101] = [
     ("winter market", hold_winter_market),
     ("culture", fund_culture),
     ("recruiting", recruit),
+    ("stay grants", pay_to_stay),
     ("tuition", set_tuition),
     ("deadlines", set_deadlines),
     ("park lights", light_parks),
@@ -98,6 +99,8 @@ const EDITS: [(&str, Edit); 101] = [
     ("opening hours", set_opening_hours),
     ("utility board", use_utility_board),
     ("medicines", pay_medicines),
+    ("renewal budget", set_renewal_budget),
+    ("park renewal", renew_park),
     ("reserve fund", set_reserve_fund),
     ("street trees", plant_street_trees),
     ("rules of areas", set_area_rules),
@@ -147,6 +150,8 @@ const EDITS: [(&str, Edit); 101] = [
     ("books", publish_books),
     ("water price", set_water_price),
     ("sewage price", set_sewage_price),
+    ("note", write_note),
+    ("water fee", set_water_fee),
     ("firm share", set_firm_share),
     ("social tariff", set_social_tariff),
     ("busy tolls", charge_busy_streets),
@@ -558,6 +563,11 @@ fn set_deadlines(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     Ok(())
 }
 
+fn pay_to_stay(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_to_stay(!city.pays_to_stay());
+    Ok(())
+}
+
 fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.recruit(!city.is_recruiting());
     Ok(())
@@ -642,6 +652,19 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.plant_street_trees(random.next_below(3) != 0);
     Ok(())
+}
+
+/// Renews the most worn park.
+fn renew_park(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    let worn = city.worn_parks();
+    let worn = worn.first().ok_or("no worn park")?;
+    let done = city.renew_park(worn.cell, worn.cost);
+    done.map(|_| ()).map_err(refusal)
+}
+
+fn set_renewal_budget(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let monthly = [0, 2_000, 5_000, 10_000, 20_000, 50_000][random.next_below(6)];
+    city.set_renewal_budget(monthly).map_err(refusal)
 }
 
 fn set_reserve_fund(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
@@ -866,7 +889,7 @@ fn time_signals(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outc
     let cycle: usize = greens.iter().sum();
     let offset = random.next_below(cycle as u32);
     let [ahead, left, across, across_left] = greens;
-    let fields = [cycle, offset, ahead, left, across, across_left];
+    let fields = [cycle, ahead, left, across, across_left, offset];
     let timing = editors::signal_timing(&fields.map(|it| it.to_string()))?;
     let timing = (random.next_below(4) > 0).then_some(timing);
     city.set_signal_timing(at, timing).map_err(refusal)
@@ -994,6 +1017,19 @@ fn use_utility_board(city: &mut City, random: &mut SeededRandom, _: usize) -> Ou
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+fn write_note(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    if random.next_below(3) == 0 {
+        city.remove_note(0).map(drop).map_err(refusal)
+    } else {
+        city.write_note("A note").map_err(refusal)
+    }
+}
+
+fn set_water_fee(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let fee = pick(random, &[0.0, 2.0, 5.0, 10.0, 20.0]).unwrap_or_default();
+    city.set_water_fee(fee).map_err(refusal)
 }
 
 fn set_firm_share(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

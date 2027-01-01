@@ -76,7 +76,7 @@ fn mortality(years: i64) -> f64 {
 }
 
 /// How healthy people of an age are where clinics help everyone.
-fn usual_health(years: i64) -> f64 {
+pub(crate) fn usual_health(years: i64) -> f64 {
     match years {
         ..40 => 92.0,
         40..65 => 85.0,
@@ -613,18 +613,23 @@ fn follow_health(person: &mut Person, seed: u32, tick: u64, around: Option<Surro
     person.health = (f64::from(person.health) + step).round().clamp(0.0, 100.0) as u8;
 }
 
+/// The chance to die in a year at an age and with a health from 0 to 100.
+pub(crate) fn yearly_risk(years: i64, health: f64) -> f64 {
+    let worse = usual_health(years) - health;
+    mortality(years) * pow(2.0, worse / DOUBLES_RISK)
+}
+
 fn dies(person: &Person, seed: u32, tick: u64) -> bool {
     let years = person.years(tick as i64);
     if years > OLDEST {
         return true;
     }
-    let worse = usual_health(years) - f64::from(person.health);
-    let chance = mortality(years) * pow(2.0, worse / DOUBLES_RISK) * MONTH;
+    let chance = yearly_risk(years, f64::from(person.health)) * MONTH;
     happens(seed, person.number, tick, Event::Death, chance)
 }
 
 /// The chance that a household gets a child in a year.
-fn birth_chance(household: &Household, today: i64) -> f64 {
+pub(crate) fn birth_chance(household: &Household, today: i64) -> f64 {
     let ages = household.ages;
     let grown_ups = household.members.iter();
     let grown_ups = grown_ups.filter(|it| it.age(today) != Age::Child);

@@ -583,6 +583,11 @@
         </section>
         <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
           <p class="legend">What happened in the city, the newest year first.</p>
+          <label class="field-row">
+            <span>Your note</span>
+            <input data-note data-testid="note" type="text" maxlength="200" autocomplete="off">
+          </label>
+          <button type="button" class="action-btn" data-action="write-note" data-testid="write-note">Write it down</button>
           <div data-chronicle data-testid="chronicle"></div>
         </section>
         <section class="economy-summary" aria-label="Counselors"><h3>Counselors</h3>
@@ -945,7 +950,15 @@
             <option value="paid">Apprentices in firms</option>
           </select>
         </label>
-        <p data-apprentices-status data-testid="apprentices-status" role="status"></p></section>
+        <p data-apprentices-status data-testid="apprentices-status" role="status"></p>
+        <label class="field-row">
+          <span>Staying</span>
+          <select data-stay-grants data-testid="stay-grants">
+            <option value="none" selected>No help</option>
+            <option value="paid">The city pays graduates without a fitting job</option>
+          </select>
+        </label>
+        <p data-stay-grants-status data-testid="stay-grants-status" role="status"></p></section>
         <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
         <section class="economy-summary" aria-label="Banks"><h3>Banks</h3><div data-banks data-testid="banks"></div></section>
         <section class="economy-summary" aria-label="Sectors"><h3>Sectors</h3><div data-sectors data-testid="sectors"></div></section>
@@ -1113,7 +1126,22 @@
           <input data-service-budget="garbage" data-testid="budget-garbage" type="number" min="50" max="150" step="5" value="100">
           <b>%</b>
         </label>
-      </div> <section class="panel-section" aria-labelledby="profit-tax-heading">
+      </div> <section class="panel-section" aria-labelledby="renewal-budget-heading">
+        <h3 id="renewal-budget-heading">Renewals</h3>
+        <p class="legend">At the end of each month in which all bills were paid, the city overhauls buildings and replaces fleets of its services, the most worn first, until this money is spent. What is left over is not carried on.</p>
+        <label class="field-row">
+          <span>Each month</span>
+          <select data-renewal-budget data-testid="renewal-budget">
+            <option value="0" selected>Nothing</option>
+            <option value="2000">Up to $2,000</option>
+            <option value="5000">Up to $5,000</option>
+            <option value="10000">Up to $10,000</option>
+            <option value="20000">Up to $20,000</option>
+            <option value="50000">Up to $50,000</option>
+          </select>
+        </label>
+        <p data-renewal-budget-status data-testid="renewal-budget-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="profit-tax-heading">
         <h3 id="profit-tax-heading">Profit tax</h3>
         <p class="legend">Firms pay a share of their profit every five months, when they settle their books. Those with a loss pay nothing.</p>
         <label class="field-row">
@@ -1133,6 +1161,13 @@
           <select data-profit-relief data-testid="profit-relief">
             <option value="none" selected>Pay like others</option>
             <option value="spared">Pay nothing for 10 months</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Losses</span>
+          <select data-profit-losses data-testid="profit-losses">
+            <option value="ignored" selected>Change nothing later</option>
+            <option value="count">Lower the tax on later profits</option>
           </select>
         </label>
         <p data-profit-status data-testid="profit-status" role="status"></p>
@@ -1252,6 +1287,16 @@
             <option value="1">$1.00</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>Base fee each month</span>
+          <select data-water-fee data-testid="water-fee" aria-describedby="water-fee-help">
+            <option value="0" selected>None</option>
+            <option value="2">$2</option>
+            <option value="5">$5</option>
+            <option value="10">$10</option>
+          </select>
+        </label>
+        <p class="legend" id="water-fee-help">Each home and firm with running water pays it, whatever it uses.</p>
         <label class="field-row">
           <span>Firms</span>
           <select data-water-share data-testid="water-share">
@@ -1389,6 +1434,13 @@
               <option value="quiet">Quiet</option>
               <option value="medium">Medium</option>
               <option value="loud">Loud</option>
+            </select>
+          </label>
+          <label class="layer-row">
+            <span>Sound captions</span>
+            <select id="sound-captions" data-testid="sound-captions" title="Says on the map what can be heard, also while sound is off">
+              <option value="off">Off</option>
+              <option value="on">On</option>
             </select>
           </label>
           <details class="sound-groups">
@@ -1554,6 +1606,7 @@
       </section>
     </aside>
     <div class="build-dock" data-active-group="inspect">
+      <p class="sound-caption" data-testid="sound-caption" hidden></p>
       <div class="tool-caption" id="tool-caption" aria-live="polite">
         <strong data-tool-name>Inspect</strong>
         <span data-tool-hint>Click any cell or parcel to read it.</span>

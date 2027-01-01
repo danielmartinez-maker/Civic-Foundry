@@ -55,6 +55,7 @@ use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
+use crate::chronicle::{Note, NoteRefusal};
 use crate::college::{Course, NoSuchFee, NoSuchPlaces};
 use crate::economy::names::{LineNumber, StopNumber};
 use crate::elections::CampaignRefusal;
@@ -95,6 +96,7 @@ use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
 use crate::utilities::UtilityKind;
 use crate::utility_board::{PriceRefusal, TooEarly};
+use crate::water_charges::FeeRefusal;
 use crate::zones::Zoning;
 
 /// Whether an edit did anything that has to be noted.
@@ -203,6 +205,8 @@ enum Change {
 }
 
 edits! {
+    WriteNote write_note do_write_note(text: &str => String) -> Result<(), NoteRefusal>;
+    RemoveNote remove_note do_remove_note(number: usize) -> Result<Note, NoteRefusal>;
     AddMod add_mod do_add_mod(file: &ModFile => ModFile) -> Result<(), ModError>;
     ApplyForGrant apply_for_grant do_apply_for_grant(project: GrantProject) -> Result<Grant, ApplicationRefusal>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
@@ -295,7 +299,9 @@ edits! {
     PutCrewsOnCall put_crews_on_call do_put_crews_on_call(on_call: bool) -> ();
     PutUpFloodBarriers put_up_flood_barriers do_put_up_flood_barriers(on_call: bool) -> ();
     Recruit recruit do_recruit(recruits: bool) -> ();
+    PayToStay pay_to_stay do_pay_to_stay(are_paid: bool) -> ();
     Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
+    RenewPark renew_park do_renew_park(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;
     RepayBond repay_bond do_repay_bond(number: u32) -> Result<f64, RepayRefusal>;
     RepayRescue repay_rescue do_repay_rescue() -> Result<f64, RescueRefusal>;
@@ -332,6 +338,7 @@ edits! {
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     ReviewAssessmentMultiple review_assessment_multiple do_review_assessment_multiple(cell: usize, identity: u64, discount_percent: u8, bill_tick: u64, bills: u8) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
+    SetRenewalBudget set_renewal_budget do_set_renewal_budget(monthly: u32) -> Result<(), Invalid>;
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;
     SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
@@ -350,6 +357,7 @@ edits! {
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
+    SetWaterFee set_water_fee do_set_water_fee(fee: f64) -> Result<(), FeeRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
     AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;

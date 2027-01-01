@@ -167,7 +167,7 @@ fn rate_of(
     if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
         return Err(BondRefusal::MissedPayments);
     }
-    let share = owed / (limit(settlement) * terms.limit);
+    let share = (owed + terms.claims) / (limit(settlement) * terms.limit);
     if share > 1.0 {
         return Err(BondRefusal::Limit);
     }

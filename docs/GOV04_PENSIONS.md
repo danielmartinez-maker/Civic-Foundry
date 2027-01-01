@@ -19,8 +19,10 @@ So a promise makes the budget better in the first years. After many years withou
 
 **If the city cannot pay its bills,** it pays the same share of pensions as of all other bills. It still owes the rest. The fund pays in any case.
 
+**What lenders think.** They count half of what is missing in the fund as debt, as the city has to pay it over many years. So the city can borrow that much less, and [new bonds](GOV02_BONDS.md) cost more, by up to 3 points if it could owe nothing more. Refinancing a bond gets dearer in the same way. Money in the fund makes both better at once. Bonds that the city has already keep their rate.
+
 **What players see.** The text under the choice says how much lower wages are, what staff earn, what the city owes, what the fund has, and what the next month costs. Bringing the promise in and taking it back within a year is [a change of course](POL08_REVERSALS.md).
 
 **Who owns it.** `Pensions` in `engine/prism/city/src/pensions.rs` owns the promise, the claims and the fund. The treasury pays pensions with the operating costs. See [the save format](SAVE_FORMAT.md#pensions).
 
-**Not there yet.** Pensions of other residents, single retired persons, cuts of claims, lenders who look at the claims, and rules on how much debt a city may have. The numbers are first guesses.
+**Not there yet.** Pensions of other residents, single retired persons, cuts of claims, and rules on how much debt a city may have. The numbers are first guesses.

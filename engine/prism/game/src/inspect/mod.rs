@@ -22,7 +22,7 @@ pub mod journey;
 pub mod land;
 pub mod library;
 pub mod parcel;
-mod park;
+pub mod park;
 mod project;
 pub mod station_interior;
 pub(crate) use project::company_name;

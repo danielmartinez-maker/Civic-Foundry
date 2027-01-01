@@ -47,9 +47,32 @@ pub fn park(city: &City, cell: usize) -> Inspection {
                 "Upkeep paid: {}%",
                 whole(city.services().payment_ratio() * 100.0)
             ),
+            format!(
+                "Condition: {}%",
+                whole((1.0 - city.parks().wear(cell)) * 100.0)
+            ),
             state.to_owned(),
         ],
     }
+}
+
+/// Making a park as good as new.
+pub fn renewal(city: &City, cell: usize) -> String {
+    let row = if let Some(worn) = city.parks().worn_at(cell) {
+        let is_poor = worn.cost > city.treasury.balance();
+        let warning = if is_poor { " Insufficient funds." } else { "" };
+        let disabled = if is_poor { " disabled" } else { "" };
+        format!(
+            r#"<p id="park-renew-detail">New paths, lawns and benches. The price goes up as the park wears down.{warning}</p><button type="button" class="plate-btn" data-testid="park-renew" aria-describedby="park-renew-detail"{disabled}>Renew for {}</button>"#,
+            short_dollars(worn.cost)
+        )
+    } else {
+        "<p>Weather and visitors wear the park down. It can be renewed at 80% condition or below.</p>"
+            .to_owned()
+    };
+    format!(
+        r#"<section class="facility-renewal-editor" aria-labelledby="park-care-heading"><h4 id="park-care-heading" tabindex="-1">Renewal</h4>{row}</section>"#
+    )
 }
 
 /// What someone who lives in a cell has of parks.
@@ -137,6 +160,23 @@ mod tests {
             home.contains("Parks: 1 within a walk (Pocket Park)"),
             "{home}"
         );
+    }
+
+    #[test]
+    fn players_read_how_worn_a_park_is_and_what_renewing_it_costs() {
+        let (mut city, cell) = city();
+        let park = TOOLS.iter().find(|it| it.id == "park-pocket").expect("it");
+        drag(&mut city, park, [cell, cell]).expect("a park");
+        let shown = super::super::cell(&city, cell).text();
+        assert!(shown.contains("Condition: 100%"), "{shown}");
+        assert!(!super::renewal(&city, cell).contains("<button"));
+        let mut save = serde_json::to_value(city.saved()).expect("JSON");
+        save["parks"][0]["wear"] = 0.5.into();
+        let city = City::load(save.to_string().as_bytes()).expect("a worn park");
+        let shown = super::super::cell(&city, cell).text();
+        assert!(shown.contains("Condition: 50%"), "{shown}");
+        let html = super::renewal(&city, cell);
+        assert!(html.contains("Renew for $1,200</button>"), "{html}");
     }
 
     #[test]

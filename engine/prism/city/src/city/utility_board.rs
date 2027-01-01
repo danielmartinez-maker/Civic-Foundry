@@ -14,6 +14,8 @@ impl City {
     pub(super) fn do_use_utility_board(&mut self, is_wanted: bool) -> Result<(), TooEarly> {
         if is_wanted {
             self.utility_board.found(self.tick);
+            // It covers the costs with prices alone.
+            self.water_charges.end_base_fee();
             Ok(())
         } else {
             self.utility_board.dissolve(self.tick)

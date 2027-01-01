@@ -26,7 +26,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::economy::banks::{INTEREST, loss};
+    use crate::economy::banks::{INTEREST, loss, loss_everywhere};
 
     fn town(ticks: u64) -> City {
         let mut city = City::living().ok().unwrap();
@@ -65,14 +65,32 @@ mod tests {
         let mut seen = [false; 2];
         for _ in 0..2_000 {
             city.step().unwrap();
+            let everyone = INTEREST * (1.0 + loss_everywhere(city.economy().sectors()));
             for (&sector, book) in city.economy().sectors() {
                 let asked = city.economy().interest_in(sector);
-                assert!((INTEREST..=3.0 * INTEREST).contains(&asked));
-                assert_eq!(asked > INTEREST, loss(book) > 0.0, "{sector:?}");
-                seen[usize::from(asked > INTEREST)] = true;
+                assert!((INTEREST..=4.0 * INTEREST).contains(&asked));
+                assert_eq!(asked > everyone, loss(book) > 0.0, "{sector:?}");
+                seen[usize::from(asked > everyone)] = true;
             }
         }
         assert_eq!(seen, [true; 2], "some repaid, and others did not");
+    }
+
+    #[test]
+    fn firms_at_risk_are_a_part_of_those_with_debts() {
+        let mut city = town(0);
+        assert_eq!(city.economy().exposure().at_risk, 0);
+        let mut most = 0;
+        for _ in 0..1_500 {
+            city.step().unwrap();
+            let exposure = city.economy().exposure();
+            assert!(exposure.at_risk <= exposure.debtors);
+            assert!((0..=exposure.owed).contains(&exposure.uncovered));
+            assert!(exposure.owed <= city.banks().firms.loans);
+            assert_eq!(exposure.interest_then > INTEREST, exposure.uncovered > 0);
+            most = most.max(exposure.at_risk);
+        }
+        assert!(most > 0, "no firm was ever at risk");
     }
 
     #[test]

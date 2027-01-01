@@ -7,9 +7,9 @@ use prism_domain::households::HouseholdKind;
 
 use crate::inspect::{cemetery, public_homes, shelter};
 
-use super::household_months;
 use super::rows::{Row, capitalized, household_name, index, integer, money, percent};
 use super::rows::{joined, rows_html};
+use super::{demography, household_months};
 
 fn share(value: f64, total: f64) -> f64 {
     if total > 0.0 { value / total } else { 0.0 }
@@ -92,8 +92,9 @@ pub fn html(city: &City) -> String {
         r#"<p class="dashboard-empty">No households yet.</p>"#
     };
     format!(
-        r#"<h3 class="dashboard-heading">Households &amp; People</h3>{empty}{}{}"#,
+        r#"<h3 class="dashboard-heading">Households &amp; People</h3>{empty}{}{}{}"#,
         rows_html(&rows),
+        demography::html(city),
         household_months::html(city)
     )
 }

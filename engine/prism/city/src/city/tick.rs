@@ -168,6 +168,7 @@ impl City {
         MidRound "renovations" => |city, tick| city.advance_renovations(tick);
         AfterMonth "moves" => |city, tick| city.run_moves(tick, city.person_accessibility());
         EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
+        EarlyMonth "wear of parks" => |city, _| city.wear_parks();
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandValues "values of land" => |city, tick| city.appraise_land(tick, city.person_accessibility());
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
@@ -226,6 +227,7 @@ impl City {
         Round "stronger buildings" => |city, _| city.strengthen_buildings();
         Round "people hurt" => |city, tick| city.hurt_people(tick);
         Round "floods in buildings" => |city, _| city.soak_buildings();
+        Round "floods and storms in parks" => |city, _| city.damage_parks();
         Round "earthquakes at buildings" => |city, tick| city.shake_buildings(tick);
         Tick "standing buildings" => |city, _| city.settle_buildings();
         // Births, deaths, evictions and income mobility can change residents after the market

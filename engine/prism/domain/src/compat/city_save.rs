@@ -74,6 +74,7 @@ use crate::public_homes::SavedPublicHomes;
 use crate::reached::SavedReached;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
+use crate::renewal_budget::SavedRenewalBudget;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::rent_limit::{SavedRentCovenant, SavedRentLimit};
 use crate::reputation::SavedReputations;
@@ -407,6 +408,9 @@ pub struct SavedCity {
     /// Absent if there are no trees along streets and the city plants none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub street_trees: Option<SavedStreetTrees>,
+    /// Absent if the city renews nothing by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal_budget: Option<SavedRenewalBudget>,
     /// Absent if the city sets no money aside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reserve_fund: Option<SavedReserveFund>,
@@ -1079,6 +1083,13 @@ pub struct SavedPark {
     pub x: f64,
     pub y: f64,
     pub kind: SavedParkKind,
+    /// From 0 to 1. Absent if it is like new.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wear: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1848,6 +1859,7 @@ pub struct ImportedCity {
     pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
     pub street_trees: Option<SavedStreetTrees>,
+    pub renewal_budget: Option<SavedRenewalBudget>,
     pub reserve_fund: Option<SavedReserveFund>,
     pub opening_hours: OpeningHours,
     pub utility_board: Option<u64>,
@@ -2257,6 +2269,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         air: save.air,
         soil: save.soil,
         street_trees: save.street_trees,
+        renewal_budget: save.renewal_budget,
         reserve_fund: save.reserve_fund,
         opening_hours: save.opening_hours,
         utility_board: save.utility_board,

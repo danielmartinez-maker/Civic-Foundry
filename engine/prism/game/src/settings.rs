@@ -122,7 +122,8 @@ fn support_firms(city: &mut City, share: f64, trade: Trade) -> Result<(), String
 
 fn tax_profits(city: &mut City, share: f64, spares_new: bool) -> Result<(), String> {
     let rate = ProfitRate::new(share, spares_new).map_err(|_| "Profit tax rejected")?;
-    city.set_profit_tax(rate);
+    let offsets_losses = city.profit_tax().rate().offsets_losses();
+    city.set_profit_tax(rate.with_losses(offsets_losses));
     Ok(())
 }
 
@@ -183,6 +184,13 @@ pub const SETTINGS: &[Setting] = &[
         |city, price| or(city.set_water_price(price), "Water price rejected"),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.25" = 0.25; "0.5" = 0.5; "1" = 1.0;
         says |city| price(city.water_charges().price(), "Water")),
+    setting!("water-fee", "Base fee for water", |city| city.water_charges().base_fee(),
+        |city, fee| or(city.set_water_fee(fee), "Base fee rejected"),
+        "0" = 0.0; "2" = 2.0; "5" = 5.0; "10" = 10.0;
+        says |city| match city.water_charges().base_fee() {
+            0.0 => "Nobody pays a base fee for water now.".to_owned(),
+            fee => format!("Each home with running water now pays ${fee} a month."),
+        }),
     setting!("sewage-price", "Sewage price", |city| city.sewage_charges().price(),
         |city, price| or(city.set_sewage_price(price), "Sewage price rejected"),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.25" = 0.25; "0.5" = 0.5; "1" = 1.0;
@@ -208,6 +216,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("recruiting", "Help for skilled newcomers", City::is_recruiting, City::recruit,
         "none" = false, "The city no longer helps people with skills to move here.";
         "help" = true, "The city helps people with skills to move here.";),
+    setting!("stay-grants", "Help for graduates", City::pays_to_stay, City::pay_to_stay,
+        "none" = false, "The city no longer pays graduates to stay.";
+        "paid" = true, "The city pays graduates without a fitting job to stay.";),
     setting!("promoted", "The trade to promote", |city| city.specialties().promoted(), City::promote_trade,
         "none" = None::<Sector>;
         "0" = Some(specialties::TRADES[0]); "1" = Some(specialties::TRADES[1]);
@@ -243,6 +254,10 @@ pub const SETTINGS: &[Setting] = &[
             true => "New firms pay no profit tax at first.",
             false => "New firms pay profit tax like all others.",
         }.to_owned()),
+    setting!("profit-losses", "Losses and profit tax", |city| city.profit_tax().rate().offsets_losses(),
+        |city, offsets| city.set_profit_tax(city.profit_tax().rate().with_losses(offsets)),
+        "ignored" = false, "Losses do not change what firms pay later.";
+        "count" = true, "Firms pay for profits only once their losses are made up for.";),
     setting!("cooling-centers", "Cooling centers", |city| city.cooling_centers().is_open(), City::open_cooling_centers,
         "closed" = false, "Cooling centers stay closed.";
         "open" = true, "Public buildings open as cooling centers in heat waves.";),
@@ -363,6 +378,13 @@ pub const SETTINGS: &[Setting] = &[
     setting!("street-trees", "Trees along streets", |city| city.street_trees().are_planted(), City::plant_street_trees,
         "none" = false, "The city no longer cares for trees along streets.";
         "planted" = true, "The city plants trees along all streets.";),
+    setting!("renewal-budget", "Budget for renewals", |city| city.renewal_budget().monthly(), |city, dollars| city.set_renewal_budget(dollars).map_err(|_| "The city cannot spend that.".to_owned()),
+        "0" = 0_u32, "The city renews nothing by itself any more.";
+        "2000" = 2_000, "The city renews worn buildings and vehicles for up to $2,000 a month.";
+        "5000" = 5_000, "The city renews worn buildings and vehicles for up to $5,000 a month.";
+        "10000" = 10_000, "The city renews worn buildings and vehicles for up to $10,000 a month.";
+        "20000" = 20_000, "The city renews worn buildings and vehicles for up to $20,000 a month.";
+        "50000" = 50_000, "The city renews worn buildings and vehicles for up to $50,000 a month.";),
     // It also says how much came back, which nobody knows afterwards.
     Setting {
         field: "reserve-fund",
