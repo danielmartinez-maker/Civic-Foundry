@@ -8,7 +8,7 @@ use prism_domain::transit::{
     Direction, LineLedger, LineSchedule, SavedArrival, SavedCohort, SavedDepot, SavedFleet,
     SavedLedger, SavedLedgers, SavedLeg, SavedLine, SavedLines, SavedPassengers, SavedPlatform,
     SavedRun, SavedSchedule, SavedStop, SavedTransit, SavedTransitDuty, SavedTransitVehicle,
-    SavedTransitVehicles, SavedUnit, SavedUnitState, StopKind,
+    SavedTransitVehicles, SavedUnit, SavedUnitState, StopKind, TransitMode,
 };
 use prism_world::drainage::Grid;
 

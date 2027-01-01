@@ -11,8 +11,8 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    advertising, air, appeals, apprentices, attendance, bonds, budget, carbon, chronicle, climate,
-    clusters, community, counselors, credit_history, crowds, culture, deadlines, drought,
+    advertising, air, appeals, apprentices, attendance, banks, bonds, budget, carbon, chronicle,
+    climate, clusters, community, counselors, credit_history, crowds, culture, deadlines, drought,
     earthquakes, economy, emission_tax, evictions, family_allowance, family_doctors, finance,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, housing, inspections,
     justice, lines, long_illness, medicines, minimum_wage, mobility, mods, neighbors, nightlife,
@@ -71,6 +71,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         flu::vaccinations(city),
         flu::laboratory(city),
         flu::distance(city),
+        banks::html(city),
         clusters::html(city),
         sectors::html(city),
         specialties::html(city),

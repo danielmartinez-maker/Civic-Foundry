@@ -306,9 +306,27 @@ pub struct SavedTrucks {
     pub receiving_window: ReceivingWindow,
     #[serde(default, skip_serializing_if = "WarehouseAdmission::is_unrestricted")]
     pub warehouse_admission: WarehouseAdmission,
+    #[serde(default, skip_serializing_if = "DispatchOrdering::is_standard")]
+    pub dispatch_ordering: DispatchOrdering,
     pub next_vehicle_id: u64,
     pub dispatch_capacity: u64,
     pub vehicles: Vec<SavedTruck>,
+}
+
+/// How competing orders are offered the existing freight fleet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DispatchOrdering {
+    #[default]
+    SupplyFirst,
+    OldestFirst,
+    LargestFirst,
+}
+
+impl DispatchOrdering {
+    fn is_standard(&self) -> bool {
+        *self == Self::SupplyFirst
+    }
 }
 
 /// Whether new freight can dispatch without available shelf space at the receiving warehouse.

@@ -16,7 +16,6 @@ use crate::subsidies::Support;
 pub const WAGE_PER_JOB: f64 = 0.35;
 /// Cycles of work between two settlements.
 pub const CYCLES_PER_SETTLEMENT: f64 = 5.0;
-const INTEREST: f64 = 0.02;
 /// These three are in payrolls between two settlements.
 const CREDIT_LIMIT: f64 = 6.0;
 const CASH_BUFFER: f64 = 1.0;
@@ -185,7 +184,8 @@ impl Ledger {
         }
     }
 
-    /// Books what a firm earned and spent, and lends it what it lacks.
+    /// Books what a firm earned and spent, and lends it what it lacks. `interest` is what it
+    /// pays for its debts, as a share of them.
     pub fn settle(
         &mut self,
         firm: &mut Firm,
@@ -193,6 +193,7 @@ impl Ledger {
         tax_rate: f64,
         profit_rate: &ProfitRate,
         support: &Support,
+        interest: f64,
     ) -> Verdict {
         let sector = firm.sector();
         let mut account = firm
@@ -215,7 +216,7 @@ impl Ledger {
             profit_tax: 0,
             subsidy: 0,
             emission_tax: cents(values.emission_cost),
-            interest: round(account.debt as f64 * INTEREST) as i64,
+            interest: round(account.debt as f64 * interest) as i64,
             capex: 0,
         };
         lines.subsidy = support.due(&lines, firm.kind);
@@ -477,6 +478,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::banks::INTEREST;
     use prism_domain::economy::{Commodity, FirmStatus};
 
     fn shop() -> Firm {
@@ -510,7 +512,8 @@ mod tests {
                 &good,
                 0.1,
                 &ProfitRate::default(),
-                &Support::default()
+                &Support::default(),
+                INTEREST,
             ),
             Verdict::Solvent(10)
         );
@@ -525,7 +528,8 @@ mod tests {
                 &bad,
                 0.1,
                 &ProfitRate::default(),
-                &Support::default()
+                &Support::default(),
+                INTEREST,
             ),
             Verdict::Insolvent
         );
@@ -555,6 +559,7 @@ mod tests {
             0.1,
             &ProfitRate::default(),
             &Support::default(),
+            INTEREST,
         );
         let account = firm.account.unwrap();
         let rent = account.last.rent;
@@ -571,6 +576,7 @@ mod tests {
             0.1,
             &ProfitRate::default(),
             &Support::default(),
+            INTEREST,
         );
         let last = firm.account.unwrap().last;
         assert_eq!(profit(&last), -12_000 - last.rent - last.interest);
@@ -647,6 +653,7 @@ mod tests {
                 0.1,
                 &ProfitRate::default(),
                 &Support::default(),
+                INTEREST,
             );
             let last = firm.account.unwrap().last;
             assert!(profit(&last) > 0, "{kind:?}: {last:?}");
@@ -668,6 +675,7 @@ mod tests {
             0.0,
             &ProfitRate::default(),
             &Support::default(),
+            INTEREST,
         );
         assert_eq!(firm.account.unwrap().stock, Some(48_000));
     }
@@ -680,7 +688,7 @@ mod tests {
         };
         for _ in 0..times {
             let none = (ProfitRate::default(), Support::default());
-            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1);
+            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1, INTEREST);
         }
         firm
     }
@@ -753,7 +761,8 @@ mod tests {
                 &nothing,
                 0.0,
                 &ProfitRate::default(),
-                &Support::default()
+                &Support::default(),
+                INTEREST,
             ),
             Verdict::Solvent(6)
         );
@@ -764,7 +773,8 @@ mod tests {
                 &nothing,
                 0.0,
                 &ProfitRate::default(),
-                &Support::default()
+                &Support::default(),
+                INTEREST,
             ),
             Verdict::Solvent(4)
         );
