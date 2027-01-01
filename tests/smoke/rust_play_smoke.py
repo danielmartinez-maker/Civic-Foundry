@@ -2531,6 +2531,12 @@ def check_flu() -> None:
         assert game.save()["flu"]["vaccinating"]
         assert game.save()["flu"]["owed"] > 0
 
+        guests = page.get_by_test_id("flu-guests")
+        guests.select_option("few")
+        expect(page.get_by_test_id("guests-status")).to_contain_text("25% less")
+        assert game.save()["flu"]["fewerGuests"]
+        guests.select_option("open")
+        assert "fewerGuests" not in game.save()["flu"]
         rule, status = page.get_by_test_id("flu-distance"), page.get_by_test_id("distance-status")
         expect(status).to_contain_text("The city can close schools")
         rule.select_option("work")

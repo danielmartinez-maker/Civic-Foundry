@@ -362,6 +362,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Distance::None, "Nothing closes because of the flu.";
         "schools" = Distance::Schools, "Schools close while many have the flu.";
         "work" = Distance::SchoolsAndWork, "Schools close and people work at home while many have the flu.";),
+    setting!("flu-guests", "Shops and parks during the flu", |city| city.flu().allows_fewer_guests(), City::limit_guests,
+        "open" = false, "Shops and parks stay open to all during the flu.";
+        "few" = true, "Few people may be in shops, and playgrounds and courts close, while many have the flu.";),
     setting!("laboratory", "Laboratory against the flu", |city| city.flu().has_laboratory(), City::run_laboratory,
         "none" = false, "Nobody looks for the flu any more.";
         "run" = true, "A laboratory now looks for the flu, for a price each month.";),

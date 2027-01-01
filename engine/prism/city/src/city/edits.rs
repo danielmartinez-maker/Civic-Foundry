@@ -264,6 +264,7 @@ edits! {
     KeepDistance keep_distance do_keep_distance(distance: Distance) -> ();
     LeaveClimateAgreement leave_climate_agreement do_leave_climate_agreement() -> Result<(), AgreementRefusal>;
     LightParks light_parks do_light_parks(are_lit: bool) -> ();
+    LimitGuests limit_guests do_limit_guests(limited: bool) -> ();
     LimitRents limit_rents do_limit_rents(rise: Option<Rise>) -> ();
     LimitRooms limit_rooms do_limit_rooms(percent: u32) -> Result<(), NoSuchLimit>;
     OfferCheckups offer_checkups do_offer_checkups(offered: bool) -> ();

@@ -269,6 +269,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With the `zone` `commercial`, it stands for [homes above shops](ECO08_MIXED_USE.md) and the district `MU4`. With `industrial`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
 
+<a id="flu-guests"></a>
+
+**Fewer guests.** `fewerGuests` in `flu` is `true` if few people may be in shops and parks while many have the flu, and absent if not. See [Flu](HLT03_FLU.md).
+
 <a id="laboratory"></a>
 
 **Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. See [Early warning](HLT06_EARLY_WARNING.md).

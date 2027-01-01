@@ -2052,7 +2052,8 @@ impl City {
             buildings: &self.buildings,
             population,
             visitor_spending: spending(f64::from(self.hotels.guests()), population)
-                * (1.0 + self.nights().sales),
+                * (1.0 + self.nights().sales)
+                * self.sold_during_flu(),
             sales: self.sales(),
             surcharges: self.surcharges(),
             neighbors: self.neighbors(),
@@ -2219,7 +2220,7 @@ impl City {
     /// Who can walk to which parks now.
     pub fn park_access(&self) -> ParkAccess {
         let residents = self.residents_by_cell();
-        let upkeep = self.services.payment_ratio();
+        let upkeep = self.services.payment_ratio() * self.parks_during_flu();
         ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
     }
 

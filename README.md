@@ -114,7 +114,7 @@ While the city repairs disaster damage, inspect one building to approve or withd
 
 ## Flu
 
-In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools, limit who may be in shops and parks, or have people work at home. See [Flu](docs/HLT03_FLU.md).
 
 ## City news
 
