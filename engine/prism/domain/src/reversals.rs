@@ -48,4 +48,7 @@ pub struct SavedChange {
     /// Whether it is what it was less than a year ago.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reversal: bool,
+    /// Whether a new council took the rule back, and not the mayor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_council: bool,
 }
