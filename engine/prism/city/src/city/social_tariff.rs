@@ -127,8 +127,35 @@ mod tests {
             assert!((sums[0] - water.of_homes(tariff) - water.firms).abs() < 1e-6);
             assert!((sums[1] - spared).abs() < 1e-6);
             let bills = sites.iter().filter_map(|it| city.sewage_bill(it.cell));
-            let sum = bills.fold(0.0, |sum, it| sum + it.monthly);
-            assert!((sum - sewage.of_homes(tariff) - sewage.firms).abs() < 1e-6);
+            let sums = bills.fold([0.0, 0.0], |[all, less], it| {
+                [all + it.monthly, less + it.spared]
+            });
+            assert!((sums[0] - sewage.of_homes(tariff) - sewage.firms).abs() < 1e-6);
+            assert!((sums[1] - sewage.spared(tariff)).abs() < 1e-6);
+        }
+    }
+
+    /// What costs somebody nothing is not paid for. Half the price is.
+    #[test]
+    fn free_water_does_not_count_as_paid_for() {
+        let mut city = town();
+        let shares = |city: &City| {
+            let homes = city.households().home_cells().into_iter();
+            let low = homes.filter(|it| city.households().low_incomes_at(*it) > 0.0);
+            let share = |cell| {
+                let (water, sewage) = (city.water_bill(cell), city.sewage_bill(cell));
+                [water.unwrap().paid_share, sewage.unwrap().paid_share]
+            };
+            low.map(share).collect::<Vec<_>>()
+        };
+        let full = shares(&city);
+        city.set_social_tariff(SocialTariff::Half);
+        assert_eq!(shares(&city), full);
+        city.set_social_tariff(SocialTariff::Free);
+        let free = shares(&city);
+        assert!(!full.is_empty());
+        for (free, full) in free.iter().flatten().zip(full.iter().flatten()) {
+            assert!(free < full || *full == 0.0, "{free} {full}");
         }
     }
 

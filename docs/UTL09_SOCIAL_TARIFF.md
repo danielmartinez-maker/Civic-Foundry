@@ -13,7 +13,7 @@ The city can ask households with low incomes for less. The panel **Budget → He
 
 The households keep that money. They borrow less for their bills, or save it.
 
-**With a board.** A [board for water prices](INS01_UTILITY_BOARD.md) looks at what water and sewage brought in. If that is less because of this help, it can ask all others for a higher price. The mayor still decides about the help.
+**With a board.** A [board for water prices](INS01_UTILITY_BOARD.md) looks at what water and sewage brought in. If that is less because of this help, it can raise the price for everyone, and households with low incomes then pay half of the higher price, or still nothing. The mayor still decides about the help.
 
 **What players can read.** The panel says what households with low incomes pay each month, what they would pay otherwise, and what the city gives up. The Inspector says for each building how much less its bills are. Water that is free for somebody does not count as paid for.
 
