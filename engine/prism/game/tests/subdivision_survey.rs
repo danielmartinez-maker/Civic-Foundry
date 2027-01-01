@@ -1,8 +1,3 @@
-#![allow(
-    clippy::unwrap_used,
-    reason = "a test stops where something is missing"
-)]
-
 use prism_city::{city::City, zones::Zoning};
 use prism_game::inspect::parcel::subdivision;
 

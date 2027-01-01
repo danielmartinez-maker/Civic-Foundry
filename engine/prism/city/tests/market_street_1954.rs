@@ -1,9 +1,4 @@
 //! Play the same authored start with and without a restored service.
-#![allow(
-    clippy::unwrap_used,
-    reason = "a test stops where something is missing"
-)]
-
 use prism_city::city::City;
 use prism_city::city::transit::LineService;
 use prism_city::goals::CharterStatus;

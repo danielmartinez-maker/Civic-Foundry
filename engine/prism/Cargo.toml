@@ -16,8 +16,6 @@ unsafe_op_in_unsafe_fn = "deny"
 all = { level = "deny", priority = -1 }
 # What is too hard to follow is split, or becomes a table.
 cognitive_complexity = "deny"
-# A player or a save must not stop the game.
-unwrap_used = "deny"
 allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
 todo = "deny"

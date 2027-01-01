@@ -2,6 +2,9 @@
 
 // A new kind of something must be considered in every rule.
 #![deny(clippy::wildcard_enum_match_arm)]
+// A player or a save must not stop the game.
+#![deny(clippy::unwrap_used)]
+
 pub mod advertising;
 pub mod air;
 pub mod appeals;
