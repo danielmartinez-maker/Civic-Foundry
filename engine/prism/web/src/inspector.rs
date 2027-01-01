@@ -203,6 +203,7 @@ impl App {
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        html += &self.planning_ruler();
         self.offers.site_order = self.city.site_order_at(at);
         if let Some(order) = self.offers.site_order {
             html += &prism_game::panels::reconstruction::site_order_form(order);

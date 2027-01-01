@@ -143,6 +143,8 @@ The contracts of the TypeScript game, version by version, are in
 
 The keyboard preference checks in `prism-game` cover conflicts, restoring shortcuts and damaged profiles. `check_key_preferences` in `tests/smoke/rust_play_smoke.py` uses the real shortcut editor, verifies persistence after reloading, and checks that a paused city is unchanged.
 
+The planning-ruler rule tests verify actual map spacing (including a nonstandard raster scale), diagonal and reversed endpoints, same-cell and corner footprints, and invalid coordinates or scale. Run `python tests/smoke/rust_planning_ruler_smoke.py` against a built package at 1600×1000 and 1024×650 for keyboard and pointer selection, focus, cancellation, reload reset and exact unchanged city save/undo state.
+
 The action-history tests cover the twelve-month selection bound, exact states and recording journals, failure without consuming a checkpoint, and discard accounting across alternate redo timelines. Run `python tests/smoke/rust_action_history_smoke.py` on a built package for keyboard opening, cancel, deep undo/redo, camera and speed preservation, large text, and reset on reload at 1600×1000 and 1024×650. The same smoke checks keyboard-accessible history and clear navigation with Services selected at 1100×700, strong contrast, and each reading size.
 
 [Market Street, 1954](MOD02_MARKET_STREET.md): `cargo test -p prism-city --test market_street_1954` plays a real restored bus, reloads mid-trip, checks deadline and corruption cases. `python3 tests/smoke/rust_market_charter_smoke.py` checks the optional opening menu, service control, result and reload on the built game.

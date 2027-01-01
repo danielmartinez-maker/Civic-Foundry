@@ -22,6 +22,7 @@ mod map;
 mod memory;
 mod menu;
 mod page;
+mod planning;
 mod preview;
 mod quicksave_backup;
 mod reading;

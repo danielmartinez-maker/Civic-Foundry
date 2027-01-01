@@ -317,6 +317,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.find_traveler(&kind);
     } else if let Some(comparison) = get("data-use-selection") {
         app.use_selection(&comparison);
+    } else if let Some(action) = get("data-ruler-action") {
+        app.ruler_click(&action);
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {
