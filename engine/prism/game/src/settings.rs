@@ -275,6 +275,9 @@ pub const SETTINGS: &[Setting] = &[
             0.0 => "The city buys no clean power.".to_owned(),
             share => format!("{} of the power is clean now.", percent(share)),
         }),
+    setting!("power-sales", "Power for the region", |city| city.carbon().sells_power(), City::sell_power,
+        "none" = false, "The city keeps power that nobody needs.";
+        "sell" = true, "The region buys power from wind and sun that nobody needs here.";),
     setting!("water-saving", "Rules for saving water", City::is_saving_water, City::save_water,
         "none" = false, "Nobody has to save water.";
         "saving" = true, "Everyone has to save water now.";),

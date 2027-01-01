@@ -25,6 +25,11 @@ pub const LEAST_RESIDENTS: f64 = 100.0;
 /// Those who join stay for a year.
 pub const LEAST_STAY: u64 = 600;
 
+/// What the region pays for each unit of power in a round of ten ticks.
+pub const POWER_PRICE: f64 = 0.5;
+/// What the treasury writes beside it.
+pub const POWER_SALES: &str = "Power for the region";
+
 /// Not a number, below zero or above one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidShare;
@@ -63,6 +68,8 @@ impl Footprint {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Month {
     pub clean_power: f64,
+    /// What the region paid for power.
+    pub power_sales: f64,
     pub revenue: f64,
     pub charge: f64,
 }
@@ -73,6 +80,9 @@ pub struct Carbon {
     clean_share: f64,
     joined: Option<u64>,
     last_month: Option<Footprint>,
+    sells_power: bool,
+    /// Units of power since the last settlement.
+    sold: f64,
 }
 
 /// What this share of clean power costs on top in a month.
@@ -88,6 +98,7 @@ impl Carbon {
         let is_amount = |value: f64| value.is_finite() && value >= 0.0;
         let last = saved.last_month;
         let is_valid = is_amount(saved.traffic)
+            && is_amount(saved.sold)
             && (0.0..=1.0).contains(&saved.clean_share)
             && saved.joined.is_none_or(|tick| tick <= now)
             && last.is_none_or(|it| {
@@ -98,6 +109,8 @@ impl Carbon {
                 traffic: saved.traffic,
                 clean_share: saved.clean_share,
                 joined: saved.joined,
+                sells_power: saved.sells_power,
+                sold: saved.sold,
                 last_month: last.map(
                     |SavedFootprint {
                          power,
@@ -118,6 +131,8 @@ impl Carbon {
             traffic: self.traffic,
             clean_share: self.clean_share,
             joined: self.joined,
+            sells_power: self.sells_power,
+            sold: self.sold,
             last_month: self.last_month.map(
                 |Footprint {
                      power,
@@ -134,6 +149,27 @@ impl Carbon {
 
     pub fn clean_share(&self) -> f64 {
         self.clean_share
+    }
+
+    /// Whether the region buys power from wind and sun that nobody needs here.
+    pub fn sells_power(&self) -> bool {
+        self.sells_power
+    }
+
+    pub(crate) fn sell_power(&mut self, sells: bool) {
+        self.sells_power = sells;
+    }
+
+    /// Hands over what was left in a round, if the city sells it.
+    pub(crate) fn hand_over(&mut self, units: f64) {
+        if self.sells_power {
+            self.sold += f64::max(0.0, units);
+        }
+    }
+
+    /// What the region owes the city for power.
+    pub fn power_owed(&self) -> f64 {
+        self.sold * POWER_PRICE
     }
 
     pub fn is_in_agreement(&self) -> bool {
@@ -194,7 +230,10 @@ impl Carbon {
         } else {
             0.0
         };
+        let power_sales = self.power_owed();
+        self.sold = 0.0;
         Month {
+            power_sales,
             clean_power: clean_power_cost(power, self.clean_share),
             revenue: f64::max(0.0, payment),
             charge: f64::max(0.0, -payment),
@@ -325,6 +364,8 @@ mod tests {
                 driving: 2.0,
                 heating: 0.0,
             }),
+            sells_power: true,
+            sold: 12.0,
         };
         assert_eq!(Carbon::load(Some(good), 10).unwrap().saved(), Some(good));
         let is_bad = |change: fn(&mut SavedCarbon)| {
@@ -335,6 +376,7 @@ mod tests {
         assert!(is_bad(|it| it.traffic = -1.0));
         assert!(is_bad(|it| it.traffic = f64::NAN));
         assert!(is_bad(|it| it.clean_share = 1.5));
+        assert!(is_bad(|it| it.sold = -1.0));
         assert!(is_bad(|it| it.joined = Some(11)));
         assert!(is_bad(|it| it.last_month = Some(SavedFootprint {
             power: -1.0,

@@ -330,6 +330,7 @@ impl App {
         let city = &self.city;
         page::write("[data-carbon]", &carbon::footprint(city));
         page::write("[data-batteries]", &carbon::batteries(city));
+        page::write("[data-power-sales-status]", &carbon::power_sales(city));
         page::write("[data-clean-power-status]", &carbon::clean_power(city));
         page::write("[data-climate-agreement]", &carbon::agreement(city));
         let is_in = city.carbon().is_in_agreement();

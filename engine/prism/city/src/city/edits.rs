@@ -329,6 +329,7 @@ edits! {
     SaveWater save_water do_save_water(saves: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
+    SellPower sell_power do_sell_power(sells: bool) -> ();
     SetAreaRules set_area_rules do_set_area_rules(area: u32, rules: AreaRules) -> Result<(), AreaRefusal>;
     SetCurbRule set_curb_rule do_set_curb_rule(cell: usize, rule: Option<CurbRule>) -> Result<(), CurbRefusal>;
     SetDeadlines set_deadlines do_set_deadlines(are_set: bool) -> ();

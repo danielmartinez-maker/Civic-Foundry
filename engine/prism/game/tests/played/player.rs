@@ -1087,6 +1087,7 @@ fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 
 fn buy_clean_power(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let share = pick(random, &[0.0, 0.25, 0.5, 0.75, 1.0, 1.25]).unwrap_or_default();
+    city.sell_power(share < 0.5);
     city.set_clean_power(share).map_err(refusal)
 }
 

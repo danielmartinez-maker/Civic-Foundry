@@ -330,6 +330,14 @@
             </select>
           </label>
           <p class="legend" data-clean-power-status data-testid="clean-power-status"></p>
+          <label class="field-row">
+            <span>Power that is left</span>
+            <select data-power-sales data-testid="power-sales">
+              <option value="none" selected>Goes to waste</option>
+              <option value="sell">Sell it to the region</option>
+            </select>
+          </label>
+          <p class="legend" data-power-sales-status data-testid="power-sales-status"></p>
           <p data-climate-agreement data-testid="climate-agreement"></p>
           <button class="action-btn" type="button" data-action="join-agreement">Join the agreement</button>
           <button class="action-btn" type="button" data-action="leave-agreement" hidden>Leave the agreement</button>

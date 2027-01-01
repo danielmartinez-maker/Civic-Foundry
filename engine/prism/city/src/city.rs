@@ -2431,6 +2431,7 @@ impl City {
             climate: climate.revenue,
             fines: self.inspections.hand_over(),
             emissions: self.emission_tax.settle(),
+            power: climate.power_sales,
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: {
                 let bill = self.services.total_operating_cost()

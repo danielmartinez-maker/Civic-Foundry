@@ -1144,6 +1144,9 @@ pub struct Settlement {
     /// What factories paid for dirty air. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub emission_revenue: f64,
+    /// What the region paid for power. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub power_revenue: f64,
     /// Pensions that the budget paid and what it set aside for them, a part of the
     /// operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]

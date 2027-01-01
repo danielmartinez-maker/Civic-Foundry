@@ -518,6 +518,8 @@ def check_carbon() -> None:
         expect(agreement).to_contain_text("Last month it would have")
         page.get_by_test_id("clean-power").select_option("0.5")
         expect(notice).to_contain_text("50% of the power is clean now.")
+        page.get_by_test_id("power-sales").select_option("sell")
+        expect(page.get_by_test_id("power-sales-status")).to_contain_text("It owes the city $0")
         join.click()
         expect(notice).to_contain_text("The city joined the agreement.")
         expect(join).to_be_hidden()
@@ -528,6 +530,7 @@ def check_carbon() -> None:
         expect(agreement).to_contain_text("The region paid $")
         save = game.save()
         assert save["carbon"]["cleanShare"] == 0.5 and save["carbon"]["joined"] == 150, save
+        assert save["carbon"]["sellsPower"]
         assert save["economy"]["lastSettlement"]["climateRevenue"] > 0
         game.load(save)
         expect(page.get_by_test_id("clean-power")).to_have_value("0.5")

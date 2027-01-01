@@ -218,6 +218,7 @@ impl City {
         Month "dirty ground" => |city, _| city.wash_soil();
         Round "water charges" => |city, _| city.charge_for_water();
         Round "sewage charges" => |city, _| city.charge_for_sewage();
+        Round "power for the region" => |city, _| city.hand_over_power();
         Round "batteries" => |city, _| city.use_batteries();
         Round "breakdowns" => |city, tick| city.check_utilities(tick);
         Round "earthquakes at utilities" => |city, tick| city.shake_utilities(tick);

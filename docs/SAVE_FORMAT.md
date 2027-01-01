@@ -104,7 +104,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="carbon"></a>
 
-**Emissions.** `carbon` has the `traffic` since the last settlement, the `cleanShare` of power from 0 to 1 if it is not 0, the tick when the city `joined` the climate agreement if it did, and the tonnes of the `lastMonth` from `power` and `driving` once there was one. Amounts below 0, other shares and a tick in the future make a save invalid. Without the field nothing was counted and there is no policy, as in all cities before; the count starts with the next tick. A settlement has `climateRevenue` and `climateCharge` if they are not 0. See [Carbon policies](ENV06_CARBON_POLICIES.md).
+**Emissions.** `carbon` can have `sellsPower` if the region buys power that is left, and the units that it has not paid for yet as `sold`; both are absent by default, and `sold` below 0 is refused. `carbon` has the `traffic` since the last settlement, the `cleanShare` of power from 0 to 1 if it is not 0, the tick when the city `joined` the climate agreement if it did, and the tonnes of the `lastMonth` from `power` and `driving` once there was one. Amounts below 0, other shares and a tick in the future make a save invalid. Without the field nothing was counted and there is no policy, as in all cities before; the count starts with the next tick. A settlement has `climateRevenue` and `climateCharge` if they are not 0. See [Carbon policies](ENV06_CARBON_POLICIES.md).
 
 <a id="water-charges"></a>
 
