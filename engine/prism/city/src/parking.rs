@@ -1,7 +1,6 @@
 //! Where cars park and trucks unload.
 
-use crate::Invalid;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use prism_domain::buildings::Use;
@@ -12,8 +11,9 @@ use prism_domain::parking::{
 };
 use prism_world::drainage::Grid;
 
+use crate::Invalid;
 use crate::building_types::{Definition, Intensity};
-use crate::economy::names::Place;
+use crate::economy::names::{Place, RANK_BITS};
 use crate::economy::trucks::Bay;
 use crate::ecs::Lookup;
 use crate::ecs::Workers;
@@ -32,7 +32,7 @@ const TICKS_PER_SURVEY: u64 = 20;
 /// Not in a round, as much happens then.
 const SURVEY_AT: u64 = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
     /// With a rule if the building has kerbs with different ones.
     Curb(Option<CurbRule>),
@@ -41,7 +41,7 @@ enum Kind {
 }
 
 /// Where a facility is, in the order of names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Spot {
     /// The building.
     place: Place,
@@ -49,19 +49,21 @@ struct Spot {
 }
 
 impl Spot {
-    fn key(&self) -> (u8, Place, Kind) {
-        let first = match self.kind {
-            Kind::Curb(_) => 0,
-            Kind::Garage => 1,
-            Kind::Lot => 2,
+    /// The higher, the later in this order.
+    fn rank(&self) -> u64 {
+        let (first, rule) = match self.kind {
+            Kind::Curb(None) => (0, 0),
+            Kind::Curb(Some(rule)) => (0, 1 + rule as u64),
+            Kind::Garage => (1, 0),
+            Kind::Lot => (2, 0),
         };
-        (first, self.place, self.kind)
+        (first << (2 * RANK_BITS) | self.place.rank()) << 8 | rule
     }
 }
 
 impl Ord for Spot {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.key().cmp(&other.key())
+        self.rank().cmp(&other.rank())
     }
 }
 
@@ -88,62 +90,72 @@ impl Facility {
     }
 }
 
+/// Kerbs, garages and lots.
+const KINDS: usize = 3;
+/// How many buildings are one part of the work.
+const BUILDINGS_AT_ONCE: usize = 1_024;
+
 /// Copies share what stays the same between surveys.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Facilities {
-    /// With their positions in `occupied`, which are in the same order.
-    all: Arc<BTreeMap<Spot, (Facility, usize)>>,
-    /// How many places are taken in each.
+    /// In the order of their names.
+    all: Arc<Vec<(Spot, Facility)>>,
+    /// How many places are taken in each, in the same order.
     occupied: Vec<u64>,
 }
 
 impl Facilities {
-    fn get(&self, spot: &Spot) -> Option<Found> {
-        let &(facility, at) = self.all.get(spot)?;
-        Some(self.found(*spot, facility, at))
+    fn position(&self, spot: &Spot) -> Option<usize> {
+        self.all.binary_search_by(|it| it.0.cmp(spot)).ok()
     }
 
-    fn found(&self, spot: Spot, facility: Facility, at: usize) -> Found {
-        let occupied = self.occupied[at];
+    fn get(&self, spot: &Spot) -> Option<Found> {
+        Some(self.found(self.position(spot)?))
+    }
+
+    fn found(&self, at: usize) -> Found {
+        let (spot, facility) = self.all[at];
         Found {
             spot,
             facility,
-            occupied,
+            occupied: self.occupied[at],
         }
     }
 
     /// In the order of their names.
     fn iter(&self) -> impl Iterator<Item = Found> {
-        let all = self.all.iter();
-        all.map(|(&spot, &(facility, at))| self.found(spot, facility, at))
+        (0..self.all.len()).map(|at| self.found(at))
     }
 
     /// Those at a building, in the order of their names.
     fn at(&self, place: Place) -> impl Iterator<Item = Found> {
-        let last = Kind::Curb(Some(CurbRule::TimeLimited));
         let spot = |kind| Spot { place, kind };
-        let curbs = self.all.range(spot(Kind::Curb(None))..=spot(last));
+        let first = spot(Kind::Curb(None));
+        let first = self.all.partition_point(|it| it.0 < first);
+        let is_curb = move |it: &Spot| it.place == place && matches!(it.kind, Kind::Curb(_));
+        let curbs = (first..self.all.len()).take_while(move |&at| is_curb(&self.all[at].0));
         let others = [Kind::Garage, Kind::Lot].map(spot);
-        let others = others
-            .into_iter()
-            .filter_map(|it| self.all.get_key_value(&it));
-        let all = curbs.chain(others);
-        all.map(|(&spot, &(facility, at))| self.found(spot, facility, at))
+        let others = others.into_iter().filter_map(|it| self.position(&it));
+        curbs.chain(others).map(|at| self.found(at))
     }
 
     fn occupied_mut(&mut self, spot: &Spot) -> Option<&mut u64> {
-        self.occupied.get_mut(self.all.get(spot)?.1)
+        let at = self.position(spot)?;
+        self.occupied.get_mut(at)
     }
 }
 
-/// With how many places are taken in each.
-impl From<BTreeMap<Spot, (Facility, u64)>> for Facilities {
-    fn from(all: BTreeMap<Spot, (Facility, u64)>) -> Self {
-        let occupied = all.values().map(|it| it.1).collect();
-        let all = all.into_iter().enumerate();
-        let all = all.map(|(at, (spot, (facility, _)))| (spot, (facility, at)));
-        let all = Arc::new(all.collect());
-        Self { all, occupied }
+/// With how many places are taken in each. No two are in the same spot.
+impl From<Vec<(Spot, Facility, u64)>> for Facilities {
+    fn from(mut all: Vec<(Spot, Facility, u64)>) -> Self {
+        // Nearly always they are already.
+        if !all.is_sorted_by_key(|it| it.0.rank()) {
+            all.sort_by_key(|it| it.0.rank());
+        }
+        Self {
+            occupied: all.iter().map(|it| it.2).collect(),
+            all: Arc::new(all.into_iter().map(|it| (it.0, it.1)).collect()),
+        }
     }
 }
 
@@ -254,14 +266,6 @@ pub enum CurbRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidMeterRate;
 
-/// A building in use and the kerbs beside it.
-pub struct Destination<'a> {
-    pub cell: usize,
-    pub definition: &'a Definition,
-    /// Those of the roads beside it that have kerbs, by cell.
-    pub curbs: Vec<usize>,
-}
-
 /// How a car trip ended.
 pub struct Ended<'a> {
     pub trip: &'a str,
@@ -304,14 +308,16 @@ impl Parking {
                 return Err(Invalid("parking"));
             }
         }
-        let mut facilities = BTreeMap::new();
+        let mut facilities = Vec::new();
         for saved in saved.facilities {
             let (spot, facility) = load_facility(&saved, grid).ok_or(Invalid("parking"))?;
-            if (facilities.insert(spot, (facility, saved.occupied))).is_some() {
-                return Err(Invalid("parking"));
-            }
+            facilities.push((spot, facility, saved.occupied));
         }
         parking.facilities = facilities.into();
+        let known = &parking.facilities.all;
+        if !known.is_sorted_by(|a, b| a.0 < b.0) {
+            return Err(Invalid("parking"));
+        }
         for saved in saved.reservations {
             let spot = read_spot(&saved.facility_id, grid).ok_or(Invalid("parking"))?;
             let is_valid = !saved.vehicle_id.is_empty()
@@ -330,15 +336,12 @@ impl Parking {
                 return Err(Invalid("parking"));
             }
         }
-        let held = parking.held();
-        let fits = |(spot, &count): (&Spot, &u64)| {
-            let there = parking.facilities.get(spot);
+        let fits = |(spot, count): (Spot, u64)| {
+            let there = parking.facilities.get(&spot);
             there.is_some_and(|it| count <= it.occupied)
         };
-        held.iter()
-            .all(fits)
-            .then_some(())
-            .ok_or(Invalid("parking"))?;
+        let mut held = parking.count_held().into_iter();
+        held.all(fits).then_some(()).ok_or(Invalid("parking"))?;
         Ok(parking)
     }
 
@@ -457,20 +460,66 @@ impl Parking {
         tick % TICKS_PER_SURVEY == SURVEY_AT
     }
 
-    /// Makes the places to park those of these buildings. Where some have parked, they
-    /// may stay.
-    pub fn survey(&mut self, workers: &Workers, destinations: &[Destination], width: usize) {
-        let mut held = self.held();
-        let mut facilities = BTreeMap::new();
-        let places = workers.each(destinations, |it| self.places_at(it, width));
-        for places in places {
-            for (spot, mut facility) in places {
-                let occupied = held.remove(&spot).unwrap_or(0);
-                facility.capacity = facility.capacity.max(occupied);
-                facilities.insert(spot, (facility, occupied));
+    /// Finds out which facilities the buildings in use have. `curbs` tells which roads beside a
+    /// cell have kerbs, by cell.
+    pub fn survey(
+        &mut self,
+        workers: &Workers,
+        buildings: &[(usize, &Definition)],
+        curbs: impl Fn(usize) -> [Option<usize>; 4] + Sync,
+        width: usize,
+    ) {
+        // The order of the buildings decides that of the facilities of each kind, so only they have
+        // to be sorted.
+        let place = |at: usize| (Place::of(buildings[at].0, width).rank(), at);
+        let mut order: Vec<_> = (0..buildings.len()).map(place).collect();
+        order.sort_unstable();
+        let parts: Vec<_> = order.chunks(BUILDINGS_AT_ONCE).collect();
+        let part = |(): &mut (), part: usize| {
+            let mut found = <[Vec<(Spot, Facility)>; KINDS]>::default();
+            for &(_, at) in parts[part] {
+                let (cell, definition) = buildings[at];
+                self.add_places(cell, definition, curbs(cell), width, &mut found);
+            }
+            found
+        };
+        let mut parts = workers.map(parts.len(), || (), part);
+        let count = parts.iter().flatten().map(Vec::len).sum();
+        let mut facilities = Vec::with_capacity(count);
+        for kind in 0..KINDS {
+            for part in &mut parts {
+                facilities.append(&mut part[kind]);
             }
         }
-        for (spot, count) in held {
+
+        let mut occupied = vec![0; facilities.len()];
+        let mut gone = Vec::new();
+        let mut next = 0;
+        for (spot, count) in self.held() {
+            let rank = spot.rank();
+            while facilities.get(next).is_some_and(|it| it.0.rank() < rank) {
+                next += 1;
+            }
+            match facilities.get_mut(next).filter(|it| it.0 == spot) {
+                Some((_, facility)) => {
+                    facility.capacity = facility.capacity.max(count);
+                    occupied[next] = count;
+                }
+                None => gone.push((spot, count)),
+            }
+        }
+        if gone.is_empty() {
+            self.facilities = Facilities {
+                all: Arc::new(facilities),
+                occupied,
+            };
+            return;
+        }
+        let facilities = facilities.into_iter().zip(occupied);
+        let mut facilities: Vec<_> = facilities
+            .map(|((spot, facility), occupied)| (spot, facility, occupied))
+            .collect();
+        for (spot, count) in gone {
             // Whoever holds a place holds one of a facility that is known.
             if let Some(Found { facility, .. }) = self.facilities.get(&spot) {
                 let gone = Facility {
@@ -478,7 +527,7 @@ impl Parking {
                     is_legal: false,
                     ..facility
                 };
-                facilities.insert(spot, (gone, count));
+                facilities.push((spot, gone, count));
             }
         }
         self.facilities = facilities.into();
@@ -590,32 +639,62 @@ impl Parking {
     }
 
     /// How many vehicles have a place where.
-    fn held(&self) -> BTreeMap<Spot, u64> {
-        let mut held = BTreeMap::new();
+    /// How many spaces vehicles hold at each facility, in the order of these.
+    fn held(&self) -> Vec<(Spot, u64)> {
+        let known = self.facilities.all.iter().zip(&self.facilities.occupied);
+        let held = self.reservations.values();
+        let held = held.map(|it| u128::from(it.spaces)).sum::<u128>();
+        let occupied = self.facilities.occupied.iter().copied();
+        // Nowhere are more held than are occupied, but it can be less in a city just loaded.
+        if held == occupied.map(u128::from).sum::<u128>() {
+            let taken = known.filter(|(_, occupied)| **occupied > 0);
+            return taken
+                .map(|((spot, _), &occupied)| (*spot, occupied))
+                .collect();
+        }
+        self.count_held()
+    }
+
+    /// The same from the vehicles.
+    fn count_held(&self) -> Vec<(Spot, u64)> {
+        let mut held: HashMap<Spot, u64> = HashMap::new();
         for reservation in self.reservations.values() {
-            let count: &mut u64 = held.entry(reservation.spot).or_default();
+            let count = held.entry(reservation.spot).or_default();
             *count = count.saturating_add(reservation.spaces);
         }
+        let mut held: Vec<_> = held.into_iter().collect();
+        held.sort_unstable_by_key(|it| it.0.rank());
         held
     }
 
     /// The places that a building should have.
-    fn places_at(&self, destination: &Destination, width: usize) -> Vec<(Spot, Facility)> {
-        let definition = destination.definition;
-        let place = Place::of(destination.cell, width);
+    /// Adds the facilities of a building to those of their kind: kerbs, garages and lots, in the
+    /// order of their names.
+    fn add_places(
+        &self,
+        cell: usize,
+        definition: &Definition,
+        curbs: [Option<usize>; 4],
+        width: usize,
+        to: &mut [Vec<(Spot, Facility)>; KINDS],
+    ) {
+        let place = Place::of(cell, width);
         let usual = usual_rule(definition);
-        let mut by_rule: BTreeMap<CurbRule, u64> = BTreeMap::new();
-        for &cell in &destination.curbs {
-            let chosen = self.curb_rules.get(&Place::of(cell, width));
-            *by_rule.entry(*chosen.unwrap_or(&usual)).or_default() += 1;
-        }
-        let is_mixed = by_rule.len() > 1;
-        let curbs = by_rule.into_iter().map(|(rule, cells)| {
+        let mut rules = curbs.map(|cell| {
+            let chosen = self.curb_rules.get(&Place::of(cell?, width));
+            Some(*chosen.unwrap_or(&usual))
+        });
+        // Those of the same kind together, and no kerb first.
+        rules.sort_unstable();
+        let is_mixed = rules.iter().flatten().any(|it| Some(*it) != rules[3]);
+        for cells in rules.chunk_by(|a, b| a == b) {
+            let (Some(rule), cells) = (cells[0], cells.len() as u64) else {
+                continue;
+            };
             let kind = Kind::Curb(is_mixed.then_some(rule));
             let price = curb_price(rule, definition.intensity) * self.meter_rate;
-            (Spot { place, kind }, facility(cells * 2, price, 6.0, rule))
-        });
-        let mut places: Vec<_> = curbs.collect();
+            to[0].push((Spot { place, kind }, facility(cells * 2, price, 6.0, rule)));
+        }
 
         let (kind, share, price, search_ticks) = match definition.intensity {
             Intensity::Low => (Kind::Lot, 0.6, 1.0, 1.0),
@@ -627,10 +706,10 @@ impl Parking {
         let capacity = js_math::round(people * share) as u64;
         if capacity > 0 {
             let price = price * self.meter_rate;
-            let off_street = facility(capacity, price, search_ticks, CurbRule::None);
-            places.push((Spot { place, kind }, off_street));
+            let facility = facility(capacity, price, search_ticks, CurbRule::None);
+            let all = &mut to[if kind == Kind::Garage { 1 } else { 2 }];
+            all.push((Spot { place, kind }, facility));
         }
-        places
     }
 }
 
@@ -809,7 +888,7 @@ mod tests {
             kind: Kind::Lot,
         };
         let lot = facility(4, 1.0, 1.0, CurbRule::None);
-        let facilities = BTreeMap::from([(spot(2), (lot, 0)), (spot(5), (lot, 0))]);
+        let facilities = vec![(spot(2), lot, 0), (spot(5), lot, 0)];
         let mut first = Parking {
             facilities: facilities.into(),
             reservations: Lookup::default(),
@@ -829,5 +908,22 @@ mod tests {
         assert_eq!(rooms(&first), [Some(1), Some(4)]);
         assert_eq!(rooms(&second), [Some(4), Some(2)]);
         assert!(Arc::ptr_eq(&first.facilities.all, &second.facilities.all));
+    }
+
+    #[test]
+    fn who_holds_a_place_is_known_after_a_survey() {
+        let mut city = crate::city::City::living().ok().unwrap();
+        let mut held = 0;
+        for _ in 0..120 {
+            city.step().unwrap();
+            assert_eq!(city.parking().held(), city.parking().count_held());
+            held = held.max(city.parking().held().len());
+        }
+        assert!(held > 0);
+        // A save can have more that are taken than vehicles hold. That ends with a survey.
+        let mut parking = city.parking().clone();
+        let free = parking.facilities.occupied.iter().position(|&it| it == 0);
+        parking.facilities.occupied[free.unwrap()] = 1;
+        assert_eq!(parking.held(), city.parking().held());
     }
 }

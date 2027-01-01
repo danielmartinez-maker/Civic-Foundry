@@ -45,20 +45,28 @@ impl City {
 
     /// What all buildings get now.
     pub fn around(&self) -> Around {
-        let mut blocks: HashMap<_, Block> = HashMap::new();
         // Not in the order of what was measured, as that has none.
-        for &cell in self.buildings.on_lots().keys() {
-            let block = blocks.entry(self.block_of(cell)).or_default();
-            if let Some(quality) = self.quality.get(&cell) {
-                block.services[0] += quality_for(ZoneKind::Residential, quality);
-                block.services[1] += quality_for(ZoneKind::Commercial, quality);
-                block.measured += 1.0;
+        let cells: Vec<_> = self.buildings.on_lots().keys().copied().collect();
+        let row = |cell: usize| self.block_of(cell)[1];
+        let rows: Vec<_> = cells.chunk_by(|&a, &b| row(a) == row(b)).collect();
+        let blocks = |(): &mut (), at: usize| {
+            let mut blocks: HashMap<_, Block> = HashMap::new();
+            for &cell in rows[at] {
+                let block = blocks.entry(self.block_of(cell)).or_default();
+                if let Some(quality) = self.quality.get(&cell) {
+                    block.services[0] += quality_for(ZoneKind::Residential, quality);
+                    block.services[1] += quality_for(ZoneKind::Commercial, quality);
+                    block.measured += 1.0;
+                }
+                if let Some(supplied) = self.supply.buildings.get(&cell) {
+                    block.supplies += supplied.least();
+                    block.supplied += 1.0;
+                }
             }
-            if let Some(supplied) = self.supply.buildings.get(&cell) {
-                block.supplies += supplied.least();
-                block.supplied += 1.0;
-            }
-        }
+            blocks
+        };
+        let blocks = self.cores.map(rows.len(), || (), blocks);
+        let blocks = blocks.into_iter().flatten().collect();
         Around { blocks }
     }
 
@@ -143,19 +151,19 @@ impl City {
         let abandoned = self.abandoned();
         let on_lots = self.buildings.on_lots().iter();
         let places = on_lots.filter(|it| it.1.definition.zone != ZoneKind::Residential);
-        places
-            .filter_map(|(&cell, _)| {
-                let lot = self.plots.lot_at(cell)?;
-                let locality = Locality {
-                    utility_ratio: self.supplies_at(cell, &around),
-                    // All services matter to those who work there, as they do to those who live nearby.
-                    service_ratio: self.services_at(cell, ZoneKind::Industrial, &around),
-                    accessibility: self.way_there(lot, everywhere, &usual),
-                    is_usable: abandoned.binary_search(&cell).is_err(),
-                };
-                Some((cell, locality))
-            })
-            .collect()
+        let places: Vec<_> = places.map(|(&cell, _)| cell).collect();
+        let found = self.cores.each(&places, |&cell| {
+            let lot = self.plots.lot_at(cell)?;
+            let locality = Locality {
+                utility_ratio: self.supplies_at(cell, &around),
+                // All services matter to those who work there, as they do to those who live nearby.
+                service_ratio: self.services_at(cell, ZoneKind::Industrial, &around),
+                accessibility: self.way_there(lot, everywhere, &usual),
+                is_usable: abandoned.binary_search(&cell).is_err(),
+            };
+            Some((cell, locality))
+        });
+        found.into_iter().flatten().collect()
     }
 }
 

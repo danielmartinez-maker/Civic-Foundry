@@ -216,6 +216,15 @@ impl Firm {
         }
     }
 
+    /// Lets a founder open.
+    pub fn open(&mut self, sector: Sector) {
+        self.status = FirmStatus::Operating;
+        self.vacancies = self.job_capacity;
+        self.stocks.prepare(self.trade());
+        self.financials = Some(Financials::default());
+        self.account = Some(Account::open(sector, self.job_capacity));
+    }
+
     pub fn is_open(&self) -> bool {
         matches!(self.status, FirmStatus::Operating | FirmStatus::Distressed)
     }
@@ -460,6 +469,7 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
 /// The sector whose jobs the people without work fit best, and how good the chance is.
 /// `idle` counts those people by skill. `cluster` says how good the cluster of a sector is
 /// there, from 0 to 1, which counts, too.
+#[cfg(test)]
 pub fn opportunity(
     firm: &Firm,
     open: &OpenJobs,
@@ -467,27 +477,72 @@ pub fn opportunity(
     population: f64,
     cluster: impl Fn(Sector) -> f64,
 ) -> (Sector, f64) {
-    let mut best = (None, 0.0, -1.0);
-    for profile in Profile::open_to(firm.kind) {
-        let fit = labor_fit(profile, firm.job_capacity, idle);
-        let score = fit + PULL * cluster(profile.sector);
-        if score > best.2 + 1e-12 {
-            best = (Some(profile.sector), fit, score);
-        }
-    }
-    let (sector, fit, _) = best;
-    let gap = market_gap(firm.kind, open, population);
-    let chance = clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
-    (sector.expect("a fit is never negative"), chance)
+    let known = sure_opportunity(firm, open, &[*idle; 2], population, cluster);
+    let (sector, [chance, _]) = known.expect("how many there are is known");
+    (sector, chance)
 }
 
-/// Share of the jobs in a sector that people without work could fill.
-fn labor_fit(profile: &Profile, jobs: u32, idle: &[u64; SKILLS]) -> f64 {
+/// The sector whose jobs the people without work fit best, and how good the chance is at least
+/// and at most. `idle` counts those people by skill, at least and at most. `None` if it can be
+/// one or another sector. `cluster` says how good the cluster of a sector is there, from 0 to 1,
+/// which counts, too.
+pub fn sure_opportunity(
+    firm: &Firm,
+    open: &OpenJobs,
+    idle: &[[u64; SKILLS]; 2],
+    population: f64,
+    cluster: impl Fn(Sector) -> f64,
+) -> Option<(Sector, [f64; 2])> {
+    // More people than there are jobs make no difference.
+    let most_jobs = u64::from(firm.job_capacity.max(1));
+    let [least, most] = idle
+        .map(|idle| [0, 1, 2].map(|skill: usize| idle[skill..].iter().sum::<u64>().min(most_jobs)));
+    let choices: Vec<_> = Profile::open_to(firm.kind)
+        .map(|it| (it, PULL * cluster(it.sector)))
+        .collect();
+    let best = |qualified: &[u64; SKILLS]| {
+        let mut best = (None, 0.0, -1.0);
+        for &(profile, pull) in &choices {
+            let fit = labor_fit(profile, firm.job_capacity, qualified);
+            let score = fit + pull;
+            if score > best.2 + 1e-12 {
+                best = (Some(profile.sector), fit, score);
+            }
+        }
+        (best.0.expect("a fit is never negative"), best.1)
+    };
+    let (sector, low) = best(&least);
+    let (other, high) = best(&most);
+    if other != sector {
+        return None;
+    }
+    let mut range = [low, high];
+    if choices.len() > 1 && least != most {
+        // Who can do a job that needs more can do all others, too.
+        for low in least[0]..=most[0] {
+            for mid in least[1]..=most[1].min(low) {
+                for high in least[2]..=most[2].min(mid) {
+                    let (other, fit) = best(&[low, mid, high]);
+                    if other != sector {
+                        return None;
+                    }
+                    range = [range[0].min(fit), range[1].max(fit)];
+                }
+            }
+        }
+    }
+    let gap = market_gap(firm.kind, open, population);
+    let chance = |fit| clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
+    Some((sector, range.map(chance)))
+}
+
+/// Share of the jobs in a sector that people without work could fill. `qualified` counts those
+/// who can do jobs that need each skill.
+fn labor_fit(profile: &Profile, jobs: u32, qualified: &[u64; SKILLS]) -> f64 {
     let fits = (0..SKILLS).map(|skill| {
         let share = profile.skills[skill];
         let needed = f64::max(1.0, f64::from(jobs) * share);
-        let qualified: u64 = idle[skill..].iter().sum();
-        share * f64::min(1.0, qualified as f64 / needed)
+        share * f64::min(1.0, qualified[skill] as f64 / needed)
     });
     fits.fold(0.0, |sum, fit| sum + fit)
 }
@@ -513,9 +568,13 @@ impl OpenJobs {
 
     /// Counts a firm if it is open.
     pub fn add(&mut self, firm: &Firm) {
-        if !firm.is_open() {
-            return;
+        if firm.is_open() {
+            self.count(firm);
         }
+    }
+
+    /// Counts a firm as if it was open.
+    pub fn count(&mut self, firm: &Firm) {
         match firm.kind {
             FirmKind::RetailLocal => {
                 self.retail += firm.job_capacity;
@@ -613,6 +672,53 @@ mod tests {
         let some = kinds("commercial_block");
         assert!(some.contains(&FirmKind::Office) && some.contains(&FirmKind::RetailLocal));
         assert!(!kinds("commercial_shop").contains(&FirmKind::Office));
+    }
+
+    #[test]
+    fn a_sure_choice_does_not_depend_on_how_many_people_there_are() {
+        let open = OpenJobs::default();
+        let pull = |sector| {
+            if sector == Sector::Hospitality {
+                0.4
+            } else {
+                0.1
+            }
+        };
+        let kinds = [
+            FirmKind::RetailLocal,
+            FirmKind::Office,
+            FirmKind::WholesaleLogistics,
+            FirmKind::LightManufacturing,
+            FirmKind::AssemblyManufacturing,
+        ];
+        let (mut sure, mut unsure) = (0, 0);
+        for at in 0..4_000_u64 {
+            let mut firm = shop(FirmStatus::Forming);
+            firm.kind = kinds[at as usize % 5];
+            firm.job_capacity = 1 + at as u32 % 23;
+            let least = [at % 7, at / 7 % 5, at / 35 % 4];
+            let more = [at / 3 % 4, at / 11 % 4, at / 17 % 3];
+            let most = [0, 1, 2].map(|skill: usize| least[skill] + more[skill]);
+            let found = sure_opportunity(&firm, &open, &[least, most], 90.0, pull);
+            if more == [0; SKILLS] {
+                let exact = opportunity(&firm, &open, &least, 90.0, pull);
+                assert_eq!(found, Some((exact.0, [exact.1; 2])));
+            }
+            let Some((sector, [low, high])) = found else {
+                unsure += 1;
+                continue;
+            };
+            sure += 1;
+            for step in 0..64 {
+                let some = [step % 4, step / 4 % 4, step / 16];
+                let idle =
+                    [0, 1, 2].map(|skill: usize| most[skill].min(least[skill] + some[skill]));
+                let exact = opportunity(&firm, &open, &idle, 90.0, pull);
+                assert_eq!(exact.0, sector);
+                assert!((low..=high).contains(&exact.1));
+            }
+        }
+        assert!(sure > 500 && unsure > 100, "{sure} {unsure}");
     }
 
     #[test]
