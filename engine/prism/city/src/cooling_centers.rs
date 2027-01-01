@@ -1,5 +1,6 @@
 //! Public buildings that take in those who live nearby while a heat wave lasts.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::cooling_centers::SavedCoolingCenters;
@@ -17,10 +18,6 @@ pub const RELIEF: f64 = 0.7;
 const COST_PER_PLACE: f64 = 0.5;
 /// Services are measured this often in a month.
 pub const ROUNDS_PER_MONTH: f64 = 5.0;
-
-/// Saved cooling centers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCoolingCenters;
 
 /// Whether the city opens its buildings, and what it owes for that.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -58,12 +55,12 @@ pub struct Refuge {
 }
 
 impl CoolingCenters {
-    pub(crate) fn load(saved: Option<SavedCoolingCenters>) -> Result<Self, InvalidCoolingCenters> {
+    pub(crate) fn load(saved: Option<SavedCoolingCenters>) -> Result<Self, Invalid> {
         let Some(SavedCoolingCenters { open, owed }) = saved else {
             return Ok(Self::default());
         };
         if !owed.is_finite() || owed < 0.0 {
-            return Err(InvalidCoolingCenters);
+            return Err(Invalid("cooling centers"));
         }
         Ok(Self { open, owed })
     }
@@ -305,7 +302,7 @@ mod tests {
         assert!(save.get("coolingCenters").is_none());
         save["coolingCenters"] = serde_json::json!({ "open": true, "owed": -1 });
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::CoolingCenters));
+        assert_eq!(refused.err(), Some(CityError::Damaged("cooling centers")));
         save["coolingCenters"] = serde_json::json!({ "open": true, "owed": 2.5 });
         let city = City::load(save.to_string().as_bytes()).unwrap();
         assert!(city.cooling_centers().is_open());

@@ -1,6 +1,7 @@
 //! Research at the college: what is found out adds up, is slowly forgotten, and helps
 //! factories.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
 pub use prism_domain::research::Effort;
 use prism_domain::research::SavedResearch;
@@ -14,10 +15,6 @@ pub const BOOST: f64 = 0.08;
 const FORGOTTEN: f64 = 0.02;
 /// Less than this is as good as nothing.
 const LEAST: f64 = 0.001;
-
-/// Saved research that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidResearch;
 
 /// There is no college where it could happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +115,7 @@ impl Research {
         saved: Option<SavedResearch>,
         has_college: bool,
         tick: u64,
-    ) -> Result<Self, InvalidResearch> {
+    ) -> Result<Self, Invalid> {
         let Some(SavedResearch {
             effort,
             knowledge,
@@ -142,7 +139,7 @@ impl Research {
             && knowledge >= research.published_floor()
             && (has_college || effort == Effort::None)
             && research != Self::default();
-        is_valid.then_some(research).ok_or(InvalidResearch)
+        is_valid.then_some(research).ok_or(Invalid("research"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedResearch> {
@@ -289,7 +286,10 @@ mod tests {
             (Effort::Small, 0.0001, true),
             (Effort::Small, f64::NAN, true),
         ] {
-            assert_eq!(load(effort, knowledge, has_college), Err(InvalidResearch));
+            assert_eq!(
+                load(effort, knowledge, has_college),
+                Err(Invalid("research"))
+            );
         }
     }
 }

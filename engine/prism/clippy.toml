@@ -1,0 +1,3 @@
+allow-unwrap-in-tests = true
+# The worst that is left. Lower it with each function that gets simpler, and never raise it.
+cognitive-complexity-threshold = 45

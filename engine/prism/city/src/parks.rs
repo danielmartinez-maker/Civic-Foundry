@@ -3,6 +3,7 @@
 //! People walk to a park along the streets. Those who live near more than one spread over
 //! them, and a park with more visitors than it has room for is worth less to each.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, VecDeque};
 
 use prism_domain::compat::city_save::{SavedPark, SavedParkKind};
@@ -94,10 +95,6 @@ impl From<ParkKind> for SavedParkKind {
     }
 }
 
-/// A saved park where none can be, or two in one place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MisplacedPark;
-
 /// All parks, by cell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parks {
@@ -112,16 +109,16 @@ impl Parks {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, MisplacedPark> {
+    ) -> Result<Self, Invalid> {
         let mut parks = Self::default();
         for park in saved {
             let cell = world
                 .buildable_cell(park.x, park.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(MisplacedPark)?;
+                .ok_or(Invalid("parks"))?;
             if parks.by_cell.insert(cell, park.kind.into()).is_some() {
-                return Err(MisplacedPark);
+                return Err(Invalid("parks"));
             }
         }
         Ok(parks)

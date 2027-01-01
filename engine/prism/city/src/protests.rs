@@ -1,6 +1,7 @@
 //! Protests: residents of a district who have been against the mayor for long, or to whom
 //! the mayor broke a promise, march and close a street.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::protests::Outcome;
@@ -45,10 +46,6 @@ const MOST_SWING: f64 = 0.15;
 const MOST_PEOPLE: u64 = 1_000_000_000;
 /// There is no time for more in a term.
 const MOST_REMEMBERED: usize = 1_024;
-
-/// Saved protests that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidProtests;
 
 /// Why the mayor cannot answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +131,7 @@ impl Protests {
         saved: Option<SavedProtests>,
         tick: u64,
         districts: usize,
-    ) -> Result<Self, InvalidProtests> {
+    ) -> Result<Self, Invalid> {
         let SavedProtests {
             moods,
             march,
@@ -143,7 +140,9 @@ impl Protests {
         } = saved.unwrap_or_default();
         let position = |number: u32| {
             let position = (number as usize).checked_sub(1);
-            position.filter(|&it| it < districts).ok_or(InvalidProtests)
+            position
+                .filter(|&it| it < districts)
+                .ok_or(Invalid("protests"))
         };
         let is_coming = |until: u64, most: u64| {
             until > tick && until <= tick + most && until.is_multiple_of(TICKS_PER_MONTH)
@@ -158,7 +157,7 @@ impl Protests {
                 && u64::from(mood.months) <= tick / TICKS_PER_MONTH
                 && mood.calm_until <= tick + CALM_TICKS;
             if !is_possible || known.moods.insert(position(it.district)?, mood).is_some() {
-                return Err(InvalidProtests);
+                return Err(Invalid("protests"));
             }
         }
         if let Some(it) = march {
@@ -166,7 +165,7 @@ impl Protests {
                 && (1..=MOST_PEOPLE).contains(&it.people)
                 && (0.0..=1.0).contains(&it.approval);
             if !is_possible {
-                return Err(InvalidProtests);
+                return Err(Invalid("protests"));
             }
             known.march = Some(March {
                 district: position(it.district)?,
@@ -184,17 +183,17 @@ impl Protests {
                 until: it.until,
             };
             if !is_possible || known.talks.insert(position(it.district)?, talks).is_some() {
-                return Err(InvalidProtests);
+                return Err(Invalid("protests"));
             }
         }
         if remembered.len() > MOST_REMEMBERED {
-            return Err(InvalidProtests);
+            return Err(Invalid("protests"));
         }
         // Everything from before the last election is forgotten.
         let mut last = tick / TICKS_PER_TERM * TICKS_PER_TERM;
         for it in remembered {
             if it.tick < last || it.tick > tick {
-                return Err(InvalidProtests);
+                return Err(Invalid("protests"));
             }
             last = it.tick;
             known.remembered.push(Memory {
@@ -548,12 +547,16 @@ mod tests {
         let load =
             |saved: &SavedProtests, districts| Protests::load(Some(saved.clone()), 210, districts);
         assert_eq!(load(&saved, 2), Ok(protests.clone()));
-        assert_eq!(load(&saved, 1), Err(InvalidProtests), "no such district");
+        assert_eq!(
+            load(&saved, 1),
+            Err(Invalid("protests")),
+            "no such district"
+        );
         let refuses = |change: &dyn Fn(&mut SavedProtests)| {
             let mut other = saved.clone();
             change(&mut other);
             assert_ne!(other, saved);
-            assert_eq!(load(&other, 2), Err(InvalidProtests), "{other:?}");
+            assert_eq!(load(&other, 2), Err(Invalid("protests")), "{other:?}");
         };
         refuses(&|it| it.march.as_mut().unwrap().district = 0);
         refuses(&|it| it.march.as_mut().unwrap().people = 0);

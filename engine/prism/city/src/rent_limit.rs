@@ -1,5 +1,6 @@
 //! How much the rents of private owners may rise.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::rent_limit::Rise;
@@ -12,10 +13,6 @@ const TICKS_PER_MONTH: u64 = 50;
 /// Developers count with this much less rent if rents may not rise at all, and with a
 /// point more for each percent that they may.
 const LOST_WITHOUT_RISE: f64 = 0.1;
-
-/// Saved rents that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidRentLimit;
 
 /// The share by which a rent may rise in a year.
 pub fn yearly(rise: Rise) -> f64 {
@@ -41,14 +38,14 @@ impl RentLimit {
         saved: Option<SavedRentLimit>,
         grid: &Grid,
         now: u64,
-    ) -> Result<Self, InvalidRentLimit> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self(None));
         };
         let first = saved.buildings.into_iter().map(|(name, first)| {
             let is_valid = first.rent.is_finite() && first.rent >= 0.0 && first.from <= now;
             let address = Address::parse(&name, grid).filter(|_| is_valid);
-            address.map(|it| (it, first)).ok_or(InvalidRentLimit)
+            address.map(|it| (it, first)).ok_or(Invalid("rent limit"))
         });
         Ok(Self(Some(Limited {
             rise: saved.rise,
@@ -200,7 +197,7 @@ mod tests {
         ] {
             assert_eq!(
                 change(name, rent, from),
-                Err(InvalidRentLimit),
+                Err(Invalid("rent limit")),
                 "{name} {rent}"
             );
         }

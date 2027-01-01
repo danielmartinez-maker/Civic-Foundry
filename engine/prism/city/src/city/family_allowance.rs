@@ -103,6 +103,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["familyAllowance"]["owed"] = serde_json::json!(-5);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::FamilyAllowance));
+        assert_eq!(refused.err(), Some(CityError::Damaged("family allowance")));
     }
 }

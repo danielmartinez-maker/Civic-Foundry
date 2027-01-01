@@ -1,6 +1,7 @@
 //! Rebuilding after disasters: what is damaged that no insurer repairs, and what crews of the
 //! city do about it.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
@@ -33,10 +34,6 @@ pub struct SiteOrder {
     pub approved: bool,
 }
 
-/// Saved rebuilding that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidReconstruction;
-
 /// What repairs of a building with this much floor cost.
 pub fn repair_cost(floor: f64, points: &Damage) -> f64 {
     let [structure, systems, exterior] = points;
@@ -68,7 +65,7 @@ impl Reconstruction {
         saved: Option<SavedReconstruction>,
         now: u64,
         is_building: impl Fn(&str) -> bool,
-    ) -> Result<Self, InvalidReconstruction> {
+    ) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let mut names = saved.damage.keys().chain(&saved.strengthened);
         let count = saved.site_orders.len();
@@ -100,7 +97,7 @@ impl Reconstruction {
                 prepares: saved.prepares,
                 strict_since: saved.strict_since,
             })
-            .ok_or(InvalidReconstruction)
+            .ok_or(Invalid("reconstruction"))
     }
 
     /// Nothing if there is nothing to say. Buildings that are gone are left out.
@@ -469,7 +466,7 @@ mod tests {
                 it.strengthened.insert("c".to_owned());
             }),
         ] {
-            assert_eq!(bad, Err(InvalidReconstruction));
+            assert_eq!(bad, Err(Invalid("reconstruction")));
         }
     }
 }

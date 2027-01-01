@@ -5,6 +5,7 @@
 //! A few blocks are measured again in each round, so that takes a month for all of them, and
 //! places do not feel a new street or a jam at once.
 
+use crate::Invalid;
 use prism_domain::nearness::SavedNearness;
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
@@ -19,10 +20,6 @@ pub(crate) const BLOCK: usize = 8;
 const TURNS: usize = 5;
 /// What takes this long to get to, in ticks, is not near at all.
 const FAR: f64 = 240.0;
-
-/// Saved shares that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidNearness;
 
 /// By block, row by row. Those without a street have none.
 type Shares = Vec<Option<f64>>;
@@ -76,7 +73,7 @@ impl Nearness {
         }
     }
 
-    pub(crate) fn load(grid: Grid, saved: Option<SavedNearness>) -> Result<Self, InvalidNearness> {
+    pub(crate) fn load(grid: Grid, saved: Option<SavedNearness>) -> Result<Self, Invalid> {
         let Some(SavedNearness {
             jobs,
             people,
@@ -90,7 +87,7 @@ impl Nearness {
         let is_valid = |shares: &Shares| shares.len() == count && shares.iter().all(is_share);
         let has_gateways = !gateways.is_empty();
         if !is_valid(&jobs) || !is_valid(&people) || has_gateways && !is_valid(&gateways) {
-            return Err(InvalidNearness);
+            return Err(Invalid("nearness"));
         }
         Ok(Self {
             grid,

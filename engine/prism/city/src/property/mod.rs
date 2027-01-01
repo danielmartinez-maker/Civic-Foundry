@@ -10,6 +10,7 @@ pub mod mortgages;
 pub mod permits;
 pub mod units;
 
+use crate::Invalid;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_domain::property::SavedProperty;
@@ -26,10 +27,6 @@ use crate::developers::Developers;
 
 /// Rents, prices and loans change this often.
 pub const TICKS_PER_MONTH: i64 = 50;
-
-/// A save with impossible owners, loans, listings or permits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidProperty;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
@@ -49,7 +46,7 @@ impl Property {
         grid: &Grid,
         parcels: &CadastralGraph,
         tick: i64,
-    ) -> Result<Self, InvalidProperty> {
+    ) -> Result<Self, Invalid> {
         let land = LandMarket::load(saved.land, parcels)?;
         let mut property = Self {
             ledger: Ledger::load(saved.ledger, land.deals())?,
@@ -77,7 +74,7 @@ impl Property {
             construction.post(&awards, last_month, ledger);
             construction.settle_others(&awards, tick, ledger);
         } else if !construction.matches(developers, ledger, last_month) {
-            return Err(InvalidProperty);
+            return Err(Invalid("property"));
         }
         Ok(property)
     }

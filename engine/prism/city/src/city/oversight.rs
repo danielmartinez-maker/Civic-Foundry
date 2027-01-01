@@ -177,7 +177,11 @@ mod tests {
             serde_json::json!({ "fraud": { "since": 1_000_000, "taken": 0.0 } }),
             serde_json::json!({ "scandal": { "since": 0, "taken": -1.0 } }),
         ] {
-            assert_eq!(town(&wrong).err(), Some(CityError::Oversight), "{wrong}");
+            assert_eq!(
+                town(&wrong).err(),
+                Some(CityError::Damaged("oversight")),
+                "{wrong}"
+            );
         }
     }
 }

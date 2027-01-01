@@ -1,6 +1,7 @@
 //! Festivals that the mayor holds in parks. Residents and guests of hotels come, and buy
 //! tickets. One that is near brings more visitors to the city.
 
+use crate::Invalid;
 use prism_domain::festivals::{SavedFestival, SavedFestivals, SavedPastFestival};
 use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
@@ -30,10 +31,6 @@ const PREPARATION: u64 = 100;
 const EVE: u64 = 50;
 /// Places that bring as many visitors as a shop.
 const PLACES_PER_SIGHT: f64 = 20.0;
-
-/// Saved festivals that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFestivals;
 
 /// Why there can be no festival.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,13 +133,13 @@ impl Festivals {
         parks: &Parks,
         world: &World,
         tick: u64,
-    ) -> Result<Self, InvalidFestivals> {
+    ) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_day = |day: u64| day.is_multiple_of(TICKS_PER_ROUND);
         let planned = saved.planned.map(|it| {
             let cell = world.buildable_cell(it.x, it.y);
             let cell = cell.filter(|&cell| parks.at(cell).is_some());
-            let cell = cell.ok_or(InvalidFestivals)?;
+            let cell = cell.ok_or(Invalid("festivals"))?;
             let [.., furthest] = days(tick);
             let is_right = is_day(it.tick)
                 && (tick + 1..=furthest).contains(&it.tick)
@@ -153,7 +150,7 @@ impl Festivals {
                     tick: it.tick,
                     price: it.price,
                 })
-                .ok_or(InvalidFestivals)
+                .ok_or(Invalid("festivals"))
         });
         let last = saved.last.map(|it| {
             let room = PARKS.map(places).into_iter().fold(0.0, f64::max);
@@ -167,7 +164,7 @@ impl Festivals {
                     people: it.people,
                     price: it.price,
                 })
-                .ok_or(InvalidFestivals)
+                .ok_or(Invalid("festivals"))
         });
         Ok(Self {
             planned: planned.transpose()?,
@@ -415,7 +412,7 @@ mod tests {
             save["festivals"] = festivals;
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
-        let refused = Err(CityError::Festivals);
+        let refused = Err(CityError::Damaged("festivals"));
         let planned = |x: usize, tick: u64, price: u32| serde_json::json!({ "planned": { "x": x, "y": y, "tick": tick, "price": price } });
         assert_eq!(load(planned(x, 300, 5)), Ok(()));
         for wrong in [

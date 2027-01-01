@@ -3,6 +3,7 @@
 //! The market puts buildings on lots. Each also stands on a parcel, with a footprint,
 //! floors, wear and permits of its own.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::sync::{Arc, OnceLock};
@@ -45,11 +46,6 @@ pub struct LotBuilding {
     pub completion_tick: u64,
     pub terms: ProjectTerms,
 }
-
-/// A saved building of an unknown kind, off the map, with a wrong name, or on a
-/// parcel that does not exist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidBuilding;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Buildings {
@@ -103,14 +99,14 @@ impl Buildings {
         definitions: &Definitions,
         grid: &Grid,
         parcels: &CadastralGraph,
-    ) -> Result<Self, InvalidBuilding> {
+    ) -> Result<Self, Invalid> {
         let ids: Option<Vec<_>> = on_lots.iter().map(|it| it.kernel_id).collect();
         let mut assessments = BTreeMap::new();
         for lot in &on_lots {
             if let Some(discount) = lot.assessment_discount {
-                let cell = grid.cell_at(lot.x, lot.y).ok_or(InvalidBuilding)?;
+                let cell = grid.cell_at(lot.x, lot.y).ok_or(Invalid("buildings"))?;
                 if !(10..=50).contains(&discount) || lot.status != LotBuildingStatus::Occupied {
-                    return Err(InvalidBuilding);
+                    return Err(Invalid("buildings"));
                 }
                 assessments.insert(cell, discount);
             }
@@ -119,14 +115,16 @@ impl Buildings {
             .into_iter()
             .map(|saved| load_lot_building(saved, definitions, grid))
             .collect::<Option<Vec<_>>>()
-            .ok_or(InvalidBuilding)?;
+            .ok_or(Invalid("buildings"))?;
         let cells = || on_lots.iter().map(|&(cell, _)| cell);
         let identity = match (identity, ids) {
             (Some(saved), Some(ids)) => {
                 let ids = ids.into_iter().map(BuildingId::from_packed);
-                let ids = ids.collect::<Option<Vec<_>>>().ok_or(InvalidBuilding)?;
+                let ids = ids
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(Invalid("buildings"))?;
                 let named = ids.into_iter().zip(cells());
-                Store::restore(saved.generations, saved.free, named).ok_or(InvalidBuilding)?
+                Store::restore(saved.generations, saved.free, named).ok_or(Invalid("buildings"))?
             }
             // From before buildings had identities.
             (None, ids) if ids.as_ref().is_none_or(Vec::is_empty) => {
@@ -136,11 +134,11 @@ impl Buildings {
                 }
                 identity
             }
-            _ => return Err(InvalidBuilding),
+            _ => return Err(Invalid("buildings")),
         };
         let id_at_cell: BTreeMap<_, _> = identity.iter().map(|(id, &cell)| (cell, id)).collect();
         if id_at_cell.len() != on_lots.len() {
-            return Err(InvalidBuilding);
+            return Err(Invalid("buildings"));
         }
         let on_lots = on_lots.into_iter().collect();
         let mut ids = HashSet::new();
@@ -153,7 +151,7 @@ impl Buildings {
                     .iter()
                     .all(|id| own_parcels.insert(id) && parcels.get_parcel(id).is_some());
             if !is_valid {
-                return Err(InvalidBuilding);
+                return Err(Invalid("buildings"));
             }
         }
         standing.sort_by_cached_key(|building| id_key(&building.id));
@@ -840,7 +838,7 @@ mod tests {
     fn open(
         lots: Vec<SavedLotBuilding>,
         identity: Option<SavedBuildingIdentity>,
-    ) -> Result<Buildings, InvalidBuilding> {
+    ) -> Result<Buildings, Invalid> {
         let grid = Grid {
             width: 20,
             height: 20,

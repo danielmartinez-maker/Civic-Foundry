@@ -1,6 +1,8 @@
 //! A board of experts that sets the prices of water and sewage instead of the mayor, so
 //! that they cover what water plants cost and no more.
 
+use crate::Invalid;
+
 /// Those who found a board cannot take the prices back before a year has passed.
 pub const LEAST_STAY: u64 = 600;
 /// What a board can ask for a unit. The mayor can also ask for more.
@@ -8,10 +10,6 @@ pub const PRICES: [f64; 5] = [0.0, 0.05, 0.1, 0.25, 0.5];
 /// How much of the usual complaints about high prices are left, as people know that nobody
 /// earns from them.
 pub const COMPLAINTS_LEFT: f64 = 0.5;
-
-/// A board that was founded after now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidUtilityBoard;
 
 /// Why a price stays as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,9 +29,9 @@ pub struct TooEarly(pub u64);
 pub struct UtilityBoard(Option<u64>);
 
 impl UtilityBoard {
-    pub(crate) fn load(saved: Option<u64>, tick: u64) -> Result<Self, InvalidUtilityBoard> {
+    pub(crate) fn load(saved: Option<u64>, tick: u64) -> Result<Self, Invalid> {
         if saved.is_some_and(|founded| founded > tick) {
-            return Err(InvalidUtilityBoard);
+            return Err(Invalid("utility board"));
         }
         Ok(Self(saved))
     }
@@ -133,6 +131,9 @@ mod tests {
         assert!(board.is_there());
         assert_eq!(board.dissolve(610), Ok(()));
         assert!(!board.is_there());
-        assert_eq!(UtilityBoard::load(Some(11), 10), Err(InvalidUtilityBoard));
+        assert_eq!(
+            UtilityBoard::load(Some(11), 10),
+            Err(Invalid("utility board"))
+        );
     }
 }

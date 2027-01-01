@@ -1,6 +1,7 @@
 //! Pensions of those who work for the city. A promise makes them work for less now, and the
 //! city pays for it over many years.
 
+use crate::Invalid;
 use prism_domain::pensions::SavedPensions;
 pub use prism_domain::pensions::SetAside;
 
@@ -12,10 +13,6 @@ pub const EARNED: f64 = 0.08;
 pub const DUE: f64 = 1.0 / 120.0;
 /// What the fund earns each month.
 pub const INTEREST: f64 = 0.003;
-
-/// Saved pensions that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPensions;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pensions(SavedPensions);
@@ -42,12 +39,12 @@ impl Month {
 }
 
 impl Pensions {
-    pub(crate) fn load(saved: Option<SavedPensions>) -> Result<Self, InvalidPensions> {
+    pub(crate) fn load(saved: Option<SavedPensions>) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_money = |it: f64| it.is_finite() && it >= 0.0;
         (is_money(saved.owed) && is_money(saved.fund))
             .then_some(Self(saved))
-            .ok_or(InvalidPensions)
+            .ok_or(Invalid("pensions"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedPensions> {
@@ -185,7 +182,7 @@ mod tests {
                 fund,
                 ..SavedPensions::default()
             };
-            assert_eq!(Pensions::load(Some(saved)), Err(InvalidPensions));
+            assert_eq!(Pensions::load(Some(saved)), Err(Invalid("pensions")));
         }
     }
 }

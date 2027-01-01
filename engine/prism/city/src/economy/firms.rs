@@ -266,7 +266,13 @@ impl Firm {
         let reason = match self.trouble? {
             Trouble::Losses => FailureReason::Losses,
             Trouble::Insolvent => FailureReason::Insolvent,
-            _ => return None,
+            Trouble::Removed
+            | Trouble::InputCost
+            | Trouble::WageCost
+            | Trouble::UtilityCost
+            | Trouble::TaxBurden
+            | Trouble::LogisticsCost
+            | Trouble::ShortagePenalty => return None,
         };
         self.is_closed().then_some(Failure {
             reason,

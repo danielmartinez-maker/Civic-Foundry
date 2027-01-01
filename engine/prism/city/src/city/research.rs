@@ -283,6 +283,15 @@ mod tests {
             draft["research"] = serde_json::json!({"knowledge": knowledge, "patents": records});
             assert!(City::load(draft.to_string().as_bytes()).is_err(), "{draft}");
         }
+        let mut semantic_damage = base.clone();
+        semantic_damage["research"] = serde_json::json!({
+            "knowledge": 0.04,
+            "patents": [1, null, null],
+        });
+        assert_eq!(
+            City::load(semantic_damage.to_string().as_bytes()).err(),
+            Some(CityError::Damaged("research")),
+        );
         let restored = City::load(base.to_string().as_bytes()).unwrap();
         assert_eq!(save(&restored), save(&city));
         assert!(base["research"].get("patents").is_none());
@@ -306,6 +315,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["research"]["knowledge"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Research));
+        assert_eq!(refused.err(), Some(CityError::Damaged("research")));
     }
 }

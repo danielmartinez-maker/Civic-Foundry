@@ -1,6 +1,7 @@
 //! Two newspapers that write about the city each month. What they write about matters more
 //! to voters for a while, and reporters look for trouble that the city did not tell of.
 
+use crate::Invalid;
 use prism_domain::press::{Event, SavedIssue, SavedLead, SavedPress, SavedReport, Trouble};
 use prism_world::js_math::clamp01;
 
@@ -88,10 +89,6 @@ pub fn is_good_news(lead: &Lead) -> bool {
     lead.satisfaction >= GOOD
 }
 
-/// Issues that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPress;
-
 /// What reporters can learn in a month.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Facts {
@@ -116,7 +113,7 @@ pub struct Press {
 }
 
 impl Press {
-    pub(crate) fn load(saved: Option<SavedPress>, now: u64) -> Result<Self, InvalidPress> {
+    pub(crate) fn load(saved: Option<SavedPress>, now: u64) -> Result<Self, Invalid> {
         let SavedPress {
             issues,
             public_since,
@@ -143,7 +140,7 @@ impl Press {
                 issues,
                 public_since,
             })
-            .ok_or(InvalidPress)
+            .ok_or(Invalid("press"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedPress> {
