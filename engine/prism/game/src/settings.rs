@@ -465,6 +465,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Support::None, "The city no longer helps groups of neighbors.";
         "rooms" = Support::Rooms, "Groups of neighbors can use rooms of the city for free.";
         "staff" = Support::Staff, "The city pays for rooms and staff for groups of neighbors.";),
+    setting!("internet", "Fast internet", |city| city.internet().is_growing(), City::build_internet,
+        "none" = false, "The city connects nobody else to fast internet.";
+        "growing" = true, "The city connects more residents to fast internet each month.";),
     setting!("family-doctors", "Family doctors", |city| city.family_doctors().are_paid(), City::pay_family_doctors,
         "none" = false, "The city no longer pays family doctors.";
         "paid" = true, "The city pays family doctors.";),

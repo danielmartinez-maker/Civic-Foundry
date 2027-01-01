@@ -517,7 +517,9 @@ fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 }
 
 fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.pay_family_doctors(random.next_below(2) == 0);
+    let are_paid = random.next_below(2) == 0;
+    city.pay_family_doctors(are_paid);
+    city.build_internet(are_paid);
     Ok(())
 }
 

@@ -3379,6 +3379,29 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_internet() -> None:
+    """A network for fast internet grows each month, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        internet = page.get_by_test_id("internet")
+        status = page.get_by_test_id("internet-status")
+        expect(status).to_contain_text("Nobody has fast internet.")
+        assert "internet" not in game.save()
+        internet.select_option("growing")
+        expect(page.locator("#notification")).to_contain_text("connects more residents")
+        game.step(100)
+        expect(status).to_contain_text("of the residents have fast internet.")
+        save = game.save()
+        assert save["internet"]["isGrowing"] is True, save["internet"]
+        assert 0 < save["internet"]["share"] < 0.2, save["internet"]
+        game.load(save)
+        expect(internet).to_have_value("growing")
+        internet.select_option("none")
+        expect(status).not_to_contain_text("connecting")
+
+
 def check_family_doctors() -> None:
     """The city pays family doctors, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4018,6 +4041,7 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_internet()
     check_specialist_referrals()
     check_unmatched()
     check_community()

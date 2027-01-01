@@ -45,6 +45,7 @@ pub mod home_prices;
 pub mod hotels;
 pub mod households;
 pub mod inspections;
+pub mod internet;
 pub mod js_math;
 pub mod justice;
 pub mod leaving;

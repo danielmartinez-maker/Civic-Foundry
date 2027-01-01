@@ -495,6 +495,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "health primary care general practitioner patients clinics",
     ),
     (
+        "Fast internet",
+        "city",
+        Some("internet"),
+        "telecom broadband fiber cables network home office remote work offices",
+    ),
+    (
         "Trees along streets",
         "city",
         Some("street-trees"),

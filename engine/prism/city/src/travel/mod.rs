@@ -47,7 +47,7 @@ mod shops;
 pub(crate) const TICKS_PER_ROUND: u64 = 100;
 /// Homes are in so many groups that leave one after the other. All at once, they would take
 /// too long for one tick, and fill the streets at the same time.
-const GROUPS: usize = 50;
+pub(crate) const GROUPS: usize = 50;
 const TICKS_PER_GROUP: u64 = TICKS_PER_ROUND / GROUPS as u64;
 /// Not when a round or a month ends, as much else happens then.
 const GROUPS_LEAVE_AT: u64 = 1;

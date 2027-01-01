@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use prism_domain::economy::FirmKind;
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, used_lots};
@@ -207,7 +208,7 @@ impl City {
     }
 
     /// The homes of a group, with where their residents work and learn.
-    fn leaving_homes(&self, leaving: Leaving) -> Vec<Home> {
+    pub(super) fn leaving_homes(&self, leaving: Leaving) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
         if leaving == Leaving::Guests {
             return Vec::new();
@@ -226,6 +227,10 @@ impl City {
                 let at = match job {
                     Job::Firm(number) => {
                         let firm = self.economy.firm(FirmNumber::new(number));
+                        let firm = firm.filter(|it| {
+                            it.kind != FirmKind::Office
+                                || !self.internet().works_at_home(u64::from(person), self.tick)
+                        });
                         firm.map(|firm| firm.cell)
                     }
                     // The city does not say who works where, but nobody changes places.

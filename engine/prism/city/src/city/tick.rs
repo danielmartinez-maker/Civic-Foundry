@@ -336,6 +336,7 @@ impl City {
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
             incomes: self.incomes(),
             emissions: self.emission_rules(),
+            office_gain: self.internet().office_gain(),
         }
     }
 

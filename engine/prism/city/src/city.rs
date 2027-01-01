@@ -222,6 +222,7 @@ mod heritage;
 mod household_money;
 pub mod insight;
 mod inspections;
+pub mod internet;
 mod justice;
 mod leaving;
 mod levels;

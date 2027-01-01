@@ -74,6 +74,7 @@ features! {
     step_free: crate::step_free::StepFree,
     groundwater: crate::groundwater::Groundwater,
     deadlines: crate::deadlines::Deadlines,
+    internet: crate::internet::Internet,
 }
 
 impl City {

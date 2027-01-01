@@ -46,6 +46,7 @@ pub mod household_months;
 pub mod housing;
 pub mod hud;
 pub mod inspections;
+pub mod internet;
 pub mod justice;
 pub mod lines;
 pub mod long_illness;

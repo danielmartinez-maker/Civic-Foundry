@@ -144,6 +144,9 @@ pub struct EconomyInput {
     /// What people earn, which firms pay.
     #[serde(skip)]
     pub incomes: Incomes,
+    /// How much more offices earn because of fast internet.
+    #[serde(skip)]
+    pub office_gain: f64,
 }
 
 /// What a firm finds where it is.
@@ -535,6 +538,17 @@ impl Economy {
     }
 
     /// The first firm of the right kind that has workers starts a trade.
+    #[cfg(test)]
+    pub(crate) fn turn_shops_into_offices(&mut self) {
+        for firm in self.firms.iter_mut() {
+            if firm.kind == FirmKind::RetailLocal {
+                (firm.kind, firm.trade) = (FirmKind::Office, Trade::of(FirmKind::Office));
+                firm.stocks = Default::default();
+            }
+        }
+        self.books.close(self.firms.iter());
+    }
+
     #[cfg(test)]
     pub(crate) fn take_up(&mut self, trade: &str) {
         let trade = self.definitions.trade(trade).unwrap();
@@ -1479,7 +1493,7 @@ impl Economy {
                 had,
                 output,
             };
-            let sales = sales + output.fees;
+            let sales = sales + output.fees * (1.0 + input.office_gain);
             let (filters, emission_tax) = if is_manufacturer(firm.kind) {
                 let rules = &input.emissions;
                 let places = firm.job_capacity;
@@ -3279,6 +3293,7 @@ mod supplier_index_tests {
                 tax_rate: 0.0,
                 emissions: Default::default(),
                 incomes: Default::default(),
+                office_gain: 0.0,
             };
 
             let mut baseline = economy.clone();

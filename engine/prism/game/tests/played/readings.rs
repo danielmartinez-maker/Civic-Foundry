@@ -15,12 +15,12 @@ use prism_game::panels::{
     chronicle, climate, clusters, community, counselors, credit_history, crowds, culture,
     deadlines, drought, earthquakes, economy, emission_tax, evictions, family_allowance,
     family_doctors, finance, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
-    housing, inspections, justice, lines, long_illness, medicines, minimum_wage, mobility, mods,
-    neighbors, nightlife, opinion, oversight, park_lights, pensions, people, policy, press,
-    profit_tax, protests, recruiting, renewal_budget, rent_assistance, rent_limit, reputation,
-    rescue, reserve_fund, reversals, room_tax, seasons, sectors, sewage, specialties, step_free,
-    storms, street_trees, stress, subsidies, tariffs, transit, unmatched, utility_board, water,
-    wealth, weather,
+    housing, inspections, internet, justice, lines, long_illness, medicines, minimum_wage,
+    mobility, mods, neighbors, nightlife, opinion, oversight, park_lights, pensions, people,
+    policy, press, profit_tax, protests, recruiting, renewal_budget, rent_assistance, rent_limit,
+    reputation, rescue, reserve_fund, reversals, room_tax, seasons, sectors, sewage, specialties,
+    step_free, storms, street_trees, stress, subsidies, tariffs, transit, unmatched, utility_board,
+    water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -98,6 +98,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         neighbors::status(city),
         street_trees::status(city),
         family_doctors::status(city),
+        internet::status(city),
         community::status(city),
         step_free::status(city),
         groundwater::status(city),

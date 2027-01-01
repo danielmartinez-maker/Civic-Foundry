@@ -180,6 +180,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Promises.** `promise` is what the mayor promised before an election: the `tick`, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 0.9, and `isKept`, only if it is true, if residents were satisfied enough at the end of the last month. It is absent if voters wait for nothing. A save is invalid if the promise was not given in the last 300 ticks before an election, is later than the city, or should be forgotten by now. See [Promises before elections](POL08_PROMISES.md).
 
+<a id="internet"></a>
+
+**Fast internet.** `internet` has `isGrowing`, whether the city connects more residents, and the `share` who have it, from 0 to 0.95. Other numbers, or a field with neither, make a save invalid. See [Fast internet](UTL02_INTERNET.md).
+
 <a id="family-doctors"></a>
 
 **Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. Its optional boolean `specialistReferrals` is written only when on; older saves and absent fields are off. The object is absent if nobody has one, the city pays none and referrals are off. Another share, a non-boolean referral setting, or an object that says nothing makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).

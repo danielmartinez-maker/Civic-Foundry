@@ -19,7 +19,7 @@ use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, council,
     counselors, culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax,
     escape, family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
-    inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
+    inspections, internet, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
     park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
     step_free, storms, street_trees, unmatched, weather,
 };
@@ -240,6 +240,7 @@ impl App {
         page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
         page::write(
             "[data-referrals-status]",
