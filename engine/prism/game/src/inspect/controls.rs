@@ -606,8 +606,13 @@ pub fn stop_journey(city: &City, cell: usize) -> String {
         paragraph("Place another stop to estimate a journey.")
     } else {
         let first = option("", "Choose a destination", false);
+        let label = if super::station_interior::has_assessed_interiors(city) {
+            "Avoid known step-free barriers"
+        } else {
+            "Low-gradient stop approaches only"
+        };
         format!(
-            r#"<label class="field-row">Destination<select data-testid="stop-journey-destination">{first}{options}</select></label><label class="field-row">Low-gradient stop approaches only<input type="checkbox"></label><button type="submit" class="action-btn" disabled="">Estimate journey</button><div role="status" aria-atomic="true" data-testid="stop-journey-result"></div>"#
+            r#"<label class="field-row">Destination<select data-testid="stop-journey-destination">{first}{options}</select></label><label class="field-row">{label}<input type="checkbox"></label><button type="submit" class="action-btn" disabled="">Estimate journey</button><div role="status" aria-atomic="true" data-testid="stop-journey-result"></div>"#
         )
     };
     format!(

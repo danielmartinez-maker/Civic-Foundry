@@ -37,6 +37,15 @@ pub enum Direction {
     Reverse,
 }
 
+/// Modeled street-to-platform access inside a metro station. Absent means unassessed.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InteriorAccess {
+    StairsOnly,
+    LiftOperating,
+    LiftOffline,
+}
+
 /// The names, numbers and places are not checked here.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +80,12 @@ pub struct SavedStop {
     pub kind: StopKind,
     pub x: f64,
     pub y: f64,
+    #[serde(
+        default,
+        rename = "interiorAccess",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub interior_access: Option<InteriorAccess>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

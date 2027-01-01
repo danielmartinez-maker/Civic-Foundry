@@ -216,6 +216,11 @@ impl Firm {
 
     /// Makes or sells goods for a cycle.
     pub fn work(&mut self, conditions: &Conditions) -> Output {
+        self.work_with_shelf_hold(conditions, 0.0)
+    }
+
+    /// A warehouse cannot fill space that already-dispatched cargo may need.
+    pub(super) fn work_with_shelf_hold(&mut self, conditions: &Conditions, held: f64) -> Output {
         let trade = self.trade();
         self.stocks.prepare(trade);
         let staffing = match self.job_capacity {
@@ -276,14 +281,14 @@ impl Firm {
         );
         let supplied = f64::max(0.0, supplied);
         let store = self.stocks.get(output.commodity);
-        let room = f64::max(0.0, store.storage_capacity - store.on_hand) / output.units;
+        let room = f64::max(0.0, store.storage_capacity - store.on_hand - held) / output.units;
         let cycles = f64::min(supplied, room);
         let idle = possible * (1.0 - cycles / wanted);
 
         let stock = self.stocks.at(input.commodity);
         stock.on_hand -= f64::min(stock.on_hand, f64::max(0.0, cycles * input.units));
         let stock = self.stocks.at(output.commodity);
-        let room = f64::max(0.0, stock.storage_capacity - stock.on_hand);
+        let room = f64::max(0.0, stock.storage_capacity - stock.on_hand - held);
         let made = f64::min(cycles * output.units, room);
         stock.on_hand += made;
         Output {

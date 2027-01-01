@@ -1235,7 +1235,7 @@ impl Known {
             map.and_then(|it| it.plan(board, around.transit, [start, end], avoids_slopes))
         };
         let best = plan(false);
-        let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
+        let needs_gentle = best.as_ref().is_some_and(|best| best.blocks_step_free)
             && segments.iter().any(|segment| segment.is_reduced);
         let gentle = if needs_gentle { plan(true) } else { None };
         let gentle_at = if needs_gentle {

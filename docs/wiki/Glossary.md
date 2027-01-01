@@ -433,3 +433,5 @@
 **Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.
 
 **Criminal hearing bench:** One judge hears four weighted people per month. Waiting referrals keep their original prison or training disposition.
+
+**Station interior access**: A metro station's modeled connection between the street entrance and the platform. Assessed stations need an operating lift for new step-free trip plans to board or get off; street slopes are checked separately. See [Station interior access](../MOB09_STATION_INTERIOR.md).

@@ -1,9 +1,9 @@
-//! Family doctors, and how many patients they keep out of clinics.
+//! Family doctors, clinic demand, and specialist referral policy.
 
 use prism_city::city::City;
 use prism_city::family_doctors::{FamilyDoctors, left};
 
-use super::rows::{money, percent};
+use super::rows::{fine_percent, money, percent};
 
 pub fn status(city: &City) -> String {
     let doctors = city.family_doctors();
@@ -28,6 +28,20 @@ pub fn status(city: &City) -> String {
     } else {
         format!(
             "Nobody has a family doctor. If the city paid, {later} of the residents would find one in time, and {fewer_later} fewer patients would need a clinic. It would cost {cost_later} a month then."
+        )
+    }
+}
+
+pub fn referral_status(city: &City) -> String {
+    let doctors = city.family_doctors();
+    if !doctors.specialist_referrals() {
+        "Off. Walk-ins use the ordinary clinic and hospital queues.".to_owned()
+    } else if doctors.share() == 0.0 {
+        "On, but nobody has a family doctor yet. Walk-ins use the ordinary queues.".to_owned()
+    } else {
+        let fraction = fine_percent(doctors.referral_fraction());
+        format!(
+            "Up to {fraction} of walk-ins qualify. A referral needs a free staffed hospital bed. Other patients use the ordinary queues."
         )
     }
 }
