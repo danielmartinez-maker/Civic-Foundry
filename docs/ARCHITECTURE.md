@@ -154,6 +154,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
 | Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
+| The rule on debt | `DebtRule`; `Bonds` has the debt | [A rule on debt](GOV04_DEBT_RULE.md) |
+| What the ground costs for tunnels | `Ground` works it out from `Terrain` and keeps nothing | [Tunnels and stations](SUB02_TUNNELS.md) |
 | The campaign for districts | `ImageCampaign`; `Reputations` has the names | [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md) |
 | Higher wages for apprentices | `ApprenticeWages`; `Training` has who learned | [Wages for apprentices](ECO05_APPRENTICE_WAGES.md) |
 | The tax on wages | `WageTax`; `Households` has what each pays | [Tax on wages](ECO04_WAGE_TAX.md) |

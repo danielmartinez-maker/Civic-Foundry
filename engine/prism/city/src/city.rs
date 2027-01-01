@@ -195,6 +195,7 @@ mod credit_history;
 mod crowds;
 mod culture;
 mod deadlines;
+pub mod debt_rule;
 mod demography;
 mod difficulty;
 pub mod droughts;

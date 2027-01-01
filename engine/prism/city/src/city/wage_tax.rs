@@ -150,9 +150,11 @@ mod tests {
     fn fewer_people_move_in() {
         assert_eq!(still_come(WageRate::None), 1.0);
         let mut city = town();
-        let usual = city.more_newcomers();
+        assert_eq!(city.more_newcomers(), 0.0);
+        let usual = city.coming_people(0.9, 10_000.0);
         city.tax_wages(WageRate::High);
-        assert!((city.more_newcomers() / usual - 0.85).abs() < 1e-12);
+        assert!((city.more_newcomers() + 0.15).abs() < 1e-12);
+        assert!(city.coming_people(0.9, 10_000.0) < usual);
     }
 
     #[test]

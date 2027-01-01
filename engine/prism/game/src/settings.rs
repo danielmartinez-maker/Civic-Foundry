@@ -30,7 +30,7 @@ use prism_domain::subsidies::Trade;
 use prism_domain::wage_tax::WageRate;
 
 use crate::panels::{
-    counselors, crowds, culture, difficulty, family_allowance, flood_insurance, justice,
+    counselors, crowds, culture, debt_rule, difficulty, family_allowance, flood_insurance, justice,
     minimum_wage, reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies,
     tariffs, utility_board,
 };
@@ -118,6 +118,11 @@ macro_rules! setting {
 
 fn or<T, E>(result: Result<T, E>, refusal: &str) -> Result<(), String> {
     result.map(drop).map_err(|_| refusal.to_owned())
+}
+
+fn keep_debt_rule(city: &mut City, is_kept: bool) -> Result<(), String> {
+    let result = city.keep_debt_rule(is_kept);
+    result.map_err(|it| debt_rule::refusal(city, it))
 }
 
 fn support_firms(city: &mut City, share: f64, trade: Trade) -> Result<(), String> {
@@ -500,6 +505,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("image-campaign", "Campaign for districts", |city| city.image_campaign().is_run(), City::run_image_campaign,
         "none" = false, "The city runs no campaign for its districts.";
         "runs" = true, "The city tells people what is good about districts with a bad name.";),
+    setting!("debt-rule", "Rule on debt", |city| city.debt_rule().is_kept(), keep_debt_rule,
+        "none" = false, "The city can owe as much as lenders allow.";
+        "half" = true, "The city promises to owe half of what lenders allow at most.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

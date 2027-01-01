@@ -238,6 +238,7 @@ edits! {
     TaxWages tax_wages do_tax_wages(rate: WageRate) -> ();
     RaiseApprenticeWages raise_apprentice_wages do_raise_apprentice_wages(are_raised: bool) -> ();
     RunImageCampaign run_image_campaign do_run_image_campaign(is_run: bool) -> ();
+    KeepDebtRule keep_debt_rule do_keep_debt_rule(is_kept: bool) -> Result<(), crate::debt_rule::OwesTooMuch>;
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

@@ -3,6 +3,7 @@
 use prism_city::city::City;
 pub use prism_city::city::transit::LineService as Settings;
 use prism_city::city::transit::TunnelRefusal;
+use prism_city::digging::Ground;
 use prism_city::economy::names::{LineNumber, StopNumber};
 use prism_city::transit::{Line, Stop, StopsRefusal, modes};
 use prism_domain::transit::StopKind;
@@ -293,18 +294,37 @@ pub fn apply(city: &mut City, number: LineNumber, settings: Settings) -> Result<
 /// Why a metro line needs tunnels before it can run, and what they cost. `None` if it needs
 /// none.
 pub fn missing_tunnels(city: &City, line: LineNumber) -> Option<String> {
-    let grid = &city.world.terrain().grid;
-    let missing = city.transit().missing_tunnels(line, grid)?;
+    let missing = city.transit().missing_tunnels(line, city.world.terrain())?;
     let between = missing.between.iter();
     let between: Vec<_> = between
         .map(|&[a, b]| format!("{} and {}", stop_name(a), stop_name(b)))
         .collect();
+    let ground = missing.ground;
     Some(format!(
-        "No train runs yet: tunnels are missing between {}. They are {} cells long and cost {}.",
+        "No train runs yet: tunnels are missing between {}. They are {} cells long and cost {}.{}",
         between.join(", "),
-        missing.cells,
-        money(missing.cost)
+        ground.cells,
+        money(ground.cost()),
+        hard_ground(&ground)
     ))
+}
+
+/// Why digging costs more than usual.
+fn hard_ground(ground: &Ground) -> String {
+    let parts = [
+        (ground.rock, "through rock"),
+        (ground.wet, "through wet ground"),
+        (ground.under_water, "below water"),
+    ];
+    let parts = parts.iter().filter(|it| it.0 > 0);
+    let parts: Vec<_> = parts
+        .map(|(cells, what)| format!("{cells} {what}"))
+        .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" That is more than usual: {}.", parts.join(", "))
+    }
 }
 
 /// Returns what players read then.
@@ -373,4 +393,22 @@ pub fn set_stops(city: &mut City, number: LineNumber, stops: &[StopNumber]) -> R
             format!("incompatible stop type for {mode}")
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_read_why_tunnels_are_dear() {
+        let mut ground = Ground {
+            cells: 9,
+            ..Ground::default()
+        };
+        assert_eq!(hard_ground(&ground), "");
+        ground.rock = 4;
+        ground.under_water = 2;
+        let text = " That is more than usual: 4 through rock, 2 below water.";
+        assert_eq!(hard_ground(&ground), text);
+    }
 }

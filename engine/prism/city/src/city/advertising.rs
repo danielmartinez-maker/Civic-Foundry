@@ -22,7 +22,7 @@ impl City {
     /// How many more people want to live here because of advertising, as a share.
     pub(super) fn more_newcomers(&self) -> f64 {
         let heard = self.advertising.heard_by(Audience::Residents);
-        self.advertised(heard) * still_come(self.wage_tax().rate())
+        (1.0 + self.advertised(heard)) * still_come(self.wage_tax().rate()) - 1.0
     }
 
     /// How well the city knows its best trade, from 0 to 1.

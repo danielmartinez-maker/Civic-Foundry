@@ -561,6 +561,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "reputation image bad name neighborhood marketing",
     ),
     (
+        "Rule on debt",
+        "city",
+        Some("debt-rule"),
+        "fiscal limit bonds borrowing promise interest",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

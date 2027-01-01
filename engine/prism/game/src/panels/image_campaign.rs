@@ -36,7 +36,7 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         assert!(status(&city).starts_with("No district"));
         let mut saved = serde_json::to_value(city.saved()).unwrap();
-        let name = city.field_services().districts.names[0].clone();
+        let name = city.district_reports()[0].district_id.clone();
         saved["reputations"] = serde_json::json!({ name: -0.5 });
         city = City::load(saved.to_string().as_bytes()).ok().unwrap();
         assert!(status(&city).contains("1 district has a bad name. A campaign would cost $150"));

@@ -3505,7 +3505,7 @@ def check_loan_guarantees() -> None:
 
 
 def check_wages_and_names() -> None:
-    """A tax on wages, wages of apprentices and a campaign for districts, and the save keeps them."""
+    """A tax on wages, wages of apprentices, a campaign and a rule on debt, and the save keeps them."""
     with open_game(start="play-living") as game:
         page = game.page
         message = page.locator("#notification")
@@ -3516,6 +3516,7 @@ def check_wages_and_names() -> None:
             ("wage-tax", "wageTax", "high", "People pay 3% of their wages.", {"rate": "high", "collected": 0}),
             ("apprentice-wages", "apprenticeWages", "raised", "The city adds $80", {"areRaised": True}),
             ("image-campaign", "imageCampaign", "runs", "The city tells people", {"isRun": True}),
+            ("debt-rule", "debtRule", "half", "The city promises to owe half", {"isKept": True}),
         ]:
             assert field not in before
             page.get_by_test_id(name).select_option(value)

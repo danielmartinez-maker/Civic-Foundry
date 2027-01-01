@@ -27,6 +27,7 @@ pub mod credit_history;
 pub mod crowds;
 pub mod culture;
 pub mod deadlines;
+pub mod debt_rule;
 pub mod demography;
 pub mod difficulty;
 pub mod drought;

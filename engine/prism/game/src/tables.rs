@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn the_table_of_months_has_a_row_for_each() {
-        assert_eq!(Table::Months.of(&City::living().ok().unwrap()), None);
+        assert_eq!(Table::Months.of(&City::starter().ok().unwrap()), None);
         let city = after(170);
         let table = Table::Months.of(&city).unwrap();
         let lines: Vec<_> = table.split_terminator("\r\n").collect();

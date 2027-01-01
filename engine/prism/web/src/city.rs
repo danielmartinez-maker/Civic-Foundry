@@ -17,8 +17,8 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
-    city_radio, climate, community, council, counselors, culture, deadlines, difficulty, drought,
-    earthquakes, elections, electric_cars, emission_tax, escape, family_doctors, fire_aid,
+    city_radio, climate, community, council, counselors, culture, deadlines, debt_rule, difficulty,
+    drought, earthquakes, elections, electric_cars, emission_tax, escape, family_doctors, fire_aid,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, image_campaign,
     inspections, internet, justice, loan_guarantees, long_illness, medicines, mods, nightlife,
     opinion, oversight, park_lights, park_programs, petitions, promises, protests, reconstruction,
@@ -269,6 +269,7 @@ impl App {
             "[data-image-campaign-status]",
             &image_campaign::status(&self.city),
         );
+        page::write("[data-debt-rule-status]", &debt_rule::status(&self.city));
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));

@@ -194,7 +194,7 @@ fn rate_of(
         return Err(BondRefusal::MissedPayments);
     }
     let share = (owed + terms.claims) / (limit(settlement) * terms.limit);
-    if share > 1.0 {
+    if share > terms.part {
         return Err(BondRefusal::Limit);
     }
     let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + terms.premium;

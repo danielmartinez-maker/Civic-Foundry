@@ -76,6 +76,7 @@ features! {
     deadlines: crate::deadlines::Deadlines,
     internet: crate::internet::Internet,
     taxis: crate::taxis::Taxis,
+    debt_rule: crate::debt_rule::DebtRule,
     image_campaign: crate::image_campaign::ImageCampaign,
     apprentice_wages: crate::apprentice_wages::ApprenticeWages,
     wage_tax: crate::wage_tax::WageTax,

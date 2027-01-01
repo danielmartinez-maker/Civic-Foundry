@@ -12,8 +12,13 @@ impl City {
     /// The most that lenders let the city owe for bonds now. Pensions that no money is there
     /// for take room away.
     pub fn debt_limit(&self) -> f64 {
+        self.debt_limit_with(self.debt_rule().part())
+    }
+
+    /// The same if the city let itself owe this part of it.
+    pub(super) fn debt_limit_with(&self, part: f64) -> f64 {
         let limit = bonds::limit(&self.conditions.settlement) * self.credit_history.limit();
-        f64::max(0.0, limit - self.pensions.as_debt())
+        f64::max(0.0, limit * part - self.pensions.as_debt())
     }
 }
 
