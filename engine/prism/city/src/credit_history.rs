@@ -1,5 +1,6 @@
 //! What lenders remember of how the city paid its bills.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::Settlement;
 use prism_domain::credit_history::SavedCreditHistory;
 use prism_world::js_math::clamp;
@@ -17,10 +18,6 @@ const LIMIT: f64 = 0.3;
 
 /// Many small steps never add up exactly.
 const CLOSE: f64 = 1e-6;
-
-/// A saved history that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCreditHistory;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CreditHistory {
@@ -49,13 +46,13 @@ const RATINGS: [(f64, &str); 6] = [
 ];
 
 impl CreditHistory {
-    pub(crate) fn load(saved: Option<SavedCreditHistory>) -> Result<Self, InvalidCreditHistory> {
+    pub(crate) fn load(saved: Option<SavedCreditHistory>) -> Result<Self, Invalid> {
         let Some(SavedCreditHistory { trust, paid_months }) = saved else {
             return Ok(Self::default());
         };
         let history = Self { trust, paid_months };
         let is_valid = (-1.0..=1.0).contains(&trust) && history != Self::default();
-        is_valid.then_some(history).ok_or(InvalidCreditHistory)
+        is_valid.then_some(history).ok_or(Invalid("credit history"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedCreditHistory> {
@@ -195,7 +192,7 @@ mod tests {
         assert_eq!(CreditHistory::load(None), Ok(CreditHistory::default()));
         assert_eq!(CreditHistory::default().saved(), None);
         for (trust, months) in [(0.0, 0), (1.5, 3), (-1.5, 0), (f64::NAN, 1)] {
-            assert_eq!(load(trust, months), Err(InvalidCreditHistory));
+            assert_eq!(load(trust, months), Err(Invalid("credit history")));
         }
     }
 }

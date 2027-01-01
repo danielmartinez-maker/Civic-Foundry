@@ -1,6 +1,7 @@
 //! Everything that service vehicles do outside: calls, the emergencies behind them, and
 //! waste.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -20,21 +21,9 @@ use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
 use crate::network::Network;
 use crate::obstructions::{Crash, Obstructions};
-use crate::records::InvalidRecords;
 use crate::responders::{Event, Progress, Responders, scene_ticks, vehicle_name};
 use crate::service_demand::Site;
 use crate::services::Services;
-
-/// Something refers to a call, vehicle, building or street that is not there, or two
-/// things share a name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFieldServices;
-
-impl From<InvalidRecords> for InvalidFieldServices {
-    fn from(_: InvalidRecords) -> Self {
-        Self
-    }
-}
 
 /// What names in a save refer to.
 pub(crate) struct Places<'a> {
@@ -96,7 +85,7 @@ impl FieldServices {
         places: &Places,
         buildings: &Buildings,
         mirror: &WorldMirror,
-    ) -> Result<Self, InvalidFieldServices> {
+    ) -> Result<Self, Invalid> {
         let calls = Calls::load(saved.jobs, saved.next_job_id, places)?;
         let emergencies = Emergencies::load(
             saved.incidents,
@@ -118,7 +107,7 @@ impl FieldServices {
         if field_services.is_consistent(buildings) {
             Ok(field_services)
         } else {
-            Err(InvalidFieldServices)
+            Err(Invalid("field services"))
         }
     }
 
@@ -262,7 +251,7 @@ impl FieldServices {
         let Crash { severity, site } = crash;
         let kind = match severity.call() {
             CallKind::Police => EmergencyKind::Police,
-            _ => EmergencyKind::Medical,
+            CallKind::Fire | CallKind::Medical | CallKind::Garbage => EmergencyKind::Medical,
         };
         let [x, y] = position(grid, site.anchor);
         let distance = |cell: usize| {

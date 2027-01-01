@@ -4,6 +4,7 @@
 //! debt each month, so that the last payment is the last of the debt. What it cannot pay is
 //! added to the debt.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{SavedBond, Settlement};
 use prism_world::js_math::round;
 
@@ -99,10 +100,6 @@ pub enum RefinancingRefusal {
     InsufficientFunds,
 }
 
-/// Saved bonds that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidBonds;
-
 /// What was due on all bonds in a month, and what the city paid of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DebtService {
@@ -184,9 +181,9 @@ fn kept(bond: &Bond) -> f64 {
 }
 
 impl Bonds {
-    pub(crate) fn load(saved: &[SavedBond]) -> Result<Self, InvalidBonds> {
+    pub(crate) fn load(saved: &[SavedBond]) -> Result<Self, Invalid> {
         if saved.len() > MOST_BONDS {
-            return Err(InvalidBonds);
+            return Err(Invalid("bonds"));
         }
         let mut list: Vec<Bond> = Vec::with_capacity(saved.len());
         for it in saved {
@@ -201,7 +198,7 @@ impl Bonds {
                 && TERMS.contains(&it.months)
                 && (1..=it.months).contains(&it.months_left);
             if !is_valid {
-                return Err(InvalidBonds);
+                return Err(Invalid("bonds"));
             }
             list.push(Bond {
                 number: it.number,

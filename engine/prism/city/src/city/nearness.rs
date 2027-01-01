@@ -275,13 +275,16 @@ mod tests {
         assert_eq!(wrong(|_| {}), None);
         assert_eq!(
             wrong(|it| it.jobs[0] = Some(1.1)),
-            Some(CityError::Nearness)
+            Some(CityError::Damaged("nearness"))
         );
         assert_eq!(
             wrong(|it| it.people[0] = Some(-0.1)),
-            Some(CityError::Nearness)
+            Some(CityError::Damaged("nearness"))
         );
-        assert_eq!(wrong(|it| _ = it.people.pop()), Some(CityError::Nearness));
+        assert_eq!(
+            wrong(|it| _ = it.people.pop()),
+            Some(CityError::Damaged("nearness"))
+        );
         let mut save = city.saved();
         save.city.nearness = None;
         let old = City::load(&serde_json::to_vec(&save).unwrap())

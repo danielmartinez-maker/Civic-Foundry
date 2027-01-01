@@ -1,6 +1,7 @@
 //! What a city can do that has no money left. The region helps, with conditions, or the
 //! city does not pay its bonds back.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{ByZone, Settlement};
 use prism_domain::rescue::{SavedRescue, SavedRescueLoan};
 use prism_world::js_math::round;
@@ -36,10 +37,6 @@ pub const HELP: &str = "Regional rescue loan";
 pub const REPAYMENT: &str = "Regional rescue repayment";
 
 const TICKS_PER_MONTH: u64 = 50;
-
-/// More months than there were, a debt that cannot be, or a time that has not come yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidRescue;
 
 /// Why neither the region nor lenders give way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,7 +100,7 @@ pub fn tax_floor(limit: Option<&ByZone>) -> ByZone {
 }
 
 impl Rescue {
-    pub(crate) fn load(saved: Option<SavedRescue>, now: u64) -> Result<Self, InvalidRescue> {
+    pub(crate) fn load(saved: Option<SavedRescue>, now: u64) -> Result<Self, Invalid> {
         let SavedRescue {
             short_months,
             loan,
@@ -126,7 +123,7 @@ impl Rescue {
                 loan,
                 defaulted,
             })
-            .ok_or(InvalidRescue)
+            .ok_or(Invalid("rescue"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedRescue> {

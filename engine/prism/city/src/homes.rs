@@ -1,5 +1,6 @@
 //! Homes for rent and for sale, and what makes one attractive.
 
+use crate::Invalid;
 use std::cmp::Ordering;
 
 use prism_domain::home_prices::{SavedHomePrice, SavedHomePrices};
@@ -420,11 +421,6 @@ pub fn level_payment(loan: f64, yearly_rate: f64, months: f64) -> f64 {
     loan * rate * growth / (growth - 1.0)
 }
 
-/// A rate, rent or quality that is not a number, or below zero where that makes no
-/// sense, or two quotes for one building.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidMarket;
-
 /// All homes of the city.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Market {
@@ -450,7 +446,7 @@ impl Market {
     pub fn new(
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
-    ) -> Result<Self, InvalidMarket> {
+    ) -> Result<Self, Invalid> {
         Self::with_aid(
             &Workers::default(),
             interest_rate,
@@ -470,7 +466,7 @@ impl Market {
         help: Help,
         incomes: Incomes,
         is_public: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidMarket> {
+    ) -> Result<Self, Invalid> {
         let is_price = |value: f64| value.is_finite() && value >= 0.0;
         let mut buildings = buildings;
         buildings.sort_by_key(|(address, ..)| *address);
@@ -480,7 +476,7 @@ impl Market {
                 .all(|(_, _, quote)| is_price(quote.asking_rent) && quote.quality.is_finite())
             && buildings.is_sorted_by(|a, b| a.0 < b.0);
         if !is_valid {
-            return Err(InvalidMarket);
+            return Err(Invalid("home prices"));
         }
         let worth = |quote: &Quote| Purchase::worth(quote.asking_rent, interest_rate);
         let purchases: Vec<_> = buildings.iter().map(|(.., quote)| worth(quote)).collect();
@@ -508,7 +504,7 @@ impl Market {
                 },
                 held_back: match tenure {
                     Tenure::Renter if !is_public => quote.asking_rent - rent,
-                    _ => 0.0,
+                    Tenure::Renter | Tenure::Owner => 0.0,
                 },
                 quality: quote.quality.score(),
                 is_public,
@@ -559,13 +555,13 @@ impl Market {
         grid: Grid,
         home_at: impl Fn(usize) -> Option<&'static Definition>,
         is_public: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidMarket> {
+    ) -> Result<Self, Invalid> {
         let is_price = |value: f64| value.is_finite() && value >= 0.0;
         let wages = <[f64; SKILLS]>::try_from(saved.wages.as_slice());
         let incomes = Incomes {
             raise: saved.raise,
             for_child: saved.for_child,
-            wages: wages.map_err(|_| InvalidMarket)?,
+            wages: wages.map_err(|_| Invalid("home prices"))?,
         };
         // Work always costs something.
         let is_paid = |wage: &f64| wage.is_finite() && *wage > -1.0;
@@ -573,10 +569,10 @@ impl Market {
             || !is_price(incomes.for_child)
             || !incomes.wages.iter().all(is_paid)
         {
-            return Err(InvalidMarket);
+            return Err(Invalid("home prices"));
         }
-        let buildings = saved.buildings.iter().map(|it| {
-            let cell = grid.cell_at(it.x, it.y).ok_or(InvalidMarket)?;
+        let buildings = saved.buildings.iter().map(|it| -> Result<_, Invalid> {
+            let cell = grid.cell_at(it.x, it.y).ok_or(Invalid("home prices"))?;
             let quote = Quote {
                 cell,
                 asking_rent: it.rent,
@@ -589,7 +585,9 @@ impl Market {
                 },
             };
             let is_valid = quote.quality.is_finite() && quote.most_rent.is_none_or(is_price);
-            let definition = home_at(cell).filter(|_| is_valid).ok_or(InvalidMarket)?;
+            let definition = home_at(cell)
+                .filter(|_| is_valid)
+                .ok_or(Invalid("home prices"))?;
             Ok((Address::new(cell, grid.width), definition, quote))
         });
         let buildings = buildings.collect::<Result<_, _>>()?;

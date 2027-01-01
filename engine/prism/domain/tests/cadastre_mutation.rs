@@ -486,7 +486,7 @@ fn parcel_edge(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "a parcel has as many parts")]
 fn parcel(
     id: &str,
     block_id: &str,

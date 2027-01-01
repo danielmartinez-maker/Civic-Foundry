@@ -1,6 +1,7 @@
 //! Research at the college: what is found out adds up, is slowly forgotten, and helps
 //! factories.
 
+use crate::Invalid;
 pub use prism_domain::research::Effort;
 use prism_domain::research::SavedResearch;
 use prism_world::js_math::clamp01;
@@ -12,10 +13,6 @@ pub const BOOST: f64 = 0.08;
 const FORGOTTEN: f64 = 0.02;
 /// Less than this is as good as nothing.
 const LEAST: f64 = 0.001;
-
-/// Saved research that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidResearch;
 
 /// There is no college where it could happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,10 +51,7 @@ pub fn boost(knowledge: f64) -> f64 {
 }
 
 impl Research {
-    pub(crate) fn load(
-        saved: Option<SavedResearch>,
-        has_college: bool,
-    ) -> Result<Self, InvalidResearch> {
+    pub(crate) fn load(saved: Option<SavedResearch>, has_college: bool) -> Result<Self, Invalid> {
         let Some(SavedResearch { effort, knowledge }) = saved else {
             return Ok(Self::default());
         };
@@ -65,7 +59,7 @@ impl Research {
         let is_known = knowledge == 0.0 || (LEAST..=1.0).contains(&knowledge);
         let is_valid =
             is_known && (has_college || effort == Effort::None) && research != Self::default();
-        is_valid.then_some(research).ok_or(InvalidResearch)
+        is_valid.then_some(research).ok_or(Invalid("research"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedResearch> {
@@ -149,7 +143,10 @@ mod tests {
             (Effort::Small, 0.0001, true),
             (Effort::Small, f64::NAN, true),
         ] {
-            assert_eq!(load(effort, knowledge, has_college), Err(InvalidResearch));
+            assert_eq!(
+                load(effort, knowledge, has_college),
+                Err(Invalid("research"))
+            );
         }
     }
 }

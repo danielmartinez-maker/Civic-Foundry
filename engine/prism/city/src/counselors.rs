@@ -74,7 +74,6 @@ impl Counselors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     #[test]
     fn they_help_more_where_doctors_are_near() {
@@ -88,12 +87,12 @@ mod tests {
         let load = |paid, owed| Counselors::load(Some(SavedCounselors { paid, owed }), 0);
         for (paid, owed) in [(true, 0.0), (true, 4.5), (false, 4.5)] {
             let counselors = load(paid, owed).unwrap();
-            assert_eq!(Counselors::load(counselors.saved(), 0), Ok(counselors));
+            assert_eq!(Counselors::load(counselors.saved(), 0), Some(counselors));
         }
-        assert_eq!(Counselors::load(None, 0), Ok(Counselors::default()));
+        assert_eq!(Counselors::load(None, 0), Some(Counselors::default()));
         assert_eq!(Counselors::default().saved(), None);
         for (paid, owed) in [(false, 0.0), (true, -1.0), (true, f64::NAN)] {
-            assert_eq!(load(paid, owed), Err(Refused));
+            assert_eq!(load(paid, owed), None);
         }
     }
 }

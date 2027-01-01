@@ -2,6 +2,7 @@
 //! barriers against them. Whether and when floods come follows from the seed of the map and
 //! the year, so that nothing about them has to be saved and forecasts are always right.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use prism_domain::flood_barriers::SavedFloodBarriers;
@@ -145,10 +146,6 @@ pub fn depths(terrain: &Terrain, level: f64) -> BTreeMap<usize, f64> {
     depths.filter(|&(_, depth)| depth > 0.0).collect()
 }
 
-/// Saved barriers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFloodBarriers;
-
 /// Whether barriers are put up in floods, and what the city owes for that.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FloodBarriers {
@@ -157,12 +154,12 @@ pub struct FloodBarriers {
 }
 
 impl FloodBarriers {
-    pub(crate) fn load(saved: Option<SavedFloodBarriers>) -> Result<Self, InvalidFloodBarriers> {
+    pub(crate) fn load(saved: Option<SavedFloodBarriers>) -> Result<Self, Invalid> {
         let Some(SavedFloodBarriers { on_call, owed }) = saved else {
             return Ok(Self::default());
         };
         if !owed.is_finite() || owed < 0.0 {
-            return Err(InvalidFloodBarriers);
+            return Err(Invalid("flood barriers"));
         }
         Ok(Self { on_call, owed })
     }
@@ -321,7 +318,7 @@ mod tests {
         };
         assert!(load(12.5).is_ok());
         for owed in [-1.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(load(owed), Err(InvalidFloodBarriers));
+            assert_eq!(load(owed), Err(Invalid("flood barriers")));
         }
         assert_eq!(FloodBarriers::load(None).unwrap().saved(), None);
     }

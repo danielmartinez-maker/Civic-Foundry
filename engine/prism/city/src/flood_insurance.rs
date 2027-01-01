@@ -1,5 +1,6 @@
 //! Insurance against floods: what it costs, when it counts, and what insurers repair.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::flood_insurance::Cover;
@@ -65,10 +66,6 @@ pub(crate) fn repair(damage: &mut Damage, missing: Damage) -> Damage {
     done
 }
 
-/// Saved insurance that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFloodInsurance;
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FloodInsurance {
     in_force: Cover,
@@ -82,7 +79,7 @@ impl FloodInsurance {
         saved: Option<SavedFloodInsurance>,
         tick: u64,
         is_building: impl Fn(&str) -> bool,
-    ) -> Result<Self, InvalidFloodInsurance> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -98,7 +95,7 @@ impl FloodInsurance {
             .iter()
             .all(|(id, lost)| is_building(id) && can_be_lost(lost));
         if !can_come || (lapsed && has_cover) || !are_known {
-            return Err(InvalidFloodInsurance);
+            return Err(Invalid("flood insurance"));
         }
         Ok(Self {
             in_force,
@@ -345,7 +342,7 @@ mod tests {
             damaged("a", [101.0, 0.0, 0.0]),
             damaged("a", [f64::NAN, 0.0, 0.0]),
         ] {
-            assert_eq!(bad, Err(InvalidFloodInsurance));
+            assert_eq!(bad, Err(Invalid("flood insurance")));
         }
     }
 }

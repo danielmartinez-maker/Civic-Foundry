@@ -4,6 +4,7 @@
 //! other towns do, but only for a few people each month. The others wait where they lived,
 //! and that is bad for the health of those who still live there.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::funerals::{SavedCemetery, SavedFunerals, SavedPlaceOfRest, SavedWaiting};
@@ -90,10 +91,6 @@ impl From<Kind> for SavedPlaceOfRest {
     }
 }
 
-/// A saved place where none can be, or funerals that cannot have been.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFunerals;
-
 /// A cemetery or crematorium.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -134,7 +131,7 @@ impl Funerals {
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
         now: u64,
-    ) -> Result<Self, InvalidFunerals> {
+    ) -> Result<Self, Invalid> {
         let mut funerals = Self::default();
         let Some(saved) = saved else {
             return Ok(funerals);
@@ -144,7 +141,7 @@ impl Funerals {
                 .buildable_cell(it.x, it.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(InvalidFunerals)?;
+                .ok_or(Invalid("funerals"))?;
             let kind = Kind::from(it.kind);
             let place = Place {
                 kind,
@@ -155,20 +152,20 @@ impl Funerals {
                 && it.last_month <= MOST
                 && (kind == Kind::Crematorium || it.last_month <= it.graves);
             if !is_possible || funerals.places.insert(cell, place).is_some() {
-                return Err(InvalidFunerals);
+                return Err(Invalid("funerals"));
             }
         }
         for it in saved.waiting {
             let cell = world.terrain().grid.cell_at(it.x, it.y);
-            let cell = cell.ok_or(InvalidFunerals)?;
+            let cell = cell.ok_or(Invalid("funerals"))?;
             let is_possible = it.since <= now && (1..=MOST).contains(&it.count);
             let before = funerals.waiting.insert((it.since, cell), it.count);
             if !is_possible || before.is_some() {
-                return Err(InvalidFunerals);
+                return Err(Invalid("funerals"));
             }
         }
         if saved.elsewhere > MOST {
-            return Err(InvalidFunerals);
+            return Err(Invalid("funerals"));
         }
         funerals.elsewhere = saved.elsewhere;
         Ok(funerals)

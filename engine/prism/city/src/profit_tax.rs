@@ -3,6 +3,7 @@
 //! Firms pay when their books are settled, from their own accounts. Those that lost money
 //! pay nothing, and new ones can be spared.
 
+use crate::Invalid;
 use prism_domain::economy::Statement;
 use prism_domain::js_math::round;
 use prism_domain::profit_tax::SavedProfitTax;
@@ -18,10 +19,6 @@ const DETERRENCE_IF_SPARED: f64 = 0.5;
 /// Not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidProfitRate;
-
-/// A saved tax that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidProfitTax;
 
 /// One rate for all firms.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -90,15 +87,16 @@ pub struct Forecast {
 }
 
 impl ProfitTax {
-    pub(crate) fn load(saved: Option<SavedProfitTax>) -> Result<Self, InvalidProfitTax> {
+    pub(crate) fn load(saved: Option<SavedProfitTax>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
-        let rate = ProfitRate::new(saved.rate, saved.spares_new).map_err(|_| InvalidProfitTax)?;
+        let rate =
+            ProfitRate::new(saved.rate, saved.spares_new).map_err(|_| Invalid("profit tax"))?;
         let collected = saved.collected;
         (collected.is_finite() && collected >= 0.0)
             .then_some(Self { rate, collected })
-            .ok_or(InvalidProfitTax)
+            .ok_or(Invalid("profit tax"))
     }
 
     /// Nothing without a tax if all is handed over.
@@ -286,7 +284,7 @@ mod tests {
                 collected,
                 ..good
             };
-            assert_eq!(ProfitTax::load(Some(saved)), Err(InvalidProfitTax));
+            assert_eq!(ProfitTax::load(Some(saved)), Err(Invalid("profit tax")));
         }
     }
 }

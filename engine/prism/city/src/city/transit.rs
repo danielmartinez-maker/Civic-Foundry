@@ -893,8 +893,9 @@ mod tests {
             .find(|c| c["id"] == "test:7")
             .unwrap();
         queue["transferSince"] = serde_json::json!(city.tick);
-        assert!(
-            City::load(&serde_json::to_vec(&save).unwrap()).is_err(),
+        assert_eq!(
+            City::load(&serde_json::to_vec(&save).unwrap()).err(),
+            Some(super::super::CityError::Damaged("transit")),
             "off policy cannot hold a live entitlement"
         );
         save["transit"]["network"]["integratedFares"] = serde_json::json!(true);
@@ -918,7 +919,10 @@ mod tests {
             .find(|c| c["id"] == "test:7")
             .unwrap();
         queue["transferSince"] = serde_json::json!(city.tick + 1);
-        assert!(City::load(&serde_json::to_vec(&save).unwrap()).is_err());
+        assert_eq!(
+            City::load(&serde_json::to_vec(&save).unwrap()).err(),
+            Some(super::super::CityError::Damaged("transit"))
+        );
         restored.set_integrated_fares(false);
         restored.set_integrated_fares(true);
         assert!(

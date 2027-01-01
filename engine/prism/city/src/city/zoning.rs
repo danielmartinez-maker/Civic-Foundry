@@ -170,6 +170,9 @@ mod tests {
         factory.unwrap().is_dense = true;
         let bytes = serde_json::to_vec(&save).unwrap();
         let refusal = City::load(&bytes).err();
-        assert!(matches!(refusal, Some(CityError::Zones)), "{refusal:?}");
+        assert!(
+            matches!(refusal, Some(CityError::Damaged("zones"))),
+            "{refusal:?}"
+        );
     }
 }

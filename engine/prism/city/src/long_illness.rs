@@ -1,6 +1,7 @@
 //! Illnesses that stay, such as asthma, diabetes or a weak heart: who gets them and why, and
 //! who has them under control.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::long_illness::{SavedLongIllness, SavedPatients};
@@ -38,10 +39,6 @@ pub const MEDICINES_HELP: f64 = 0.4;
 pub const FEWER_VISITS: f64 = 0.3;
 /// What medicines cost in a month for each of the ill.
 pub const MEDICINES_PRICE: f64 = 8.0;
-
-/// Saved illness that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidLongIllness;
 
 /// Why people fall ill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,22 +146,19 @@ impl Patients {
 }
 
 impl LongIllness {
-    pub(crate) fn load(
-        saved: Option<SavedLongIllness>,
-        world: &World,
-    ) -> Result<Self, InvalidLongIllness> {
+    pub(crate) fn load(saved: Option<SavedLongIllness>, world: &World) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
         let is_share = |value: f64| (0.0..=1.0).contains(&value);
         if !(saved.owed.is_finite() && saved.owed >= 0.0 && is_share(saved.lost_work)) {
-            return Err(InvalidLongIllness);
+            return Err(Invalid("long illness"));
         }
         let mut buildings = BTreeMap::new();
         for SavedPatients { x, y, ill } in saved.buildings {
-            let cell = world.buildable_cell(x, y).ok_or(InvalidLongIllness)?;
+            let cell = world.buildable_cell(x, y).ok_or(Invalid("long illness"))?;
             if !is_share(ill) || buildings.insert(cell, ill).is_some() {
-                return Err(InvalidLongIllness);
+                return Err(Invalid("long illness"));
             }
         }
         Ok(Self {
