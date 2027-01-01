@@ -3318,6 +3318,22 @@ def check_specialties() -> None:
         expect(page.get_by_test_id("promoted-trade")).to_have_value("3")
 
 
+def check_sectors() -> None:
+    """Players read what each sector had, got and used, and what held it back."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        sectors = page.get_by_test_id("sectors")
+        expect(sectors).to_contain_text("every 5 months")
+        game.step(1000)
+        expect(sectors).to_contain_text("mostly held back by")
+        sectors.locator("summary").first.click()
+        expect(sectors).to_contain_text("worn out")
+        books = game.save()["economyDomain"]["sectors"]["last"]
+        assert sum(book["flows"]["worn"] for book in books.values()) > 0
+
+
 def check_clusters() -> None:
     """Firms of one trade that are near each other help each other."""
     with open_game(start="play-living") as game:
@@ -3639,6 +3655,7 @@ def main() -> None:
     check_hearings()
     check_chronicle()
     check_clusters()
+    check_sectors()
     check_keys()
     check_key_preferences()
     check_reading()

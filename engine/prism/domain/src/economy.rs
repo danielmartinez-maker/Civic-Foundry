@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::sectors::SavedSectors;
+
 /// In the order the game goes through them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +127,9 @@ pub struct SavedEconomy {
     /// Absent if everything costs what it usually does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub markets: Option<SavedMarkets>,
+    /// Absent if there are no firms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sectors: Option<SavedSectors>,
 }
 
 /// What things cost, compared to usual. The numbers are not checked here.
@@ -447,6 +452,9 @@ pub struct SavedAccount {
     /// What the goods in stock cost at the last settlement. Absent if nobody counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stock: Option<i64>,
+    /// What its equipment is worth. Absent if nothing is worn out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment: Option<i64>,
 }
 
 /// What everyone but the firms has. Below zero, they have paid more than they got.

@@ -64,6 +64,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::firms::Firm;
     use crate::homes::Band;
 
     const HIGH: Option<MinimumWage> = Some(MinimumWage::ThirtyPercent);
@@ -78,11 +79,6 @@ mod tests {
         for _ in 0..ticks {
             city.step().unwrap();
         }
-    }
-
-    fn payroll(city: &City) -> i64 {
-        let books = city.economy().firms().filter_map(|it| it.account);
-        books.map(|it| it.last.payroll).sum()
     }
 
     #[test]
@@ -140,16 +136,25 @@ mod tests {
         let mut raised = city.clone();
         raised.set_minimum_wage(HIGH);
         assert!(raised.wage_payers(None).rise < 0.0);
-        // Which firms have many workers changes from one settlement to the next, and not in the
-        // same way in both cities.
-        let paid = [&mut city, &mut raised].map(|city| {
-            let settled = (0..8).map(|_| {
-                pass(city, 250);
-                payroll(city)
-            });
-            settled.sum::<i64>() as f64
-        });
-        let more = paid[1] / paid[0] - 1.0;
+        // Firms that go on in both cities, with as many workers, for one settlement that began
+        // after the change.
+        pass(&mut city, 500);
+        pass(&mut raised, 500);
+        let (mut paid, mut firms) = ([0; 2], 0);
+        for one in city.economy().firms().filter(|firm| firm.is_open()) {
+            let same = |it: &&Firm| it.number == one.number && it.is_open();
+            let mut others = raised.economy().firms();
+            let Some(other) = others.find(same) else {
+                continue;
+            };
+            if one.filled_jobs == other.filled_jobs {
+                firms += 1;
+                paid[0] += one.account.unwrap().last.payroll;
+                paid[1] += other.account.unwrap().last.payroll;
+            }
+        }
+        assert!(firms > 4, "{firms}");
+        let more = paid[1] as f64 / paid[0] as f64 - 1.0;
         assert!(more > 0.05 && more < 0.3, "{more}");
     }
 

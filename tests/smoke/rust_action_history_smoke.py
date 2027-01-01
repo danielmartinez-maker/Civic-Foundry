@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from readable import low_contrast, out_of_reach
 
 
 def check(width: int, height: int) -> None:
@@ -71,7 +72,35 @@ def check(width: int, height: int) -> None:
         assert game.save() == after_all, "closing history changed the city"
 
 
+def check_toolbar() -> None:
+    """The added history button must not cover the navigation rail at readable sizes."""
+    with open_game(1100, 700, start="play-living") as game:
+        page = game.page
+        page.emulate_media(reduced_motion="reduce")
+        game.call("setSpeed", 0)
+        size = page.get_by_test_id("text-size")
+        root = page.locator("html")
+        page.get_by_test_id("contrast").select_option("strong")
+        for percent in ("100", "115", "130", "150"):
+            size.select_option(percent)
+            expect(root).to_have_attribute("style", f"--size: {int(percent) / 100:g};")
+            page.get_by_role("button", name="Services", exact=True).click()
+            history = page.get_by_role("button", name="Action history", exact=True)
+            expect(history).to_be_visible()
+            expect(page.get_by_test_id("tab-search")).to_be_visible()
+            lost, faint = out_of_reach(page), low_contrast(page, 7, 4.5)
+            assert not lost, f"Services at {percent}% with strong contrast: {lost}"
+            assert not faint, f"Services at {percent}% with strong contrast: {faint}"
+            history.click()
+            dialog = page.get_by_role("dialog", name="Action history")
+            expect(dialog).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(dialog).to_be_hidden()
+            expect(history).to_be_focused()
+
+
 if __name__ == "__main__":
     for size in [(1600, 1000), (1024, 650)]:
         check(*size)
-    print("RUST_ACTION_HISTORY_SMOKE_PASS", "both viewports")
+    check_toolbar()
+    print("RUST_ACTION_HISTORY_SMOKE_PASS", "both viewports and responsive toolbar")

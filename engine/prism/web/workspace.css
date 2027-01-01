@@ -273,6 +273,10 @@
   }
   .tool-tile kbd { display: none; }
   .filtered .tool-tile { width: 92px; }
+  /* Keep the labeled construction/history buttons away from the left rail. */
+  .tool-row { gap: 5px; }
+  .tool-filters button { padding: 5px 9px; }
+  .undo { padding: 8px 6px; gap: 4px; }
   .drawer { width: calc(100 * var(--vw) - 380px); }
   .tool-caption span { display: none; }
 }
