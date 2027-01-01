@@ -888,6 +888,26 @@ mod tests {
     }
 
     #[test]
+    fn road_works_offer_complete_construction_closure() {
+        let city = City::living().ok().expect("populated city");
+        let cell = city
+            .roads()
+            .cells()
+            .iter()
+            .enumerate()
+            .find_map(|(cell, _)| (!city.work_sites(cell).is_empty()).then_some(cell))
+            .expect("road with a neighboring link");
+        let before = serde_json::to_vec(&city.saved()).expect("save");
+        let html = road_works(&city, cell);
+        assert!(
+            html.contains("Start complete closure"),
+            "road works must offer an explicit complete closure mode"
+        );
+        assert!(html.contains("Start work toward"));
+        assert_eq!(serde_json::to_vec(&city.saved()).expect("save"), before);
+    }
+
+    #[test]
     fn closure_preview_preserves_text_and_city_save() {
         let city = City::living().ok().expect("populated city");
         let grid = city.world.terrain().grid;
