@@ -1,13 +1,14 @@
 //! What owners have and owe. Every payment goes from one account to another, so the
 //! accounts always sum to zero.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::property::{Balances, OwnerKind, SavedDeal, SavedOwner, SavedPropertyLedger};
 
-use super::{InvalidProperty, are_counts, cents, is_safe, whole};
+use super::{are_counts, cents, is_safe, whole};
 
 /// Share of the price of land that the city takes when it is sold.
 const TRANSFER_TAX: f64 = 0.01;
@@ -67,10 +68,7 @@ pub struct Ledger {
 
 impl Ledger {
     /// Saves without a ledger have all `deals` behind them.
-    pub fn load(
-        saved: Option<SavedPropertyLedger>,
-        deals: &[SavedDeal],
-    ) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: Option<SavedPropertyLedger>, deals: &[SavedDeal]) -> Result<Self, Invalid> {
         let last_deal = deals.len() as i64;
         let saved = saved.unwrap_or_else(|| SavedPropertyLedger {
             last_posted_transaction: last_deal,
@@ -109,7 +107,7 @@ impl Ledger {
             && sum == 0
             && saved.last_posted_transaction <= last_deal;
         if !is_valid {
-            return Err(InvalidProperty);
+            return Err(Invalid("property"));
         }
         Ok(Self {
             owners: Arc::new(owners),

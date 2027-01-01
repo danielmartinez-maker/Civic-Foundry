@@ -307,7 +307,7 @@ pub(super) mod tests {
             broken["floodBarriers"]["owed"] = owed.into();
             assert_eq!(
                 load(&broken).err(),
-                Some(super::super::CityError::FloodBarriers)
+                Some(super::super::CityError::Damaged("flood barriers"))
             );
         }
     }

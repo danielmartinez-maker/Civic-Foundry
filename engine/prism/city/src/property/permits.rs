@@ -1,12 +1,13 @@
 //! Permits to build, and how long they take.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::js_math::round;
 use prism_domain::property::{SavedApproval, SavedPermit, SavedPlanning};
 
-use super::{InvalidProperty, are_counts};
+use super::are_counts;
 use crate::building_types::{Definition, Intensity};
 use crate::policy::Policy;
 use crate::zones::ZoneKind;
@@ -80,7 +81,7 @@ fn key(place: &str, kind: &Definition) -> String {
 }
 
 impl Permits {
-    pub fn load(saved: SavedPlanning) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: SavedPlanning) -> Result<Self, Invalid> {
         let counts = [
             saved.filed,
             saved.variances,
@@ -121,7 +122,7 @@ impl Permits {
                 started: saved.started,
                 financing_failed: saved.financing_failed,
             })
-            .ok_or(InvalidProperty)
+            .ok_or(Invalid("property"))
     }
 
     pub fn saved(&self) -> SavedPlanning {

@@ -1,6 +1,7 @@
 //! Waste that waits at buildings and is on its way. `waste_sites` has what is at landfills
 //! and recycling centers.
 
+use crate::Invalid;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -8,7 +9,7 @@ use prism_domain::compat::city_save::{SavedBuildingWaste, SavedCallStatus, Saved
 
 use crate::calls::{Call, CallKind, Calls};
 use crate::ecs::Lookup;
-use crate::field_services::{InvalidFieldServices, Places};
+use crate::field_services::Places;
 use crate::records::Name;
 use crate::service_demand::Site;
 use crate::services::{Department, Services};
@@ -49,14 +50,11 @@ pub struct Collection {
 }
 
 impl Collection {
-    pub(crate) fn load(
-        saved: SavedCollection,
-        places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
-        let building = |name: &str| places.building(name).ok_or(InvalidFieldServices);
+    pub(crate) fn load(saved: SavedCollection, places: &Places) -> Result<Self, Invalid> {
+        let building = |name: &str| places.building(name).ok_or(Invalid("field services"));
         let is_amount = |amount: f64| amount.is_finite() && amount >= 0.0;
         if !is_amount(saved.processing_queue) || !is_amount(saved.processed_total) {
-            return Err(InvalidFieldServices);
+            return Err(Invalid("field services"));
         }
         let mut collection = Self {
             buildings: Lookup::default(),
@@ -76,13 +74,13 @@ impl Collection {
             };
             let cell = building(&waste.building_id)?;
             if !is_amount(state.amount) || collection.buildings.contains_key(&cell) {
-                return Err(InvalidFieldServices);
+                return Err(Invalid("field services"));
             }
             collection.add(cell, state);
         }
         for (call, amount) in saved.job_cargo {
             if collection.cargo.insert(Name::new(&call), amount).is_some() {
-                return Err(InvalidFieldServices);
+                return Err(Invalid("field services"));
             }
         }
         for (name, call) in saved.job_assignments {
@@ -91,7 +89,7 @@ impl Collection {
                 .insert(building(&name)?, Name::new(&call))
                 .is_some()
             {
-                return Err(InvalidFieldServices);
+                return Err(Invalid("field services"));
             }
         }
         Ok(collection)

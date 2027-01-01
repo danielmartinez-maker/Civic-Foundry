@@ -32,6 +32,7 @@ use prism_domain::sectors::SectorBook;
 use prism_world::drainage::Grid;
 use serde::{Deserialize, Serialize};
 
+use crate::Invalid;
 use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::definitions::Definitions;
@@ -219,11 +220,6 @@ struct Views<'a> {
     around: &'a Surroundings<'a>,
 }
 
-/// Saved businesses that refer to something which is not there, share a name, or do
-/// not fit together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidEconomy;
-
 /// Sums since the city began.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Totals {
@@ -282,25 +278,24 @@ impl Economy {
         sites: &[Site],
         civic_staff: u64,
         definitions: &'static Definitions,
-    ) -> Result<Self, InvalidEconomy> {
+    ) -> Result<Self, Invalid> {
         let has_accounts = saved.accounts.is_some();
         let economy = saved.economy;
         let seed = economy.firms.seed;
         if !is_safe_integer(seed) {
-            return Err(InvalidEconomy);
+            return Err(Invalid("economy"));
         }
         let mut firms =
-            load_firms(&economy.firms, &grid, buildings, definitions).ok_or(InvalidEconomy)?;
-        load_stocks(economy.inventories.records, &mut firms).ok_or(InvalidEconomy)?;
-        load_financials(economy.financials, &mut firms).ok_or(InvalidEconomy)?;
-        let gateways = load_gateways(&economy.trade.gateways, &grid).ok_or(InvalidEconomy)?;
-        let orders = Orders::load(economy.orders, &grid).map_err(|_| InvalidEconomy)?;
-        let trucks =
-            Trucks::load(economy.freight_vehicles, &grid, network).map_err(|_| InvalidEconomy)?;
+            load_firms(&economy.firms, &grid, buildings, definitions).ok_or(Invalid("economy"))?;
+        load_stocks(economy.inventories.records, &mut firms).ok_or(Invalid("economy"))?;
+        load_financials(economy.financials, &mut firms).ok_or(Invalid("economy"))?;
+        let gateways = load_gateways(&economy.trade.gateways, &grid).ok_or(Invalid("economy"))?;
+        let orders = Orders::load(economy.orders, &grid)?;
+        let trucks = Trucks::load(economy.freight_vehicles, &grid, network)?;
         let ledger = match saved.accounts {
             Some(accounts) => {
                 let mut open: HashMap<_, _> = firms.iter_mut().collect();
-                Ledger::load(accounts, |number| open.remove(&number)).map_err(|_| InvalidEconomy)?
+                Ledger::load(accounts, |number| open.remove(&number))?
             }
             None => Ledger::default(),
         };
@@ -314,11 +309,11 @@ impl Economy {
             || !orders.all().all(|order| is_known(order.commodity))
             || !(trucks.list().iter()).all(|truck| is_known(truck.shipment.commodity))
         {
-            return Err(InvalidEconomy);
+            return Err(Invalid("economy"));
         }
         for firm in firms.values_mut().filter(|firm| firm.is_open()) {
             if has_accounts && firm.account.is_none() {
-                return Err(InvalidEconomy);
+                return Err(Invalid("economy"));
             }
             let sector = firm.sector();
             let jobs = firm.job_capacity;
@@ -340,8 +335,7 @@ impl Economy {
             logistics_cost: economy.logistics_cost_total,
             shipments: economy.logistics_shipments,
         };
-        let books =
-            SectorBooks::load(economy.sectors, firms.values()).map_err(|_| InvalidEconomy)?;
+        let books = SectorBooks::load(economy.sectors, firms.values())?;
         let loaded = Self {
             grid,
             seed,
@@ -355,7 +349,7 @@ impl Economy {
             totals,
             employment: economy.employment,
             ledger,
-            markets: Markets::load(economy.markets).map_err(|_| InvalidEconomy)?,
+            markets: Markets::load(economy.markets)?,
             books,
             premises: premises(sites).into(),
             definitions,
@@ -366,7 +360,7 @@ impl Economy {
         loaded
             .are_shipments_consistent(&economy.inventories.cargo)
             .then_some(loaded)
-            .ok_or(InvalidEconomy)
+            .ok_or(Invalid("economy"))
     }
 
     /// Whether each truck has its goods, and everyone in an order is there.

@@ -4,6 +4,7 @@
 //! them, `life` lets them grow older, and the labor market gives them jobs. How many people
 //! there are, and of what kind, is counted from them.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::households::HouseholdKind;
@@ -194,11 +195,6 @@ pub(crate) struct Mover {
     pub falling: f64,
 }
 
-/// Saved households that cannot be: with impossible people or money, in a home that has no
-/// room for them, or with numbers that are not in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHouseholds;
-
 #[derive(Clone, Debug)]
 pub struct Households {
     /// In the order of their numbers.
@@ -254,7 +250,7 @@ impl Households {
         tick: u64,
         room_at: impl Fn(usize) -> Option<Room>,
         is_firm: impl Fn(u64) -> bool,
-    ) -> Result<Self, InvalidHouseholds> {
+    ) -> Result<Self, Invalid> {
         let mut loaded = Self::new(seed);
         loaded.next_household = saved.next_household;
         loaded.next_person = saved.next_person;
@@ -278,7 +274,7 @@ impl Households {
                 .iter()
                 .all(|it| (1..saved.next_household).contains(&it.number));
         if !is_valid {
-            return Err(InvalidHouseholds);
+            return Err(Invalid("people"));
         }
         let oldest_birth = today - (OLDEST + 1) * TICKS_PER_YEAR;
         let person = |it: &SavedPerson| {
@@ -308,18 +304,18 @@ impl Households {
                 && does_exist
                 && (person.job.is_none() || person.is_worker(today))
                 && (!person.studies || person.age(today) == Age::Youth);
-            is_valid.then_some(person).ok_or(InvalidHouseholds)
+            is_valid.then_some(person).ok_or(Invalid("people"))
         };
         let mut numbers = Vec::new();
         for it in &saved.households {
-            let address = |name: &str| Address::parse(name, grid).ok_or(InvalidHouseholds);
+            let address = |name: &str| Address::parse(name, grid).ok_or(Invalid("people"));
             let place = match (&it.building_id, &it.lost) {
                 (Some(name), None) => Place::Home(address(name)?),
                 (None, None) => Place::Searching { lost: None },
                 (None, Some(lost)) => Place::Searching {
                     lost: Some((address(&lost.building_id)?, lost.evicted)),
                 },
-                (Some(_), Some(_)) => return Err(InvalidHouseholds),
+                (Some(_), Some(_)) => return Err(Invalid("people")),
             };
             let mut members = Members::default();
             for it in &it.people {
@@ -335,20 +331,19 @@ impl Households {
             let has_grown_ups = household.ages.count() > household.ages.children;
             let is_whole = it.people.len() <= MOST_MEMBERS;
             if !is_money(it.savings) || !is_money(it.debt) || !has_grown_ups || !is_whole {
-                return Err(InvalidHouseholds);
+                return Err(Invalid("people"));
             }
             loaded.all.push(it.number, household);
         }
         numbers.sort_unstable();
         if !numbers.is_sorted_by(|a, b| a < b) {
-            return Err(InvalidHouseholds);
+            return Err(Invalid("people"));
         }
-        loaded.books =
-            Books::load(saved.books.as_ref(), loaded.wealth()).map_err(|_| InvalidHouseholds)?;
+        loaded.books = Books::load(saved.books.as_ref(), loaded.wealth())?;
         for home in loaded.housed().keys() {
-            let room = room_at(home.address.cell).ok_or(InvalidHouseholds)?;
+            let room = room_at(home.address.cell).ok_or(Invalid("people"))?;
             if loaded.residents_of(home.address, home.tenure) > room.of_tenure(home.tenure) {
-                return Err(InvalidHouseholds);
+                return Err(Invalid("people"));
             }
         }
         Ok(loaded)
@@ -1553,7 +1548,7 @@ mod tests {
         for (at, break_it) in breaks.into_iter().enumerate() {
             let mut bad = saved.clone();
             break_it(&mut bad);
-            assert_eq!(load(&bad).err(), Some(InvalidHouseholds), "{at}");
+            assert_eq!(load(&bad).err(), Some(Invalid("people")), "{at}");
         }
         let set_job = |occupation| {
             let mut bad = saved.clone();

@@ -1,6 +1,7 @@
 //! Things with numbered names that are open for a while. The game keeps them as
 //! history afterwards, in blocks that copies of a city share.
 
+use crate::Invalid;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -20,10 +21,6 @@ pub(crate) trait Record {
 
     fn is_open(&self) -> bool;
 }
-
-/// Two records share a name, or have one that is still to be given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct InvalidRecords;
 
 /// The name of a record. Names that the game made take no memory of their own. They are in the
 /// order of their texts.
@@ -127,12 +124,9 @@ pub(crate) struct Records<T> {
 }
 
 impl<T: Record + Clone> Records<T> {
-    pub fn load(
-        saved: impl IntoIterator<Item = T>,
-        next_number: u64,
-    ) -> Result<Self, InvalidRecords> {
+    pub fn load(saved: impl IntoIterator<Item = T>, next_number: u64) -> Result<Self, Invalid> {
         if !(1..=MAX_SAFE_INTEGER as u64).contains(&next_number) {
-            return Err(InvalidRecords);
+            return Err(Invalid("records"));
         }
         let mut records = Self {
             entries: Column::default(),
@@ -146,7 +140,7 @@ impl<T: Record + Clone> Records<T> {
                 .is_some_and(|number| number >= next_number as f64);
             let name = Name::new(record.name());
             if is_reused || records.by_name.contains_key(&name) {
-                return Err(InvalidRecords);
+                return Err(Invalid("records"));
             }
             records.insert(name, record);
         }
@@ -300,7 +294,7 @@ mod tests {
         }
     }
 
-    fn records(saved: &[&str], next: u64) -> Result<Records<Task>, InvalidRecords> {
+    fn records(saved: &[&str], next: u64) -> Result<Records<Task>, Invalid> {
         Records::load(saved.iter().map(|it| task((*it).into(), 1)), next)
     }
 

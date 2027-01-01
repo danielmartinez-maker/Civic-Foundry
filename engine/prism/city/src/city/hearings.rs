@@ -1,7 +1,7 @@
 //! Hearings that the city holds before private building.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::hearings::Hearings;
 use crate::protests::{Temper, USUAL};
 
@@ -12,8 +12,6 @@ pub const HEARD: Temper = Temper {
 };
 
 impl InCity for Hearings {
-    const REFUSED: CityError = CityError::Hearings;
-
     fn read(&self, _: &City) {}
 }
 
@@ -41,6 +39,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
     use crate::hearings::TRUST_TICKS;
 
     fn pass(city: &mut City, ticks: u64) {
@@ -78,6 +77,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["hearings"]["since"] = serde_json::json!(1_000_000);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Hearings));
+        assert_eq!(refused.err(), Some(CityError::Damaged("hearings")));
     }
 }

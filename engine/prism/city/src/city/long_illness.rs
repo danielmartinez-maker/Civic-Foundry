@@ -178,7 +178,7 @@ mod tests {
             change(&mut save["longIllness"]);
             load(&save).err()
         };
-        let wrong = Some(CityError::LongIllness);
+        let wrong = Some(CityError::Damaged("long illness"));
         assert_eq!(refused(&|it| it["owed"] = (-1.0).into()), wrong);
         assert_eq!(refused(&|it| it["lostWork"] = 1.5.into()), wrong);
         assert_eq!(refused(&|it| it["buildings"][0]["ill"] = 2.0.into()), wrong);

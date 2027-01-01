@@ -196,7 +196,7 @@ mod tests {
             load(&save).err()
         };
         assert_eq!(refused(&|_| ()), None);
-        let wrong = Some(CityError::Inspections);
+        let wrong = Some(CityError::Damaged("inspections"));
         assert_eq!(refused(&|it| it["owed"] = (-1).into()), wrong);
         assert_eq!(refused(&|it| it["visits"] = "none".into()), wrong);
         let order = |until: u64| serde_json::json!({ "until": until });

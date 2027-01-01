@@ -181,8 +181,8 @@ mod tests {
     #[test]
     fn saves_with_other_shares_are_refused() {
         let kinds = [
-            ("waterCharges", CityError::WaterCharges),
-            ("sewageCharges", CityError::SewageCharges),
+            ("waterCharges", CityError::Damaged("water charges")),
+            ("sewageCharges", CityError::Damaged("sewage charges")),
         ];
         for (kind, error) in kinds {
             for share in [0.0, 1.0, 3.0] {
