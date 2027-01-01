@@ -5,6 +5,27 @@ use prism_domain::cadastre::types::{
 };
 
 #[test]
+fn municipal_corridor_has_distinct_identity_and_cannot_duplicate_a_parcel() {
+    let mut snapshot = single_parcel_fixture();
+    snapshot.parcels[0].owner_id = None;
+    let mut graph = CadastralGraph::try_from_snapshot(snapshot).unwrap();
+    let create = graph.create_municipal_utility_corridor("p0", &[p(5.0, 10.0), p(15.0, 10.0)]);
+    assert!(create.committed, "{:?}", create.rejection_reasons);
+    let corridor = graph
+        .get_easement("easement:municipal-utility-corridor:p0")
+        .unwrap();
+    assert_eq!(corridor.kind, EasementKind::Utility);
+    assert_eq!(corridor.parcel_ids, ["p0"]);
+    let before = graph.snapshot();
+    assert!(
+        !graph
+            .create_municipal_utility_corridor("p0", &[p(5.0, 10.0), p(15.0, 10.0)])
+            .committed
+    );
+    assert_eq!(graph.snapshot(), before);
+}
+
+#[test]
 fn easement_create_and_remove_match_typescript_contract() {
     let mut graph = CadastralGraph::try_from_snapshot(single_parcel_fixture()).unwrap();
     let create = graph.create_easement(

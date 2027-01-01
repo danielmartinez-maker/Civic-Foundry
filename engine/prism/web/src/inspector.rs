@@ -220,6 +220,7 @@ impl App {
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
+            html += &parcel::utility_corridor(&self.city, at);
             html += &closed("subdivision-survey", "Subdivision survey");
             let own = escape(own);
             html += &format!(r#"<section data-parcel-inspection="{own}" hidden></section>"#);
@@ -330,12 +331,35 @@ impl App {
         let duration = page::value(&format!("{WORKS} select"));
         let active = page::document().active_element();
         let street = active.filter(|it| old.contains(Some(it)));
-        let street = street.and_then(|it| it.get_attribute("data-work-zone-segment"));
+        let was_complete = street
+            .as_ref()
+            .is_some_and(|it| it.has_attribute("data-construction-closure-segment"));
+        let street = street.and_then(|it| {
+            it.get_attribute("data-work-zone-segment")
+                .or_else(|| it.get_attribute("data-construction-closure-segment"))
+        });
         old.set_outer_html(&html);
         page::set_value(&format!("{WORKS} select"), &duration);
-        for button in page::all::<HtmlElement>("[data-work-zone-segment]") {
-            if street.is_some() && button.get_attribute("data-work-zone-segment") == street {
+        let Some(street) = street else { return };
+        // A refused full closure keeps its own button focused; a successful one
+        // replaces that button with the existing clear control.
+        for attribute in if was_complete {
+            [
+                "data-construction-closure-segment",
+                "data-work-zone-segment",
+            ]
+        } else {
+            [
+                "data-work-zone-segment",
+                "data-construction-closure-segment",
+            ]
+        } {
+            let button = page::all::<HtmlElement>(&format!("[{attribute}]"))
+                .into_iter()
+                .find(|it| it.get_attribute(attribute).as_deref() == Some(street.as_str()));
+            if let Some(button) = button {
                 page::focus_on(&button);
+                break;
             }
         }
     }
@@ -585,7 +609,29 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name == "review-assessment" {
+        if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
+            let Some(expected) = button.get_attribute("data-parcel") else {
+                return;
+            };
+            let result = if name == "reserve-utility-corridor" {
+                self.city
+                    .reserve_utility_corridor(at, &expected)
+                    .map(|()| "Municipal utility corridor reserved.".to_owned())
+            } else {
+                self.city
+                    .release_utility_corridor(at, &expected)
+                    .map(|()| "Municipal utility corridor released.".to_owned())
+            }
+            .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
+            let focus = &["#utility-corridor-heading"];
+            if result.is_ok() {
+                self.after_edit(result, focus);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(focus);
+            }
+        } else if name == "review-assessment" {
             let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
                 .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
             if result.is_ok() {
@@ -934,7 +980,8 @@ impl App {
             return;
         };
         let cells = [at, self.index((site.x, site.y))];
-        if !button.has_attribute("data-work-zone-segment") {
+        let complete = button.has_attribute("data-construction-closure-segment");
+        if !complete && !button.has_attribute("data-work-zone-segment") {
             let status = row.and_then(|it| page::find_in::<Element>(&it, r#"[role="status"]"#));
             if let Some(status) = status {
                 page::write_to(&status, &controls::closure(&self.city, cells));
@@ -944,13 +991,24 @@ impl App {
         let is_start = site.end_tick.is_none();
         let duration = page::value(&format!("{WORKS} select"));
         let duration = duration.parse().ok().filter(|_| is_start);
-        let result = self.city.set_road_works(cells, duration);
-        let done = if is_start {
+        let result = if complete {
+            match duration {
+                Some(ticks) => self.city.start_construction_closure(cells, ticks),
+                None => Err(prism_city::obstructions::WorksRefusal::Duration),
+            }
+        } else {
+            self.city.set_road_works(cells, duration)
+        };
+        let done = if complete {
+            "Complete construction closure started."
+        } else if is_start {
             "Temporary work zone started."
         } else {
             "Temporary work zone cleared."
         };
-        self.edited();
+        if result.is_ok() {
+            self.edited();
+        }
         self.tell(
             result
                 .map(|()| done.to_owned())

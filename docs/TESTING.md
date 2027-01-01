@@ -3,6 +3,8 @@
 [The test matrix](TEST_MATRIX.md) lists every command and where CI runs it. This page says what
 kind of test to write.
 
+For [complete construction closures](BLD02_CONSTRUCTION_CLOSURES.md), run `cargo test --locked -p prism-city --lib construction_closure` and the existing road-work tests, followed by `python tests/smoke/rust_construction_closure_smoke.py` on the current build. The native tests cover actual route costs, gateway and moving-bus refusal, expiry, save continuation and later topology loss; the browser smoke covers the actual controls at both standard viewport sizes.
+
 For the planning-only [parcel survey](URB03_SUBDIVISION_SURVEY.md), run `cargo test -p prism-game --test subdivision_survey` in `engine/prism` and `python tests/smoke/rust_subdivision_smoke.py` after building. The housing smoke runs the same browser checks.
 
 The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) exercise ordinary one-bill correction, severe-condition two/three-bill appeals, actual per-bill tax settlement and expiry, stale/duplicate/refused requests, replacement, corrupt saves, exact journal replay and reload continuation. The separate multi-bill packaged smoke verifies term selection, keyboard focus, live countdown and expiry at both viewport sizes.
@@ -204,3 +206,7 @@ it checks direct and cancelled feeders, invalid settings and saves, counter
 subset, and both line orders. Run python tests/smoke/rust_timed_metro_connection_smoke.py
 against built or packaged game contents at both viewport sizes for the real
 UI control, fare and hold readings, reload, disabled surface mode and Inspector.
+
+**Municipal utility corridors (UTL-07).** From `engine/prism`, run `cargo test -p prism-domain --test cadastre_easement_mutation` and `cargo test -p prism-city --test municipal_corridors`. The portable housing smoke now calls `tests/smoke/rust_utility_corridor_smoke.py` at two viewport sizes to check reservation, refusal of conflicting edits, keyboard undo/redo, save reload, release and resumed zoning.
+
+The BLD-02/UTL-07 native municipal_corridors integration additionally closes a real loop link next to a protected parcel, refuses conflicting road and zone edits with exact save equality, and verifies that reload, release and clear preserve the independent authorities. Run `python tests/smoke/rust_closure_corridor_smoke.py` on the package to exercise the same controls at both viewport sizes.

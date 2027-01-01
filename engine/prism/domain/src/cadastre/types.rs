@@ -77,6 +77,9 @@ pub enum EasementKind {
     Pedestrian,
 }
 
+/// Identifies the game's exclusive municipal corridor without changing the saved easement schema.
+pub const MUNICIPAL_CORRIDOR_PREFIX: &str = "easement:municipal-utility-corridor:";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Easement {

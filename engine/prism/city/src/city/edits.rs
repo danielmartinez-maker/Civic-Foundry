@@ -265,6 +265,8 @@ edits! {
     OfferVaccinations offer_vaccinations do_offer_vaccinations(offered: bool) -> ();
     OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
+    ReserveUtilityCorridor reserve_utility_corridor do_reserve_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
+    ReleaseUtilityCorridor release_utility_corridor do_release_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
@@ -343,6 +345,7 @@ edits! {
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;
     SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
+    StartConstructionClosure start_construction_closure do_start_construction_closure(cells: [usize; 2], duration: f64) -> Result<(), WorksRefusal>;
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();

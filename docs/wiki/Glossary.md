@@ -38,6 +38,8 @@
 
 **Easement** — legal access/use constraint crossing or affecting parcel land.
 
+**Municipal utility corridor** — a whole vacant surveyed parcel reserved exclusively for future utilities, with development and land edits protected until administrative release.
+
 **Dimensional zoning** — zoning expressed through constraints such as allowed use, FAR, height, coverage, setbacks, and frontage.
 
 **FAR** — floor-area ratio: allowable/realized floor area relative to parcel area.

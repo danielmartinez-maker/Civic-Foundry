@@ -68,7 +68,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md), [detention preview](UTL01_STORMWATER_DETENTION.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
+| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md), [municipal utility corridors](UTL07_MUNICIPAL_CORRIDORS.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md), [school districts](EDU01_SCHOOL_DISTRICTS.md) |
@@ -132,7 +132,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
 | Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
-| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
+| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs`; complete construction works use the same capacity-zero record and finite expiry, with existing road transit and fleet occupancy checks in `City`. | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md), [complete closures](BLD02_CONSTRUCTION_CLOSURES.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
 | Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
