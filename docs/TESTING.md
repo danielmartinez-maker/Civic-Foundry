@@ -168,3 +168,9 @@ at desktop and compact widths, via keyboard, with a balanced save fixture.
 ### Municipal rental covenants (REA-05)
 
 From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.
+
+### Public research patents (EDU-03)
+
+Native research tests cover the exact paid threshold, one-time posting, refusals, bounded sequence, corrupt saves, expiration and retained knowledge, typed replay, and continuation. Run `python tests/smoke/rust_public_patents_smoke.py` on the production bundle for keyboard filing, exact charge, undo/redo, college removal and deterministic reload at 1600×1000 and 1024×650.
+
+The patent quote must also refresh in an already open Inspector as time passes. Run `python tests/smoke/rust_patent_focus_smoke.py` at the same two viewport sizes to verify unaffected research-effort focus, retained filing-button focus, and a focused filing offer that disappears as unpublished knowledge decays.

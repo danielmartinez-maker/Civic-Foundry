@@ -49,6 +49,9 @@ const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const TUITION: &str = "#tuition-heading";
 const RESEARCH: &str = "#research-heading";
+const PATENTS: &str = "#research-patents-heading";
+const PATENT_FORM: &str = r#"[data-testid="research-patents"]"#;
+const PATENT_BUTTON: &str = r#"[data-testid="research-file-patent"]"#;
 const HERITAGE: &str = "#heritage-heading";
 const AREA: &str = "#area-heading";
 const OPENING: &str = "#library-heading";
@@ -69,6 +72,8 @@ pub struct Offers {
     equipment: Option<EquipmentReview>,
     rental_covenant: Option<CovenantQuote>,
     rental_covenant_until: Option<u64>,
+    /// Last rendered patent form; only the selected college needs an update.
+    patents: Option<String>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -169,6 +174,7 @@ impl App {
     /// Shows something that has no place on the map.
     pub fn show_inspection(&mut self, inspection: &Inspection) {
         self.offers.passersby = None;
+        self.offers.patents = None;
         self.show.track(None);
         page::write_html(INSPECTOR, &html_of(inspection));
     }
@@ -226,6 +232,11 @@ impl App {
         html += &college::courses(&self.city, at);
         html += &college::tuition(&self.city, at);
         html += &college::research(&self.city, at);
+        let patents = college::research_patents(&self.city, at);
+        if !patents.is_empty() {
+            html += &patents;
+            self.offers.patents = Some(patents);
+        }
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
         html += &source::form(&self.city, at);
@@ -385,6 +396,45 @@ impl App {
                     focus_inspector();
                 } else {
                     focus_first(&["#rental-covenant-heading"]);
+                }
+            }
+        }
+    }
+
+    /// Refresh just the selected college's patent quote and register on a round or edit.
+    /// Leave course, tuition and research-effort selectors (including their focus) alone.
+    pub fn follow_patents(&mut self) {
+        if self.offers.patents.is_none() {
+            return;
+        }
+        let Some(host) = page::find::<Element>(PATENT_FORM) else {
+            self.offers.patents = None;
+            return;
+        };
+        let html = self
+            .selected_index()
+            .map_or_else(String::new, |at| college::research_patents(&self.city, at));
+        if self.offers.patents.as_ref() == Some(&html) {
+            return;
+        }
+        let focused = page::document()
+            .active_element()
+            .filter(|it| host.contains(Some(it)));
+        let on_button = focused
+            .as_ref()
+            .is_some_and(|it| testid(it) == "research-file-patent");
+        let has_patents = !html.is_empty();
+        host.set_outer_html(&html);
+        self.offers.patents = has_patents.then_some(html);
+        if focused.is_some() {
+            if !has_patents {
+                focus_inspector();
+            } else {
+                let button = on_button
+                    .then(|| page::find::<HtmlElement>(PATENT_BUTTON))
+                    .flatten();
+                if let Some(target) = button.or_else(|| page::find::<HtmlElement>(PATENTS)) {
+                    page::focus_quietly(&target);
                 }
             }
         }
@@ -581,6 +631,13 @@ impl App {
             let Ok(fee) = fee else { return };
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
+        } else if name == "research-file-patent" {
+            let label = button.get_attribute("data-patent").unwrap_or_default();
+            let Some(stage) = college::patent_stage(&label) else {
+                return;
+            };
+            let result = self.city.file_research_patent(stage);
+            self.after_edit(college::patent_filed(stage, result), &[PATENTS]);
         } else if name == "research-fund" {
             let effort = college::effort(&page::value(r#"[data-testid="research-effort"]"#));
             let Some(effort) = effort else { return };

@@ -403,8 +403,12 @@ impl App {
         if self.read_at == now {
             return;
         }
+        let changed_by_edit = self.read_at.is_none_or(|(_, edits)| edits != self.edits);
         self.read_at = now;
         self.readings += 1;
+        if changed_by_edit {
+            self.follow_patents();
+        }
         self.show_hud();
         if self.panel.as_deref() == Some("economy") {
             // The clock can cross a receiving boundary between full Economy refreshes.
@@ -501,6 +505,7 @@ impl App {
         self.show_panel();
         self.follow_equipment();
         self.follow_rental_covenant();
+        self.follow_patents();
     }
 
     /// Writes what the open panel tells of the city. Closed ones wait until they open: in a

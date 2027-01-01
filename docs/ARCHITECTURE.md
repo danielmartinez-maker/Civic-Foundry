@@ -145,7 +145,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
 | Who is at school, meals, buses and catch-up lessons | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [catch-up teaching](EDU06_CATCH_UP.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
-| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md) |
+| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing fees; the existing monthly research update and factory boost remain authoritative. |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |

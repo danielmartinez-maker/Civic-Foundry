@@ -279,7 +279,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="research"></a>
 
-**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. See [Research](EDU03_RESEARCH.md).
+**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
 
 <a id="hearings"></a>
 
