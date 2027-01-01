@@ -101,7 +101,8 @@ mod tests {
         use crate::research::{Effort, Research};
         use prism_domain::research::SavedResearch;
 
-        let mut city = City::living().unwrap();
+        let mut city = City::living()
+            .unwrap_or_else(|err| panic!("Test city could not be founded: {}", err.0));
         city.place_college(50.0, 40.0).unwrap();
         pass(&mut city, 300);
         let college = city.training.college().unwrap().cell;
