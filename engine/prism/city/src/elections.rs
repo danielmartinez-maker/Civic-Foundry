@@ -7,7 +7,7 @@
 
 use crate::Invalid;
 use prism_domain::compat::city_save::ByZone;
-use prism_domain::elections::{SavedCampaign, SavedElection};
+use prism_domain::elections::{SavedCampaign, SavedCouncilBondVote, SavedElection};
 use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::{clamp01, round};
 
@@ -92,6 +92,49 @@ pub fn is_won(election: &Election) -> bool {
     election.votes_for >= election.votes_against
 }
 
+/// The elected council comprises nine delegates. A motion needs five yes votes.
+pub const COUNCIL_SEATS: u64 = 9;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CouncilTally {
+    pub mayor: u64,
+    pub yes: u64,
+}
+
+impl CouncilTally {
+    pub fn passed(self) -> bool {
+        self.yes > COUNCIL_SEATS / 2
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CouncilRefusal {
+    NotNeeded,
+    AlreadyVoted,
+    PendingReferendum,
+    NoPoll,
+}
+
+/// Allocate the mayor's seats by the recorded election vote share (round down).
+/// The mayor's delegates support the motion. Opposition yes seats reflect the
+/// bond-question poll; ties between two possible seat counts round down.
+fn council_tally(election: &Election, poll: SavedCouncilBondVote) -> Option<CouncilTally> {
+    let votes = election.votes_for.checked_add(election.votes_against)?;
+    let polled = poll.yes.checked_add(poll.no)?;
+    if votes == 0 || polled == 0 || polled > poll.eligible || poll.eligible < FEWEST_ADULTS as u64 {
+        return None;
+    }
+    let mayor =
+        (u128::from(COUNCIL_SEATS) * u128::from(election.votes_for) / u128::from(votes)) as u64;
+    let opposition = COUNCIL_SEATS - mayor;
+    let total = u128::from(polled);
+    let cross = (2 * u128::from(opposition) * u128::from(poll.yes) + total - 1) / (2 * total);
+    Some(CouncilTally {
+        mayor,
+        yes: mayor + cross as u64,
+    })
+}
+
 /// The results of the last elections.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Elections {
@@ -105,6 +148,7 @@ pub struct Elections {
     leader: Option<Opponent>,
     /// Since the last election.
     referendums: Referendums,
+    council_bond_vote: Option<SavedCouncilBondVote>,
 }
 
 /// The permanent charter is already in force.
@@ -291,7 +335,84 @@ impl Elections {
     }
 
     pub fn allow_bonds(&self, tick: u64) -> bool {
-        !self.is_defeated(tick) || self.referendums.allow_bonds()
+        !self.is_defeated(tick)
+            || self.referendums.allow_bonds()
+            || self
+                .council_bond_result(tick)
+                .is_some_and(|(_, result)| result.passed())
+    }
+
+    /// The previous motion, if any, belongs to the elected term.
+    pub fn council_bond_result(&self, tick: u64) -> Option<(SavedCouncilBondVote, CouncilTally)> {
+        let defeat = self.defeat(tick)?;
+        let vote = self.council_bond_vote?;
+        Some((vote, council_tally(defeat, vote)?))
+    }
+
+    pub(crate) fn saved_council_bond_vote(&self, tick: u64) -> Option<SavedCouncilBondVote> {
+        self.council_bond_result(tick).map(|(vote, _)| vote)
+    }
+
+    pub(crate) fn with_council_bond_vote(
+        mut self,
+        vote: Option<SavedCouncilBondVote>,
+        now: u64,
+    ) -> Result<Self, Invalid> {
+        if let Some(vote) = vote {
+            let valid = self.defeat(now).is_some_and(|election| {
+                election.tick <= vote.tick
+                    && vote.tick <= now
+                    && council_tally(election, vote).is_some()
+            });
+            if !valid {
+                return Err(Invalid("elections"));
+            }
+        }
+        self.council_bond_vote = vote;
+        Ok(self)
+    }
+
+    pub(crate) fn council_bond_offer(
+        &self,
+        tick: u64,
+        poll: Option<&Opinion>,
+    ) -> Result<(SavedCouncilBondVote, CouncilTally), CouncilRefusal> {
+        if self.council_bond_result(tick).is_some() {
+            return Err(CouncilRefusal::AlreadyVoted);
+        }
+        if self.allow_bonds(tick) {
+            return Err(CouncilRefusal::NotNeeded);
+        }
+        if self
+            .referendums
+            .coming()
+            .is_some_and(|vote| vote.question == crate::referendums::Question::Bonds)
+        {
+            return Err(CouncilRefusal::PendingReferendum);
+        }
+        let election = self.defeat(tick).ok_or(CouncilRefusal::NotNeeded)?;
+        let poll = poll
+            .filter(|it| it.adults >= FEWEST_ADULTS)
+            .ok_or(CouncilRefusal::NoPoll)?;
+        let eligible = round(poll.adults) as u64;
+        let yes = (round(poll.votes_for) as u64).min(eligible);
+        let no = (round(poll.votes_against) as u64).min(eligible - yes);
+        let vote = SavedCouncilBondVote {
+            tick,
+            eligible,
+            yes,
+            no,
+        };
+        let tally = council_tally(election, vote).ok_or(CouncilRefusal::NoPoll)?;
+        Ok((vote, tally))
+    }
+
+    pub(crate) fn hold_council_bond_vote(&mut self, vote: SavedCouncilBondVote) {
+        self.council_bond_vote = Some(vote);
+    }
+
+    pub(crate) fn clear_council_bond_vote(&mut self) {
+        self.council_bond_vote = None;
     }
 
     pub fn referendums(&self) -> &Referendums {
@@ -304,6 +425,7 @@ impl Elections {
 
     /// Counts the votes, unless too few people live here.
     pub(crate) fn hold(&mut self, tick: u64, opinion: &Opinion, rates: &ByZone) {
+        self.clear_council_bond_vote();
         self.leader = None;
         if opinion.adults < FEWEST_ADULTS {
             return;
@@ -396,6 +518,70 @@ mod tests {
         );
         assert!(of(HouseholdKind::Couple, 1.0) > of(HouseholdKind::Couple, 0.5));
         assert!(of(HouseholdKind::SeniorSingle, 0.5) > of(HouseholdKind::YoungSingle, 0.5));
+    }
+
+    #[test]
+    fn council_bond_motion_uses_elected_seats_and_requires_a_majority() {
+        let day = TICKS_PER_TERM;
+        let mut elections = Elections::default();
+        let poll = opinion(120.0, 20.0, 80.0);
+        assert_eq!(
+            elections.council_bond_offer(day, Some(&poll)),
+            Err(CouncilRefusal::NotNeeded)
+        );
+        elections.hold(day, &opinion(120.0, 40.0, 60.0), &rates(0.1));
+        assert_eq!(
+            elections.council_bond_offer(day, None),
+            Err(CouncilRefusal::NoPoll)
+        );
+        let (record, result) = elections.council_bond_offer(day, Some(&poll)).unwrap();
+        assert_eq!(result, CouncilTally { mayor: 3, yes: 4 });
+        assert!(!result.passed());
+        elections.hold_council_bond_vote(record);
+        assert!(!elections.allow_bonds(day));
+        assert_eq!(
+            elections.council_bond_offer(day + 1, Some(&poll)),
+            Err(CouncilRefusal::AlreadyVoted)
+        );
+        assert_eq!(elections.tax_limit(day), Some(rates(0.1)));
+        let mut pending = elections.clone();
+        pending.clear_council_bond_vote();
+        pending
+            .referendums_mut()
+            .call(day, crate::referendums::Question::Bonds);
+        assert_eq!(
+            pending.council_bond_offer(day, Some(&poll)),
+            Err(CouncilRefusal::PendingReferendum)
+        );
+        assert!(pending.referendums().coming().is_some());
+        // The next elected term can vote. At exactly 1.5 opposition seats,
+        // the fractional seat is not awarded.
+        elections.hold(2 * day, &opinion(120.0, 40.0, 60.0), &rates(0.1));
+        let (record, tally) = elections
+            .council_bond_offer(2 * day, Some(&opinion(120.0, 25.0, 75.0)))
+            .unwrap();
+        assert_eq!(tally, CouncilTally { mayor: 3, yes: 4 });
+        assert!(!tally.passed());
+        assert!(
+            elections
+                .clone()
+                .with_council_bond_vote(
+                    Some(SavedCouncilBondVote {
+                        tick: 2 * day + 1,
+                        ..record
+                    }),
+                    2 * day
+                )
+                .is_err()
+        );
+        let (record, tally) = elections
+            .council_bond_offer(2 * day, Some(&opinion(120.0, 50.0, 50.0)))
+            .unwrap();
+        assert_eq!(tally, CouncilTally { mayor: 3, yes: 6 });
+        elections.hold_council_bond_vote(record);
+        assert!(elections.allow_bonds(2 * day));
+        assert_eq!(elections.tax_limit(2 * day), Some(rates(0.1)));
+        assert!(elections.council_bond_result(3 * day).is_none());
     }
 
     #[test]

@@ -198,6 +198,8 @@
 
 **Council limit** — what the council imposes when the mayor loses an election: no tax rates above those of that day and no new bonds, until the next election.
 
+**Council bond motion** — one binding vote by nine elected delegates after a lost election; a yes majority may lift the borrowing prohibition for that term, without issuing a bond.
+
 **Election campaign** — what the mayor can pay for in the six months before an election: one topic counts twice when people vote.
 
 **Referendum** — a vote that the mayor calls after a lost election. A yes allows higher taxes or new bonds until the next election, although the council forbids them.

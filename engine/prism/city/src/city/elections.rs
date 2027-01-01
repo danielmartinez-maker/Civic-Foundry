@@ -29,6 +29,7 @@ impl City {
         if !tick.is_multiple_of(TICKS_PER_TERM) {
             return;
         }
+        self.elections.clear_council_bond_vote();
         if let Some(opinion) = self.public_opinion().city {
             self.elections.hold(tick, &opinion, self.taxes.rates());
         }
@@ -104,6 +105,44 @@ impl City {
         self.elections.is_defeated(self.tick)
     }
 
+    /// The current elected-council bond motion, including the actual poll that
+    /// would be used if it were called now. This quote changes nothing.
+    pub fn council_bond_offer(
+        &self,
+    ) -> Result<crate::elections::CouncilTally, crate::elections::CouncilRefusal> {
+        if self.elections.council_bond_result(self.tick).is_some() {
+            return Err(crate::elections::CouncilRefusal::AlreadyVoted);
+        }
+        if self.elections.allow_bonds(self.tick) {
+            return Err(crate::elections::CouncilRefusal::NotNeeded);
+        }
+        if self
+            .elections
+            .referendums()
+            .coming()
+            .is_some_and(|vote| vote.question == Question::Bonds)
+        {
+            return Err(crate::elections::CouncilRefusal::PendingReferendum);
+        }
+        let poll = self.opinion_on(Question::Bonds).city;
+        self.elections
+            .council_bond_offer(self.tick, poll.as_ref())
+            .map(|(_, tally)| tally)
+    }
+
+    /// Hold one binding vote per defeated term. A rejected motion is an actual vote;
+    /// only an unavailable motion is a refusal. Neither moves cash or creates a bond.
+    pub(super) fn do_vote_on_bonds(
+        &mut self,
+    ) -> Result<crate::elections::CouncilTally, crate::elections::CouncilRefusal> {
+        let poll = self.opinion_on(Question::Bonds).city;
+        let (vote, tally) = self
+            .elections
+            .council_bond_offer(self.tick, poll.as_ref())?;
+        self.elections.hold_council_bond_vote(vote);
+        Ok(tally)
+    }
+
     /// Lets residents vote on what the mayor asked, if this is the day.
     pub(super) fn hold_referendum(&mut self, tick: u64) {
         let referendums = self.elections.referendums();
@@ -119,6 +158,14 @@ impl City {
     pub fn referendum_price(&self, question: Question) -> Result<f64, ReferendumRefusal> {
         let limit = self.elections.tax_limit(self.tick);
         let limit = limit.ok_or(ReferendumRefusal::NotNeeded)?;
+        if question == Question::Bonds
+            && self
+                .elections
+                .council_bond_result(self.tick)
+                .is_some_and(|(_, tally)| tally.passed())
+        {
+            return Err(ReferendumRefusal::NotNeeded);
+        }
         if !is_question(question) {
             return Err(ReferendumRefusal::Points);
         }
@@ -209,6 +256,64 @@ mod tests {
         run(&mut city, TICKS_PER_TERM);
         assert!(!is_won(city.elections.results().last().unwrap()));
         city
+    }
+
+    #[test]
+    fn council_bond_motion_persists_without_borrowing_and_replays_exactly() {
+        use crate::elections::CouncilRefusal;
+        let mut city = beaten();
+        assert!(!city.elections().allow_bonds(city.tick));
+        let before = city.saved().city;
+        let preview = city.council_bond_offer().unwrap();
+        let tally = city.vote_on_bonds().unwrap();
+        assert_eq!(tally, preview);
+        let after = city.saved().city;
+        assert_eq!(after.treasury, before.treasury);
+        assert_eq!(after.bonds, before.bonds);
+        let vote = after.council_bond_vote.unwrap();
+        assert_eq!(city.elections().allow_bonds(city.tick), tally.passed());
+        // A passed motion removes only the elected council's refusal. The
+        // actual lender still rejects an invalid bond request.
+        let quote = city.bond_offer(1.0, 24);
+        assert!(quote.is_err());
+        assert_eq!(matches!(quote, Err(BondRefusal::Council)), !tally.passed());
+        if tally.passed() {
+            assert_eq!(
+                city.referendum_price(Question::Bonds),
+                Err(ReferendumRefusal::NotNeeded)
+            );
+        }
+        let bytes = city.save_file().unwrap();
+        assert_eq!(city.vote_on_bonds(), Err(CouncilRefusal::AlreadyVoted));
+        assert_eq!(city.save_file().unwrap(), bytes);
+        let mut loaded = City::load(&bytes).ok().unwrap();
+        assert_eq!(
+            loaded.elections().council_bond_result(loaded.tick),
+            Some((vote, tally))
+        );
+        assert_eq!(loaded.vote_on_bonds(), Err(CouncilRefusal::AlreadyVoted));
+        let first = city.journal().first_save().unwrap();
+        let mut replay = City::load(first).ok().unwrap();
+        for entry in city.journal().entries() {
+            run(&mut replay, entry.tick);
+            assert!(replay.redo(&entry.edit));
+        }
+        run(&mut replay, city.tick);
+        assert_eq!(replay.save_file(), city.save_file());
+
+        let mut damaged = serde_json::to_value(city.saved()).unwrap();
+        damaged["councilBondVote"]["yes"] = (vote.eligible + 1).into();
+        assert!(City::load(damaged.to_string().as_bytes()).is_err());
+        damaged["councilBondVote"] = serde_json::Value::Null;
+        assert!(City::load(damaged.to_string().as_bytes()).is_err());
+        run(&mut loaded, 2 * TICKS_PER_TERM);
+        assert!(
+            loaded
+                .elections()
+                .council_bond_result(loaded.tick)
+                .is_none()
+        );
+        assert!(loaded.saved().city.council_bond_vote.is_none());
     }
 
     #[test]

@@ -88,6 +88,8 @@ Every 24 months, adults vote for or against the mayor. After a defeat, the counc
 
 In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
 
+In the City panel, after a lost election, the [council bond motion](docs/POL03_COUNCIL_BOND_VOTES.md) can authorize borrowing subject to existing lenders and financial rules.
+
 ## Heat waves
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
