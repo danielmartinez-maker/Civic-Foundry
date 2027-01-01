@@ -20,22 +20,13 @@ impl Quick {
 
 impl Hasher for Quick {
     fn write(&mut self, bytes: &[u8]) {
-        let mut chunks = bytes.chunks_exact(8);
-        for chunk in &mut chunks {
-            self.add(
-                chunk
-                    .iter()
-                    .rev()
-                    .fold(0, |word, &byte| word << 8 | u64::from(byte)),
-            );
+        let (words, rest) = bytes.as_chunks();
+        for &word in words {
+            self.add(u64::from_le_bytes(word));
         }
-        let rest = chunks.remainder();
         if !rest.is_empty() {
-            self.add(
-                rest.iter()
-                    .rev()
-                    .fold(0, |word, &byte| word << 8 | u64::from(byte)),
-            );
+            let word = rest.iter().rev();
+            self.add(word.fold(0, |word, &byte| word << 8 | u64::from(byte)));
         }
     }
 

@@ -2567,12 +2567,14 @@ impl City {
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
         self.field_services.step(
-            &self.cores,
-            Streets {
-                network: &self.network,
-                grid: self.world.terrain().grid,
-                costs: &self.street_costs,
-            },
+            (
+                &self.cores,
+                Streets {
+                    network: &self.network,
+                    grid: self.world.terrain().grid,
+                    costs: &self.street_costs,
+                },
+            ),
             &mut self.junctions,
             &mut self.services,
             |cell| self.buildings.in_use(cell),

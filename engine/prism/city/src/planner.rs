@@ -1026,8 +1026,9 @@ mod tests {
             let [before, next] = *way.windows(2).find(is_stop).unwrap() else {
                 unreachable!()
             };
+            let turn = network.turn_between(before, next);
             for _ in 0..queued {
-                planner.see(before, Some(next), 5.0);
+                planner.see(before, turn, 5.0);
             }
             // What they take on the street itself does not count here.
             planner.cars.fill(0.0);

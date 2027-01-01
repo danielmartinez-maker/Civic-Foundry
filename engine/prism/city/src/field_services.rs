@@ -201,8 +201,7 @@ impl FieldServices {
     /// whether a building is in use.
     pub(crate) fn step(
         &mut self,
-        cores: &Workers,
-        streets: Streets,
+        (cores, streets): (&Workers, Streets),
         junctions: &mut Junctions,
         services: &mut Services,
         used: impl Fn(usize) -> bool,
@@ -215,9 +214,9 @@ impl FieldServices {
         }
         let effects = obstructions.effects(streets.network, tick);
         let calls = &self.calls;
-        let events = self
-            .responders
-            .step(cores, streets, junctions, services, calls, &effects, tick);
+        let events =
+            self.responders
+                .step((cores, streets), junctions, services, calls, &effects, tick);
         for event in &events {
             self.calls.apply(event, tick);
         }

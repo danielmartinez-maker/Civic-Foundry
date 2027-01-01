@@ -483,8 +483,7 @@ impl Responders {
     /// Moves all vehicles on by a tick. `effects` are those of obstructions.
     pub(crate) fn step(
         &mut self,
-        cores: &Workers,
-        streets: Streets,
+        (cores, streets): (&Workers, Streets),
         junctions: &mut Junctions,
         services: &Services,
         calls: &Calls,
