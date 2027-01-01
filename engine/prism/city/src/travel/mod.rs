@@ -448,6 +448,7 @@ impl Ways {
                 destination: self.end,
                 waiting_since: trip.departed,
                 paid: None,
+                transfer_since: None,
             });
         }
         if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
