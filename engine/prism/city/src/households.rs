@@ -17,6 +17,7 @@ use prism_world::drainage::Grid;
 use serde::Serialize;
 
 use crate::economy::labor::Worker;
+use crate::ecs::Workers as Cores;
 use crate::ecs::{Changes, Numbered, Shown, Workers};
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENURES, Tenure};
 use prism_domain::people::Month;
@@ -221,6 +222,9 @@ pub struct Households {
     /// Where the money of everyone comes from and goes to.
     pub(crate) books: Books,
 }
+
+/// How many households are one part of the work.
+const HOUSEHOLDS_AT_ONCE: usize = 2_048;
 
 impl Households {
     pub(crate) fn new(seed: u32) -> Self {
@@ -660,20 +664,34 @@ impl Households {
 
     /// Everyone who works or looks for work, in the order of the households. `hire` tells
     /// them what they found. `place` gives the column and row of a building.
-    pub(crate) fn workers(&self, place: impl Fn(usize) -> (usize, usize)) -> Vec<Worker> {
+    pub(crate) fn workers(
+        &self,
+        place: impl Fn(usize) -> (usize, usize) + Sync,
+        cores: &Cores,
+    ) -> Vec<Worker> {
         let today = self.today();
-        let mut workers = Vec::with_capacity(self.residences().workers as usize);
-        for household in self.all.iter() {
-            let home = household.home().map(|it| place(it.address.cell));
-            for person in household.members.iter().filter(|it| it.is_worker(today)) {
-                workers.push(Worker {
-                    home,
-                    skill: person.education,
-                    reach: draw(self.seed, person.number, REACH),
-                    job: person.job,
-                    since: person.since,
-                });
+        let entries = self.all.entries();
+        let part = |(): &mut (), part: usize| {
+            let entries = part * HOUSEHOLDS_AT_ONCE..entries.min((part + 1) * HOUSEHOLDS_AT_ONCE);
+            let mut workers = Vec::with_capacity(2 * entries.len());
+            for household in entries.filter_map(|entry| self.all.get(entry)) {
+                let home = household.home().map(|it| place(it.address.cell));
+                for person in household.members.iter().filter(|it| it.is_worker(today)) {
+                    workers.push(Worker {
+                        home,
+                        skill: person.education,
+                        reach: draw(self.seed, person.number, REACH),
+                        job: person.job,
+                        since: person.since,
+                    });
+                }
             }
+            workers
+        };
+        let parts = cores.map(entries.div_ceil(HOUSEHOLDS_AT_ONCE), || (), part);
+        let mut workers = Vec::with_capacity(self.residences().workers as usize);
+        for mut part in parts {
+            workers.append(&mut part);
         }
         workers
     }
@@ -701,17 +719,22 @@ impl Households {
             let Some(household) = self.all.get(entry) else {
                 continue;
             };
+            // Most stay where they are, so that it is worth looking first.
+            let workers = household.members.iter().filter(|it| it.is_worker(today));
+            let before = jobs.clone();
+            let changed = workers.zip(&mut jobs).filter(|(it, job)| it.job != **job);
+            if changed.count() == 0 {
+                continue;
+            }
             let mut members = household.members;
             let workers = members.iter_mut().filter(|it| it.is_worker(today));
-            for (person, &job) in workers.zip(&mut jobs) {
+            for (person, &job) in workers.zip(before) {
                 if person.job != job {
                     person.job = job;
                     person.since = tick;
                 }
             }
-            if members != household.members
-                && let Some(household) = self.change(entry)
-            {
+            if let Some(household) = self.change(entry) {
                 household.members = members;
             }
         }
@@ -1423,7 +1446,7 @@ mod tests {
     #[test]
     fn people_know_since_when_they_work_or_do_not() {
         let mut households = some();
-        let workers = households.workers(|cell| (cell, 0));
+        let workers = households.workers(|cell| (cell, 0), &Cores::default());
         assert_eq!(workers.len(), 6);
         assert_eq!(workers[0].home, Some((3, 0)));
         assert_eq!(workers[2].home, None);
@@ -1433,7 +1456,7 @@ mod tests {
         households.hire(&jobs, 150);
         assert_eq!(households.unemployment(200), [(200, 5)]);
         let since: Vec<_> = households
-            .workers(|_| (0, 0))
+            .workers(|_| (0, 0), &Cores::default())
             .iter()
             .map(|it| it.since)
             .collect();

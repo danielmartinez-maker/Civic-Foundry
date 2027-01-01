@@ -18,7 +18,8 @@ def check(width: int, height: int) -> None:
         game.step(300)
         economy = page.get_by_test_id("tab-economy")
         promote = page.get_by_test_id("promoted-trade")
-        warehouse = page.get_by_label("Warehouse receiving capacity")
+        # The undo button can also contain the setting label after a history restore.
+        warehouse = page.get_by_test_id("warehouse-admission")
         status = page.get_by_test_id("promoted-status")
         history = page.get_by_role("button", name="Action history", exact=True)
         dialog = page.get_by_role("dialog", name="Action history")

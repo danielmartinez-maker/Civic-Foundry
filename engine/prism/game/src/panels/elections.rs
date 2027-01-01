@@ -32,7 +32,16 @@ pub fn council(city: &City) -> Option<String> {
     let rate = |rate: f64| plain((rate * 1e4).round() / 100.0) + "%";
     let left = months(next_after(city.tick) - city.tick);
     let (bonds, allowed) = if city.elections().allow_bonds(city.tick) {
-        ("", " Voters allowed new bonds.")
+        let allowed = if city
+            .elections()
+            .council_bond_result(city.tick)
+            .is_some_and(|(_, tally)| tally.passed())
+        {
+            " The council passed a motion allowing new bonds."
+        } else {
+            " Voters allowed new bonds."
+        };
+        ("", allowed)
     } else {
         ("no new bonds, and ", "")
     };

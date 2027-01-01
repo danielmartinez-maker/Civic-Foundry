@@ -1018,7 +1018,11 @@ mod tests {
                 assert!(households.summary().people > 0.0)
             });
             time("workers", 20, &mut || {
-                assert!(!households.workers(|cell| (cell, 0)).is_empty());
+                assert!(
+                    !households
+                        .workers(|cell| (cell, 0), &Workers::default())
+                        .is_empty()
+                );
             });
             let mut size = 0;
             time("save", 3, &mut || {

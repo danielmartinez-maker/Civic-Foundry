@@ -15,6 +15,7 @@ from rust_action_history_smoke import check as check_action_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_game import ROOT, open_game
+from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 
@@ -3622,6 +3623,8 @@ def main() -> None:
     check_campaign()
     check_term_charter()
     check_referendum()
+    for size in ((1600, 1000), (1024, 650)):
+        check_council_bond_vote(*size)
     check_grants()
     check_petitions()
     check_protests()

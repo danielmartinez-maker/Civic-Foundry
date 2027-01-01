@@ -16,6 +16,7 @@ pub mod clusters;
 pub mod collateral;
 pub mod commissioning;
 pub mod community;
+pub mod council;
 pub mod counselors;
 pub mod credit_history;
 pub mod crowds;
