@@ -94,7 +94,12 @@ mod tests {
     fn a_high_tax_cleans_the_air_without_a_rule() {
         let mut city = town(500);
         let part = |city: &City| {
-            let air = city.air();
+            // The air takes a while to clear.
+            let mut later = city.clone();
+            for _ in 0..30 {
+                later.pass_air();
+            }
+            let air = later.air();
             let cells = 0..city.world.terrain().grid.len();
             cells.fold(0.0, |sum, cell| {
                 let parts = air.sources(cell);

@@ -1921,8 +1921,12 @@ def check_air() -> None:
         air = page.get_by_test_id("air")
         expect(air).to_contain_text("Gas power stations (")
         expect(air).to_contain_text("From the ")
+        expect(air).to_contain_text("fell to the ground")
         page.get_by_test_id("service-overlay").select_option("air")
         expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        assert game.save()["air"]["traffic"]
+        page.get_by_test_id("service-overlay").select_option("noise")
+        expect(page.locator("#overlay-legend")).to_contain_text("Buildings, trees and parks")
         page.get_by_test_id("service-overlay").select_option("none")
 
         assert "factoryFilters" not in game.save()

@@ -6,7 +6,6 @@ use prism_domain::households::HouseholdKind;
 
 use super::City;
 use super::air::in_air;
-use crate::air::Air;
 use crate::droughts::comfort;
 use crate::homes::Home;
 use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
@@ -150,7 +149,6 @@ impl City {
     /// Asks how satisfied everyone is. Whom they would vote for depends on more.
     fn ask_everyone(&self) -> Poll {
         let parks = self.park_access();
-        let air = self.air();
         let mut poll = Poll::default();
         for group in self.households.groups() {
             let (home, who) = (group.home, group.people);
@@ -158,7 +156,7 @@ impl City {
             // Groups in the same homes come one after another.
             let satisfaction = match poll.groups.last() {
                 Some(&(before, _, _, it)) if before == home => it,
-                _ => self.satisfaction(home, &parks, &air),
+                _ => self.satisfaction(home, &parks),
             };
             let adults = who.count() - who.children;
             poll.groups.push((home, group.kind, adults, satisfaction));
@@ -176,7 +174,7 @@ impl City {
     }
 
     /// How satisfied those who live in some homes are.
-    fn satisfaction(&self, home: Home, parks: &ParkAccess, air: &Air) -> Satisfaction {
+    fn satisfaction(&self, home: Home, parks: &ParkAccess) -> Satisfaction {
         let cell = home.address.cell;
         let mut known = [None; 10];
         let mut set = |concern: Concern, value| known[concern as usize] = value;
@@ -188,7 +186,7 @@ impl City {
         set(Concern::Homes, offer.map(|it| it.affordability(home.band)));
         let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
         set(Concern::Safety, safety);
-        let harm = self.harm_at(cell, air);
+        let harm = self.harm_at(cell);
         let health = quality.map(|it| in_air(it.healthcare_access, harm));
         set(Concern::Health, health);
         set(Concern::Schools, quality.map(|it| it.education_access));

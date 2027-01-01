@@ -35,6 +35,8 @@ pub enum ServiceView {
     Condition,
     /// How dirty the air is.
     Air,
+    /// How loud the streets around are.
+    Noise,
     /// How full the power lines along the streets are, and who gets less because of it.
     PowerLines,
     /// The same for water pipes.
@@ -71,6 +73,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Earthquakes => return earthquakes(city),
         ServiceView::Condition => return condition(city),
         ServiceView::Air => return air(city),
+        ServiceView::Noise => return noise(city),
         ServiceView::PowerLines => return power_lines(city),
         ServiceView::WaterPipes => return water_pipes(city),
         ServiceView::Heating => return heating(city),
@@ -95,6 +98,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Earthquakes
             | ServiceView::Condition
             | ServiceView::Air
+            | ServiceView::Noise
             | ServiceView::PowerLines
             | ServiceView::WaterPipes
             | ServiceView::Heating
@@ -277,9 +281,27 @@ fn air(city: &City) -> Overlay {
     });
     Overlay {
         legend: format!(
-            "Dirty air: 5 clean → 75 or more very bad. The wind comes from the {}. Trees and parks clean the air.",
+            "Dirty air: 5 clean → 75 or more very bad. The wind comes from the {}. Rain, trees and parks clean the air.",
             city.wind().name()
         ),
+        marks: marks.collect(),
+    }
+}
+
+/// The land by how loud it is. Where it is quiet enough, nothing is drawn.
+fn noise(city: &City) -> Overlay {
+    /// Less than this is not worth a color.
+    const LEAST: f64 = 10.0;
+    /// More than this is not worse.
+    const MOST: f64 = 90.0;
+    let noise = city.noise_everywhere().into_iter().enumerate();
+    let marks = noise.filter(|it| it.1 >= LEAST).map(|(cell, index)| Mark {
+        place: Place::Cell(cell),
+        value: known_share(1.0 - index / MOST),
+        label: fixed(index, 0),
+    });
+    Overlay {
+        legend: "Noise of streets: 10 quiet → 90 or more very loud. Buildings, trees and parks keep some of it out.".to_owned(),
         marks: marks.collect(),
     }
 }

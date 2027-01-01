@@ -298,7 +298,9 @@ mod tests {
         let kind = city.buildings().on_lots()[&cell].definition;
         // The rents of the last month are on their way.
         let expected = city.public_homes().saved(1).unwrap().collected;
-        assert!(expected > 0.0 && expected <= 2.0 * RENT * 4.0, "{expected}");
+        // Nobody lives in more than one home.
+        let most = RENT * f64::from(kind.resident_capacity);
+        assert!(expected > 0.0 && expected <= most, "{expected} {most}");
         let services = city.services().total_operating_cost()
             + city.shelters().operating_cost()
             + upkeep(kind);
