@@ -41,7 +41,8 @@ impl City {
     pub(super) fn hear_of_districts(&mut self) {
         let districts = self.named_districts();
         let districts = districts.iter().map(|it| (it.district, it.deserved));
-        self.reputations.pass_month(&districts.collect());
+        let recovery = self.image_campaign().pace();
+        self.reputations.pass_month(&districts.collect(), recovery);
     }
 
     pub(super) fn saved_reputations(&self) -> Option<prism_domain::reputation::SavedReputations> {

@@ -16,13 +16,14 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, appeals, attendance, budget, campaign, car_tax, carbon, chronicle, city_radio, climate,
-    community, council, counselors, culture, deadlines, difficulty, drought, earthquakes,
-    elections, electric_cars, emission_tax, escape, family_doctors, fire_aid, flood_insurance,
-    floods, flu, goals, grants, groundwater, hearings, inspections, internet, justice,
-    loan_guarantees, long_illness, medicines, mods, nightlife, opinion, oversight, park_lights,
-    park_programs, petitions, promises, protests, reconstruction, referendum, reputation,
-    reversals, step_free, storms, street_trees, taxis, unmatched, warnings, weather,
+    air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
+    city_radio, climate, community, council, counselors, culture, deadlines, difficulty, drought,
+    earthquakes, elections, electric_cars, emission_tax, escape, family_doctors, fire_aid,
+    flood_insurance, floods, flu, goals, grants, groundwater, hearings, image_campaign,
+    inspections, internet, justice, loan_guarantees, long_illness, medicines, mods, nightlife,
+    opinion, oversight, park_lights, park_programs, petitions, promises, protests, reconstruction,
+    referendum, reputation, reversals, step_free, storms, street_trees, taxis, unmatched, wage_tax,
+    warnings, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -258,6 +259,15 @@ impl App {
         page::write(
             "[data-loan-guarantees-status]",
             &loan_guarantees::status(&self.city),
+        );
+        page::write("[data-wage-tax-status]", &wage_tax::status(&self.city));
+        page::write(
+            "[data-apprentice-wages-status]",
+            &apprentice_wages::status(&self.city),
+        );
+        page::write(
+            "[data-image-campaign-status]",
+            &image_campaign::status(&self.city),
         );
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));

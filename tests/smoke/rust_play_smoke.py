@@ -3490,6 +3490,34 @@ def check_loan_guarantees() -> None:
         expect(loans).to_have_value("yes")
 
 
+def check_wages_and_names() -> None:
+    """A tax on wages, wages of apprentices and a campaign for districts, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        before = game.save()
+        for name, field, value, said, saved in [
+            ("wage-tax", "wageTax", "high", "People pay 3% of their wages.", {"rate": "high", "collected": 0}),
+            ("apprentice-wages", "apprenticeWages", "raised", "The city adds $80", {"areRaised": True}),
+            ("image-campaign", "imageCampaign", "runs", "The city tells people", {"isRun": True}),
+        ]:
+            assert field not in before
+            page.get_by_test_id(name).select_option(value)
+            expect(message).to_contain_text(said)
+            expect(page.get_by_test_id(f"{name}-status")).not_to_be_empty()
+            assert game.save()[field] == saved, game.save()[field]
+        save = game.save()
+        game.load(before)
+        expect(page.get_by_test_id("wage-tax")).to_have_value("none")
+        game.load(save)
+        expect(page.get_by_test_id("wage-tax")).to_have_value("high")
+        expect(page.get_by_test_id("image-campaign")).to_have_value("runs")
+        game.step(250)
+        assert game.save()["households"]["books"]["month"]["wageTax"] > 0
+
+
 def check_taxis() -> None:
     """People take taxis once the city licenses them, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -4175,6 +4203,7 @@ def main() -> None:
     check_family_doctors()
     check_internet()
     check_taxis()
+    check_wages_and_names()
     check_fire_aid()
     check_loan_guarantees()
     check_warnings_programs_and_radio()

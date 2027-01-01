@@ -169,6 +169,7 @@ pub mod abandonment;
 mod advertising;
 pub mod air;
 mod appeals;
+pub mod apprentice_wages;
 pub mod apprentices;
 mod areas;
 pub mod assessment;
@@ -224,6 +225,7 @@ mod heating;
 mod heritage;
 #[cfg(test)]
 mod household_money;
+pub mod image_campaign;
 pub mod insight;
 mod inspections;
 pub mod internet;
@@ -292,6 +294,7 @@ mod surroundings;
 mod tariffs;
 pub mod taxis;
 mod tick;
+pub mod wage_tax;
 pub mod warnings;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
@@ -2467,6 +2470,7 @@ impl City {
             emissions: self.emission_tax.settle(),
             power: climate.power_sales,
             cars: self.features.car_tax.settle(),
+            wages: self.features.wage_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: {
                 let bill = self.services.total_operating_cost()
@@ -2600,8 +2604,9 @@ impl City {
         let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
         self.households
             .settle_month(&self.cores, tick, (incomes, &others), cost, are_public);
-        let for_cars = self.households.books().month.car_tax;
-        self.features.car_tax.collect(for_cars);
+        let month = self.households.books().month;
+        self.features.car_tax.collect(month.car_tax);
+        self.features.wage_tax.collect(month.wage_tax);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();

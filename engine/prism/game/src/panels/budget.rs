@@ -32,6 +32,7 @@ use prism_city::stadium;
 use prism_city::transit::modes;
 use prism_city::treasury::{CashAudit, Posting};
 use prism_city::utilities::UtilityKind;
+use prism_city::wage_tax::WAGE_TAX;
 use prism_domain::compat::city_save::{ByZone, SavedRevenue};
 use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
@@ -194,6 +195,7 @@ impl Category {
             | EMISSION_TAX
             | POWER_SALES
             | CAR_TAX
+            | WAGE_TAX
             | RETURNED
             | public_homes::RENTS
             | TICKETS

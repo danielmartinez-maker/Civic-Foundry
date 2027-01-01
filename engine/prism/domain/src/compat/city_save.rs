@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::advertising::SavedAdvertising;
 use crate::air::SavedAir;
 use crate::appeals::SavedAppeals;
+use crate::apprentice_wages::SavedApprenticeWages;
 use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
@@ -48,6 +49,7 @@ use crate::heritage::SavedHeritage;
 use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
+use crate::image_campaign::SavedImageCampaign;
 use crate::inspections::SavedInspections;
 use crate::internet::SavedInternet;
 use crate::js_math::JS_MAX_SAFE_INTEGER_U64;
@@ -108,6 +110,7 @@ use crate::transit::{
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::utility_condition::SavedUtilityCondition;
+use crate::wage_tax::SavedWageTax;
 use crate::warnings::SavedWarnings;
 use crate::water_charges::SavedWaterCharges;
 use crate::wealth::SavedWealthYear;
@@ -414,6 +417,15 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if the city runs no campaign for districts with a bad name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_campaign: Option<SavedImageCampaign>,
+    /// Absent if the city adds nothing to the wages of apprentices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apprentice_wages: Option<SavedApprenticeWages>,
+    /// Absent if nobody pays a tax on wages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wage_tax: Option<SavedWageTax>,
     /// Absent if the city vouches for no loans and never paid for any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loan_guarantees: Option<SavedLoanGuarantees>,
@@ -1186,6 +1198,9 @@ pub struct Settlement {
     /// What people paid for cars. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub car_tax_revenue: f64,
+    /// What people paid from their wages. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub wage_tax_revenue: f64,
     /// Pensions that the budget paid and what it set aside for them, a part of the
     /// operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1903,6 +1918,9 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub image_campaign: Option<SavedImageCampaign>,
+    pub apprentice_wages: Option<SavedApprenticeWages>,
+    pub wage_tax: Option<SavedWageTax>,
     pub loan_guarantees: Option<SavedLoanGuarantees>,
     pub fire_aid: Option<SavedFireAid>,
     pub car_tax: Option<SavedCarTax>,
@@ -2323,6 +2341,9 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        image_campaign: save.image_campaign,
+        apprentice_wages: save.apprentice_wages,
+        wage_tax: save.wage_tax,
         loan_guarantees: save.loan_guarantees,
         fire_aid: save.fire_aid,
         car_tax: save.car_tax,

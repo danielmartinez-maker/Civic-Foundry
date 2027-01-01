@@ -202,6 +202,9 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
 | Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Campaign for districts | `city/src/city/image_campaign.rs`, `domain/src/image_campaign.rs`, `game/src/panels/image_campaign.rs` | None. Only this game has it; see [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md) |
+| Wages for apprentices | `city/src/city/apprentice_wages.rs`, `domain/src/apprentice_wages.rs`, `game/src/panels/apprentice_wages.rs` | None. Only this game has it; see [Wages for apprentices](ECO05_APPRENTICE_WAGES.md) |
+| Tax on wages | `city/src/city/wage_tax.rs`, `domain/src/wage_tax.rs`, `game/src/panels/wage_tax.rs` | None. Only this game has it; see [Tax on wages](ECO04_WAGE_TAX.md) |
 | Loans of new firms | `city/src/city/loan_guarantees.rs`, `domain/src/loan_guarantees.rs`, `game/src/panels/loan_guarantees.rs` | None. Only this game has it; see [Loans of new firms](FIN04_LOAN_GUARANTEES.md) |
 | Fire crews from other towns | `city/src/city/fire_aid.rs`, `domain/src/fire_aid.rs`, `game/src/panels/fire_aid.rs` | None. Only this game has it; see [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md) |
 | Tax on cars | `city/src/city/car_tax.rs`, `domain/src/car_tax.rs`, `game/src/panels/car_tax.rs` | None. Only this game has it; see [Tax on cars](ENV02_CAR_TAX.md) |

@@ -883,6 +883,7 @@ impl Households {
             month.living += own.living;
             month.interest += own.interest;
             month.car_tax += own.car_tax;
+            month.wage_tax += own.wage_tax;
             *match own.home.tenure {
                 Tenure::Owner => &mut month.homes,
                 Tenure::Renter if are_public(own.home) => &mut month.public_rent,
@@ -1203,6 +1204,8 @@ pub struct Others {
     pub car_tax: f64,
     /// The share of households with a car.
     pub cars: CarShares,
+    /// The share of wages that the city takes.
+    pub wage_tax: f64,
 }
 
 /// What one household gets and pays in a month, in cents.
@@ -1221,6 +1224,7 @@ pub struct HouseholdMonth {
     pub home_cost: i64,
     /// For cars, on average for households of its kind.
     pub car_tax: i64,
+    pub wage_tax: i64,
 }
 
 impl HouseholdMonth {
@@ -1256,6 +1260,7 @@ impl HouseholdMonth {
             car_tax: cents(
                 others.car_tax * others.cars[home.band as usize][household.kind as usize],
             ),
+            wage_tax: ((earned - support) as f64 * others.wage_tax) as i64,
         })
     }
 
@@ -1266,7 +1271,7 @@ impl HouseholdMonth {
 
     /// What is left at the end. Below zero if savings or banks must pay.
     pub fn left(&self) -> i64 {
-        self.income() + self.interest - self.living - self.home_cost - self.car_tax
+        self.income() + self.interest - self.living - self.home_cost - self.car_tax - self.wage_tax
     }
 }
 

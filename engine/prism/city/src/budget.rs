@@ -10,6 +10,7 @@ use crate::emission_tax::EMISSION_TAX;
 use crate::inspections::FINES;
 use crate::public_homes::RENTS;
 use crate::treasury::Treasury;
+use crate::wage_tax::WAGE_TAX;
 
 /// The reason for monthly payments on bonds.
 pub const DEBT_SERVICE: &str = "Bond debt service";
@@ -38,6 +39,8 @@ pub struct Bill {
     pub power: f64,
     /// The tax on cars.
     pub cars: f64,
+    /// The tax on wages.
+    pub wages: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
@@ -68,6 +71,7 @@ impl Bill {
             + self.emissions
             + self.power
             + self.cars
+            + self.wages
     }
 
     /// What it costs to run things.
@@ -123,6 +127,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.cars > 0.0 {
         treasury.credit(bill.cars, CAR_TAX.into());
     }
+    if bill.wages > 0.0 {
+        treasury.credit(bill.wages, WAGE_TAX.into());
+    }
     let cost = bill.cost();
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
@@ -155,6 +162,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         emission_revenue: bill.emissions,
         power_revenue: bill.power,
         car_tax_revenue: bill.cars,
+        wage_tax_revenue: bill.wages,
         climate_charge: bill.climate_charge,
         pension_cost: bill.pensions,
         saved_wages: bill.saved_wages,
@@ -246,6 +254,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.emission_revenue,
         settlement.power_revenue,
         settlement.car_tax_revenue,
+        settlement.wage_tax_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -336,6 +345,7 @@ mod tests {
             emissions: 0.0,
             power: 0.0,
             cars: 0.0,
+            wages: 0.0,
             climate_charge: 0.0,
             pensions: 0.0,
             saved_wages: 0.0,
@@ -454,6 +464,7 @@ mod tests {
             emissions: 0.0,
             power: 0.0,
             cars: 0.0,
+            wages: 0.0,
             climate_charge: 0.0,
             pensions: 0.0,
             saved_wages: 0.0,

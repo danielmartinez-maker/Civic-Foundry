@@ -27,6 +27,7 @@ use prism_domain::minimum_wage::MinimumWage;
 use prism_domain::nightlife::OpeningHours;
 use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
+use prism_domain::wage_tax::WageRate;
 
 use crate::panels::{
     counselors, crowds, culture, difficulty, family_allowance, flood_insurance, justice,
@@ -489,6 +490,16 @@ pub const SETTINGS: &[Setting] = &[
     setting!("loan-guarantees", "Loans of new firms", |city| city.loan_guarantees().is_offered(), City::vouch_for_loans,
         "no" = false, "The city vouches for no new loans.";
         "yes" = true, "The city vouches for the debts of new firms.";),
+    setting!("wage-tax", "Tax on wages", |city| city.wage_tax().rate(), City::tax_wages,
+        "none" = WageRate::None, "People pay no tax on their wages.";
+        "low" = WageRate::Low, "People pay 1% of their wages.";
+        "high" = WageRate::High, "People pay 3% of their wages.";),
+    setting!("apprentice-wages", "Wages for apprentices", |city| city.apprentice_wages().are_raised(), City::raise_apprentice_wages,
+        "firms" = false, "Apprentices earn what firms pay them.";
+        "raised" = true, "The city adds $80 a month to what apprentices earn.";),
+    setting!("image-campaign", "Campaign for districts", |city| city.image_campaign().is_run(), City::run_image_campaign,
+        "none" = false, "The city runs no campaign for its districts.";
+        "runs" = true, "The city tells people what is good about districts with a bad name.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

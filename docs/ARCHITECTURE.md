@@ -154,6 +154,9 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
 | Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
+| The campaign for districts | `ImageCampaign`; `Reputations` has the names | [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md) |
+| Higher wages for apprentices | `ApprenticeWages`; `Training` has who learned | [Wages for apprentices](ECO05_APPRENTICE_WAGES.md) |
+| The tax on wages | `WageTax`; `Households` has what each pays | [Tax on wages](ECO04_WAGE_TAX.md) |
 | Loans that the city vouches for | `LoanGuarantees`; the ledger of `Economy` keeps the debts | [Loans of new firms](FIN04_LOAN_GUARANTEES.md) |
 | Help with fires from other towns | `FireAid`; `Emergencies` keeps the fires | [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md) |
 | The tax on cars | `CarTax`; `Households` has what each pays | [Tax on cars](ENV02_CAR_TAX.md) |

@@ -38,6 +38,7 @@ use prism_domain::rent_assistance::Help;
 use prism_domain::rent_limit::Rise;
 use prism_domain::research::Effort;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
+use prism_domain::wage_tax::WageRate;
 use prism_world::earthworks::{Earthworks, Operation, Quote};
 use serde::{Deserialize, Serialize};
 
@@ -234,6 +235,9 @@ edits! {
     TaxCars tax_cars do_tax_cars(rate: CarRate) -> ();
     AgreeOnFireAid agree_on_fire_aid do_agree_on_fire_aid(is_agreed: bool) -> ();
     VouchForLoans vouch_for_loans do_vouch_for_loans(is_offered: bool) -> ();
+    TaxWages tax_wages do_tax_wages(rate: WageRate) -> ();
+    RaiseApprenticeWages raise_apprentice_wages do_raise_apprentice_wages(are_raised: bool) -> ();
+    RunImageCampaign run_image_campaign do_run_image_campaign(is_run: bool) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

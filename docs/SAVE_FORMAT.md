@@ -212,6 +212,18 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Loan guarantees.** `loanGuarantees` has `isOffered`, whether the city vouches for the debts of new firms; `loans`, each with the number of the `firm` and how many eighths (`parts`) of the first sum are left, from 1 to 7; `owed`, what the city has to pay at the end of the month; and `paid`, what it paid so far. The last three are left out if there are none, and the whole field if there is no offer either. A firm that was never there makes a save invalid. See [Loans of new firms](FIN04_LOAN_GUARANTEES.md).
 
+<a id="wage-tax"></a>
+
+**Tax on wages.** `wageTax` has the `rate`, `none`, `low` or `high`, and what was `collected` since the last budget, in dollars, which is never below zero. The month of the household books has `wageTax` in cents, and the last budget has `wageTaxRevenue`; each is absent if it was nothing. See [Tax on wages](ECO04_WAGE_TAX.md).
+
+<a id="apprentice-wages"></a>
+
+**Wages for apprentices.** `apprenticeWages` has `areRaised`, which is true. A city that adds nothing leaves the field out. See [Wages for apprentices](ECO05_APPRENTICE_WAGES.md).
+
+<a id="image-campaign"></a>
+
+**Campaign for districts.** `imageCampaign` has `isRun`, which is true. A city without a campaign leaves the field out. See [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).

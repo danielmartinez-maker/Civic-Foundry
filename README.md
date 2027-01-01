@@ -237,6 +237,9 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - A network for **fast internet** lets office workers stay at home on some days, and offices earn more. See [Fast internet](docs/UTL02_INTERNET.md).
 - **Taxis** help people who have no car or find no place to park, and fill the streets. See [Taxis](docs/MOB01_TAXIS.md).
+- A **campaign for districts** with a bad name makes people think better of them sooner. See [A campaign for districts](docs/IDN02_IMAGE_CAMPAIGN.md).
+- **Wages for apprentices**: if the city adds to them, more people learn a trade. See [Wages for apprentices](docs/ECO05_APPRENTICE_WAGES.md).
+- A **tax on wages** brings money, but fewer people move in. See [Tax on wages](docs/ECO04_WAGE_TAX.md).
 - **Loans of new firms**: the city vouches for their debts, so that more of them survive, and pays if one fails. See [Loans of new firms](docs/FIN04_LOAN_GUARANTEES.md).
 - **Fire crews from other towns** come for a price when the city has nobody to send. See [Fire crews from other towns](docs/CIV03_OUTSIDE_FIRE_AID.md).
 - A **tax on cars** brings money, and some people give their car up. See [Tax on cars](docs/ENV02_CAR_TAX.md).

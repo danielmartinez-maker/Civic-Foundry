@@ -11,17 +11,17 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    advertising, air, appeals, apprentices, attendance, banks, bonds, brain_drain, budget, car_tax,
-    carbon, chronicle, city_radio, climate, clusters, community, counselors, credit_history,
-    crowds, culture, deadlines, drought, earthquakes, economy, electric_cars, emission_tax,
-    evictions, family_allowance, family_doctors, finance, fire_aid, flood_insurance, floods, flu,
-    goals, grants, groundwater, hearings, housing, inspections, internet, justice, lines,
-    loan_guarantees, long_illness, medicines, minimum_wage, mobility, mods, neighbors, nightlife,
-    opinion, oversight, park_lights, park_programs, pensions, people, policy, press, profit_tax,
-    protests, recruiting, renewal_budget, rent_assistance, rent_limit, reputation, rescue,
-    reserve_fund, reversals, room_tax, seasons, sectors, sewage, specialties, step_free, storms,
-    street_trees, stress, subsidies, tariffs, taxis, transit, unmatched, utility_board, warnings,
-    water, wealth, weather,
+    advertising, air, appeals, apprentice_wages, apprentices, attendance, banks, bonds,
+    brain_drain, budget, car_tax, carbon, chronicle, city_radio, climate, clusters, community,
+    counselors, credit_history, crowds, culture, deadlines, drought, earthquakes, economy,
+    electric_cars, emission_tax, evictions, family_allowance, family_doctors, finance, fire_aid,
+    flood_insurance, floods, flu, goals, grants, groundwater, hearings, housing, image_campaign,
+    inspections, internet, justice, lines, loan_guarantees, long_illness, medicines, minimum_wage,
+    mobility, mods, neighbors, nightlife, opinion, oversight, park_lights, park_programs, pensions,
+    people, policy, press, profit_tax, protests, recruiting, renewal_budget, rent_assistance,
+    rent_limit, reputation, rescue, reserve_fund, reversals, room_tax, seasons, sectors, sewage,
+    specialties, step_free, storms, street_trees, stress, subsidies, tariffs, taxis, transit,
+    unmatched, utility_board, wage_tax, warnings, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -102,6 +102,9 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         family_doctors::status(city),
         internet::status(city),
         taxis::status(city),
+        image_campaign::status(city),
+        apprentice_wages::status(city),
+        wage_tax::status(city),
         loan_guarantees::status(city),
         fire_aid::status(city),
         car_tax::status(city),

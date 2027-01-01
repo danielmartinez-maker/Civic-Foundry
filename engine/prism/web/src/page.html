@@ -648,6 +648,40 @@
           </label>
           <p class="legend" data-loan-guarantees-status data-testid="loan-guarantees-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Tax on wages"><h3>Tax on wages</h3>
+          <p class="legend">Fewer people move to a city that takes a part of what they earn.</p>
+          <label class="field-row">
+            <span>Tax</span>
+            <select data-wage-tax data-testid="wage-tax">
+              <option value="none" selected>None</option>
+              <option value="low">1% of wages</option>
+              <option value="high">3% of wages</option>
+            </select>
+          </label>
+          <p class="legend" data-wage-tax-status data-testid="wage-tax-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Wages for apprentices"><h3>Wages for apprentices</h3>
+          <p class="legend">More people learn a trade if they earn more while they do.</p>
+          <label class="field-row">
+            <span>Wages</span>
+            <select data-apprentice-wages data-testid="apprentice-wages">
+              <option value="firms" selected>What firms pay</option>
+              <option value="raised">$80 more a month</option>
+            </select>
+          </label>
+          <p class="legend" data-apprentice-wages-status data-testid="apprentice-wages-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Campaign for districts"><h3>Campaign for districts</h3>
+          <p class="legend">A bad name lasts long after life in a district got better.</p>
+          <label class="field-row">
+            <span>Campaign</span>
+            <select data-image-campaign data-testid="image-campaign">
+              <option value="none" selected>None</option>
+              <option value="runs">For districts with a bad name</option>
+            </select>
+          </label>
+          <p class="legend" data-image-campaign-status data-testid="image-campaign-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Taxis"><h3>Taxis</h3>
           <p class="legend">They help people who have no car, or find no place to park.</p>
           <label class="field-row">

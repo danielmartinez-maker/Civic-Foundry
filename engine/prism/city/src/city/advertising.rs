@@ -2,6 +2,7 @@
 
 use super::City;
 use crate::advertising::{Advertising, Audience, Reach, gain};
+use crate::wage_tax::still_come;
 
 impl City {
     pub fn advertising(&self) -> &Advertising {
@@ -20,7 +21,8 @@ impl City {
 
     /// How many more people want to live here because of advertising, as a share.
     pub(super) fn more_newcomers(&self) -> f64 {
-        self.advertised(self.advertising.heard_by(Audience::Residents))
+        let heard = self.advertising.heard_by(Audience::Residents);
+        self.advertised(heard) * still_come(self.wage_tax().rate())
     }
 
     /// How well the city knows its best trade, from 0 to 1.

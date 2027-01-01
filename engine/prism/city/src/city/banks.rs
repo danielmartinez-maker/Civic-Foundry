@@ -17,6 +17,7 @@ impl City {
             interest: self.savings_interest(),
             car_tax: crate::car_tax::price(self.car_tax().rate()),
             cars: self.car_shares(),
+            wage_tax: crate::wage_tax::share(self.wage_tax().rate()),
         }
     }
 

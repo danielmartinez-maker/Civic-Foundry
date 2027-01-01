@@ -57,14 +57,16 @@ impl Reputations {
     }
 
     /// The end of a month. `deserved` has the districts where people live. Others are
-    /// slowly forgotten.
-    pub(crate) fn pass_month(&mut self, deserved: &BTreeMap<usize, f64>) {
+    /// slowly forgotten. Bad names get better `recovery` times as fast as usual.
+    pub(crate) fn pass_month(&mut self, deserved: &BTreeMap<usize, f64>, recovery: f64) {
         for &at in deserved.keys() {
             self.0.entry(at).or_insert(0.0);
         }
         self.0.retain(|at, value| {
             let goal = deserved.get(at).copied().unwrap_or(0.0);
-            *value = clamp(*value + (goal - *value) * PACE, -1.0, 1.0);
+            let recovers = *value < 0.0 && goal > *value;
+            let pace = if recovers { PACE * recovery } else { PACE };
+            *value = clamp(*value + (goal - *value) * pace, -1.0, 1.0);
             value.abs() >= SMALLEST
         });
     }
@@ -76,7 +78,7 @@ mod tests {
 
     fn after(months: usize, mut reputations: Reputations, goal: f64) -> Reputations {
         for _ in 0..months {
-            reputations.pass_month(&BTreeMap::from([(1, goal)]));
+            reputations.pass_month(&BTreeMap::from([(1, goal)]), 1.0);
         }
         reputations
     }
@@ -95,10 +97,23 @@ mod tests {
     }
 
     #[test]
+    fn only_bad_names_that_get_better_change_faster() {
+        let next = |value, goal, recovery| {
+            let mut all = Reputations(BTreeMap::from([(1, value)]));
+            all.pass_month(&BTreeMap::from([(1, goal)]), recovery);
+            all.of(1)
+        };
+        assert!((next(-0.5, 0.5, 3.0) + 0.35).abs() < 1e-12);
+        for (value, goal) in [(-0.5, -0.9), (0.5, 0.9), (0.5, -0.9)] {
+            assert_eq!(next(value, goal, 3.0), next(value, goal, 1.0));
+        }
+    }
+
+    #[test]
     fn empty_districts_are_forgotten() {
         let mut good = after(60, Reputations::default(), 1.0);
         for _ in 0..200 {
-            good.pass_month(&BTreeMap::new());
+            good.pass_month(&BTreeMap::new(), 1.0);
         }
         assert_eq!(good, Reputations::default());
     }

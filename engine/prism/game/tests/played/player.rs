@@ -42,6 +42,7 @@ use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
 use prism_domain::subsidies::{MovingHelp, Trade};
 use prism_domain::transit::{StopKind, TransitMode};
+use prism_domain::wage_tax::WageRate;
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
 use prism_game::preview;
@@ -698,6 +699,13 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.run_image_campaign(are_planted);
+    city.raise_apprentice_wages(are_planted);
+    city.tax_wages(if are_planted {
+        WageRate::High
+    } else {
+        WageRate::None
+    });
     city.agree_on_fire_aid(are_planted);
     city.vouch_for_loans(are_planted);
     city.run_city_radio(!are_planted);

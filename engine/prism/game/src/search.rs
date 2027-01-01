@@ -540,7 +540,25 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "Loans of new firms",
         "city",
         Some("loan-guarantees"),
-        "guarantee banks startups debts credit insolvency",
+        "guarantee banks startups insolvency vouch",
+    ),
+    (
+        "Tax on wages",
+        "city",
+        Some("wage-tax"),
+        "income tax payroll workers earnings revenue",
+    ),
+    (
+        "Wages for apprentices",
+        "city",
+        Some("apprentice-wages"),
+        "training trade skills workers pay",
+    ),
+    (
+        "Campaign for districts",
+        "city",
+        Some("image-campaign"),
+        "reputation image bad name neighborhood marketing",
     ),
     (
         "Taxis",
