@@ -28,7 +28,7 @@ pub(crate) const TICKS_PER_MONTH: u64 = prism_domain::compat::city_save::MUNICIP
 /// The tick of a month for what can happen at any time in it. Few other systems run here.
 const EARLY_MONTH: u64 = 16;
 /// The tick of a month in which people move, as many as its end found out that want to.
-const AFTER_MONTH: u64 = 6;
+pub(crate) const AFTER_MONTH: u64 = 6;
 /// When only few other things happen.
 const NEW_MONTH: u64 = 2;
 const TICKS_PER_LAND_MARKET: u64 = 250;

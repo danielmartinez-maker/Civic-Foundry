@@ -212,6 +212,7 @@ edits! {
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
     Advertise advertise do_advertise(reach: Reach) -> ();
+    ApplyRentCovenant apply_rent_covenant do_apply_rent_covenant(cell: usize, identity: u64, gross_cents: i64, first_bill: u64, months: u8) -> Result<(), crate::rent_limit::CovenantRefusal>;
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();

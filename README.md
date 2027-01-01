@@ -241,6 +241,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
+- Housing: **municipal rental covenant** — inspect a private rented building and set a 3-, 6-, or 12-bill fixed ceiling at 90% of the current gross rent. The existing rent and aid rules take the lower price, without a new subsidy. See [Rental covenants](docs/REA05_RENTAL_COVENANTS.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
 - Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).

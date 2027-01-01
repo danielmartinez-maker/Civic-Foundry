@@ -75,7 +75,7 @@ use crate::reached::SavedReached;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
-use crate::rent_limit::SavedRentLimit;
+use crate::rent_limit::{SavedRentCovenant, SavedRentLimit};
 use crate::reputation::SavedReputations;
 use crate::rescue::SavedRescue;
 use crate::research::SavedResearch;
@@ -497,6 +497,8 @@ pub struct SavedCity {
     /// Absent if owners can ask for what the market pays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rent_limit: Option<SavedRentLimit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rent_covenants: Vec<SavedRentCovenant>,
     /// Absent if no building is protected and the city owes nothing for that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heritage: Option<SavedHeritage>,
@@ -1870,6 +1872,7 @@ pub struct ImportedCity {
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
     pub rent_limit: Option<SavedRentLimit>,
+    pub rent_covenants: Vec<SavedRentCovenant>,
     pub heritage: Option<SavedHeritage>,
     pub rescue: Option<SavedRescue>,
     pub press: Option<SavedPress>,
@@ -2196,6 +2199,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
         rent_limit: save.rent_limit,
+        rent_covenants: save.rent_covenants,
         heritage: save.heritage,
         rescue: save.rescue,
         press: save.press,

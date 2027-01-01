@@ -134,3 +134,7 @@ power and storage checks, exact firm/region cents, refusal, journal redo, and
 format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
+
+### Municipal rental covenants (REA-05)
+
+From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.

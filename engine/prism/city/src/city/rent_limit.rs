@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::homes::Tenure;
+use crate::homes::{Address, Tenure};
 use crate::households::Group;
-use crate::rent_limit::{RentLimit, Rise};
+
+use crate::rent_limit::{Covenant, CovenantQuote, CovenantRefusal, RentLimit, Rise, valid_gross};
+use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 
 /// What renters pay less than the market asks for, in a month.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,6 +20,77 @@ pub struct HeldRents {
 impl City {
     pub fn rent_limit(&self) -> &RentLimit {
         &self.rent_limit
+    }
+
+    /// Existing active municipal covenant, only for the actual building it names.
+    pub fn rent_covenant_at(&self, cell: usize) -> Option<Covenant> {
+        let identity = self.buildings.id_at(cell)?;
+        self.rent_limit.covenant(identity, self.tick)
+    }
+
+    /// The displayed gross offer, independent of any tenant aid, is the base for
+    /// the ceiling. A covenant is available only for an existing private rental.
+    pub fn rent_covenant_quote(&self, cell: usize) -> Result<CovenantQuote, CovenantRefusal> {
+        use CovenantRefusal::*;
+        let identity = self.buildings.id_at(cell).ok_or(NotPrivateRental)?;
+        if self.rent_limit.covenant(identity, self.tick).is_some() {
+            return Err(AlreadyActive);
+        }
+        let private_rental = !self.public_homes.is_at(cell)
+            && self.buildings.in_use(cell)
+            && self
+                .households
+                .living_at(cell)
+                .any(|(home, _)| home.tenure == Tenure::Renter);
+        if !private_rental {
+            return Err(NotPrivateRental);
+        }
+        let address = Address::new(cell, self.world.terrain().grid.width);
+        let offer = self
+            .market
+            .offer(address, Tenure::Renter)
+            .ok_or(NotPrivateRental)?;
+        let amount = round(offer.monthly_cost * 100.0);
+        if !amount.is_finite() || amount > MAX_SAFE_INTEGER || !valid_gross(amount as i64) {
+            return Err(NotPrivateRental);
+        }
+        let first_bill = (self.tick / super::tick::TICKS_PER_MONTH)
+            .checked_add(1)
+            .and_then(|month| month.checked_mul(super::tick::TICKS_PER_MONTH))
+            .filter(|&bill| bill <= MAX_SAFE_INTEGER as u64)
+            .ok_or(CalendarEnded)?;
+        Ok(CovenantQuote {
+            identity: identity.packed(),
+            gross_cents: amount as i64,
+            first_bill,
+        })
+    }
+
+    /// Applies a real building-specific cap through the existing price owner,
+    /// after rechecking all observed terms. This is a city policy, not a
+    /// contract made on behalf of the owner, and it never creates money.
+    pub(super) fn do_apply_rent_covenant(
+        &mut self,
+        cell: usize,
+        identity: u64,
+        gross_cents: i64,
+        first_bill: u64,
+        months: u8,
+    ) -> Result<(), CovenantRefusal> {
+        let quote = self.rent_covenant_quote(cell)?;
+        if (quote.identity, quote.gross_cents, quote.first_bill)
+            != (identity, gross_cents, first_bill)
+        {
+            return Err(CovenantRefusal::TermsChanged);
+        }
+        let terms = Covenant::new(gross_cents, months, self.tick)?;
+        let id = self
+            .buildings
+            .id_at(cell)
+            .ok_or(CovenantRefusal::NotPrivateRental)?;
+        self.rent_limit.start_covenant(id, terms);
+        self.reprice_homes();
+        Ok(())
     }
 
     /// Changes how much rents may rise, between two ticks. It counts from the rents that
@@ -240,5 +313,176 @@ mod tests {
         let buildings = save["rentLimit"]["buildings"].as_object_mut().unwrap();
         buildings.values_mut().next().unwrap()["rent"] = (-5.0).into();
         assert!(City::load(save.to_string().as_bytes()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod covenant_tests {
+    use super::*;
+    use crate::rent_assistance::Help;
+    use crate::rent_limit::{CovenantQuote, CovenantRefusal};
+
+    fn fixture() -> (City, usize, CovenantQuote, u32) {
+        let mut city = City::living().ok().unwrap();
+        city.assist_renters(Help::Full);
+        let (cell, quote, renter) = (0..1000)
+            .find_map(|_| {
+                city.step().unwrap();
+                city.households().at_home().find_map(|(home, household)| {
+                    let cell = home.address.cell;
+                    let quote = city.rent_covenant_quote(cell).ok()?;
+                    let offer = city.market().offer(home.address, home.tenure)?;
+                    (home.tenure == Tenure::Renter
+                        && home.band == crate::homes::Band::Lower
+                        && offer.monthly_cost > offer.cost_for(home.band)
+                        && offer.monthly_cost - offer.cost_for(home.band)
+                            < crate::rent_assistance::MOST_AID)
+                        .then_some((cell, quote, household.number))
+                })
+            })
+            .expect("Living City has a private rental");
+        (city, cell, quote, renter)
+    }
+
+    fn bytes(city: &City) -> Vec<u8> {
+        serde_json::to_vec(&city.saved()).unwrap()
+    }
+
+    #[test]
+    fn covenant_changes_real_tenant_bill_and_landlord_receipt_without_new_money() {
+        let (mut city, cell, quote, renter) = fixture();
+        let ordinary = city.household_month(renter).unwrap().home_cost;
+        let address = Address::new(cell, city.world.terrain().grid.width);
+        let prior_offer = city.market().offer(address, Tenure::Renter).unwrap();
+        let offered = prior_offer.monthly_cost;
+        let old_aid = offered - prior_offer.cost_for(crate::homes::Band::Lower);
+        assert!(old_aid > 0.0);
+        let before = bytes(&city);
+        assert_eq!(
+            city.apply_rent_covenant(
+                cell,
+                quote.identity,
+                quote.gross_cents + 1,
+                quote.first_bill,
+                3
+            ),
+            Err(CovenantRefusal::TermsChanged)
+        );
+        assert_eq!(
+            city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 2),
+            Err(CovenantRefusal::InvalidTerm)
+        );
+        assert_eq!(
+            city.apply_rent_covenant(
+                cell,
+                quote.identity + 1,
+                quote.gross_cents,
+                quote.first_bill,
+                3
+            ),
+            Err(CovenantRefusal::TermsChanged)
+        );
+        assert_eq!(
+            city.apply_rent_covenant(
+                cell,
+                quote.identity,
+                quote.gross_cents,
+                quote.first_bill + 50,
+                3
+            ),
+            Err(CovenantRefusal::TermsChanged)
+        );
+        assert_eq!(bytes(&city), before);
+        let treasury = serde_json::to_value(city.saved().city.treasury).unwrap();
+        city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 3)
+            .unwrap();
+        let covenant = city.rent_covenant_at(cell).unwrap();
+        assert_eq!(covenant.cap_cents(), quote.gross_cents * 90 / 100);
+        let capped = city
+            .market()
+            .offer(
+                crate::homes::Address::new(cell, city.world.terrain().grid.width),
+                Tenure::Renter,
+            )
+            .unwrap();
+        assert!(capped.monthly_cost < offered);
+        assert!(capped.monthly_cost <= covenant.cap_cents() as f64 / 100.0);
+        let current_aid = capped.monthly_cost - capped.cost_for(crate::homes::Band::Lower);
+        assert!(current_aid < old_aid);
+        let expected_aid =
+            crate::rent_assistance::aid(Help::Full, capped.monthly_cost, city.incomes());
+        assert_eq!(round(current_aid * 100.0), round(expected_aid * 100.0));
+        assert!(city.household_month(renter).unwrap().home_cost <= ordinary);
+        assert_eq!(
+            serde_json::to_value(city.saved().city.treasury).unwrap(),
+            treasury
+        );
+        let signed = bytes(&city);
+        let entry = city.journal().entries().last().unwrap();
+        assert!(
+            serde_json::to_string(&entry.edit)
+                .unwrap()
+                .contains("applyRentCovenant")
+        );
+        let mut replayed = City::load(&before).unwrap();
+        assert!(replayed.redo(&entry.edit));
+        assert_eq!(bytes(&replayed), signed);
+        assert_eq!(
+            city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 3),
+            Err(CovenantRefusal::AlreadyActive)
+        );
+        assert_eq!(bytes(&city), signed);
+        let mut restored = City::load(&signed).unwrap();
+        let earlier = city.property().home_market.rent_collected();
+        while city.tick < quote.first_bill {
+            city.step().unwrap();
+            restored.step().unwrap();
+        }
+        let month = city.households().books().month;
+        assert_eq!(
+            city.property().home_market.rent_collected() - earlier,
+            month.rent + month.rent_aid
+        );
+        assert_eq!(city.households().books().sum(), 0);
+        assert_eq!(bytes(&city), bytes(&restored));
+        let expiry = covenant.expires_at();
+        while city.tick < expiry - 1 {
+            city.step().unwrap();
+            restored.step().unwrap();
+        }
+        assert_eq!(city.rent_covenant_at(cell), Some(covenant));
+        city.step().unwrap();
+        restored.step().unwrap();
+        assert_eq!(bytes(&city), bytes(&restored));
+        assert!(city.rent_covenant_at(cell).is_none());
+        assert!(city.saved().city.rent_covenants.is_empty());
+    }
+
+    #[test]
+    fn covenant_save_rejects_duplicate_impossible_term_or_replaced_identity() {
+        let (mut city, cell, quote, _) = fixture();
+        assert!(city.saved().city.rent_covenants.is_empty());
+        city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 6)
+            .unwrap();
+        for problem in 0..5 {
+            let mut save = city.saved();
+            match problem {
+                0 => {
+                    let duplicate = save.city.rent_covenants[0];
+                    save.city.rent_covenants.push(duplicate);
+                }
+                1 => save.city.rent_covenants[0].months = 2,
+                2 => save.city.rent_covenants[0].gross_cents = 0,
+                3 => save.city.rent_covenants[0].generation += 1,
+                _ => save.city.rent_covenants[0].signed_tick = city.tick + 1,
+            }
+            assert!(City::load(&serde_json::to_vec(&save).unwrap()).is_err());
+        }
+        let id = city.buildings().id_at(cell).unwrap();
+        city.tear_down(cell).unwrap();
+        assert!(city.buildings().cell_of(id).is_none());
+        assert!(city.rent_covenant_at(cell).is_none());
+        assert!(city.saved().city.rent_covenants.is_empty());
+        assert!(City::load(&bytes(&city)).is_ok());
     }
 }

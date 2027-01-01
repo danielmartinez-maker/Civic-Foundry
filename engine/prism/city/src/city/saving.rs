@@ -230,6 +230,7 @@ impl City {
             inspections: self.inspections.saved(|id| names.contains(id)),
             rent_assistance: self.rent_assistance.saved(),
             rent_limit: self.rent_limit.saved(),
+            rent_covenants: self.rent_limit.saved_covenants(),
             heritage: self.heritage.saved(self.world.terrain().grid.width),
             rescue: self.rescue.saved(),
             press: self.press.saved(),
