@@ -118,6 +118,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         Some("opinion"),
         "approval mayor election vote satisfied opponent candidate council",
     ),
+    (
+        "Who finds nothing",
+        "city",
+        Some("unmatched"),
+        "jobs unemployed homeless homes shortage reach full schools services why",
+    ),
     ("Goals", "city", Some("goals"), "aims achievements"),
     (
         "Grants",

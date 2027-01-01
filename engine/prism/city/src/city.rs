@@ -44,7 +44,9 @@ use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
-use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
+use crate::coverage::{
+    Access, Classes, Enrollment, Reach, Streets, Unserved, Work, access, schooling,
+};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::definitions::{Definitions, ModError};
@@ -1355,6 +1357,8 @@ pub struct City {
     high_schooling: Option<Schooling>,
     /// What facilities do for how much need, by cell. Unknown until it is measured.
     work: HashMap<usize, Work>,
+    /// What each department but schools did not get done, as last measured.
+    unserved: Vec<(Department, Unserved)>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
     supply: Shared<Supply>,
@@ -1708,6 +1712,7 @@ impl City {
             school_runs,
             high_schooling: None,
             work: HashMap::new(),
+            unserved: Vec::new(),
             generated_waste: saved.generated_waste,
             passes: Passes::default().into(),
             supply: Shared::from(Supply {
@@ -2421,7 +2426,11 @@ impl City {
         );
         let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
-        let (access, mut work) = access(
+        let Reach {
+            access,
+            mut work,
+            unserved,
+        } = access(
             &self.cores,
             streets,
             &self.services,
@@ -2440,6 +2449,7 @@ impl City {
         work.extend(enrollment.work);
         work.extend(high_schools.work);
         self.work = work;
+        self.unserved = unserved;
         self.high_schooling = Some(high_schools.report);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
@@ -3392,6 +3402,12 @@ impl City {
     /// measured.
     pub fn work_at(&self, cell: usize) -> Option<Work> {
         self.work.get(&cell).copied()
+    }
+
+    /// What each department but schools did not get done and why, as last measured. Empty in a
+    /// city that was just loaded.
+    pub fn unserved(&self) -> &[(Department, Unserved)] {
+        &self.unserved
     }
 
     fn do_set_funding(&mut self, department: Department, percent: f64) -> f64 {

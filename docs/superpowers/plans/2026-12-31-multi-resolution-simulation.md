@@ -66,9 +66,10 @@ The next two were part of phase 1. They come here because flows change how much 
 
 ## Phase 5 — SIM-05: Matching
 
-- [ ] `matching.rs`: seekers, places with room, a cost and who comes first. Tests: nobody over the room, nobody twice, nobody could change with another so that both gain, the same in any order of input.
-- [ ] Services use it, then jobs, then homes, each compared with before.
-- [ ] Panels say how many found nothing and why.
+- [x] `matching.rs`: seekers, places with room, a cost and who comes first. Tests: nobody over the room, nobody twice, nobody could change with another so that both gain, the same in any order of input.
+- [x] Services use it, with the same results as before, and then jobs, compared with before in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md#who-gets-which-job).
+- [x] Homes do not use it. Those who need one the most choose first, and each takes the best that is left. With that order nobody could change with another so that both gain, so there is nothing to win. `nobody_is_passed_over_by_those_who_choose_later` checks it.
+- [x] The city panel says how many found nothing and why.
 
 ## Phase 6 — SIM-04: Spreading
 

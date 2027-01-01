@@ -43,26 +43,76 @@ impl Place {
     }
 }
 
-/// How good the cluster around a firm is, from 0 to 1. The firm itself does not count.
-pub fn strength<'a>(firm: &Place, others: impl Iterator<Item = &'a Place>) -> f64 {
-    if !can_cluster(firm.sector) {
-        return 0.0;
+/// Open firms that can cluster, by where they are, so that nobody has to look at all of them.
+#[derive(Clone, Debug, Default)]
+pub struct Trades {
+    /// By trade and square of the map, as wide as firms can be of use. In the order of their
+    /// numbers.
+    squares: BTreeMap<(Sector, usize, usize), Vec<Place>>,
+}
+
+impl Trades {
+    pub fn of(places: impl IntoIterator<Item = Place>) -> Self {
+        let mut trades = Self::default();
+        for place in places {
+            trades.add(place);
+        }
+        trades
     }
-    let others = others.filter(|it| it.sector == firm.sector && it.number != firm.number);
-    clamp01(others.map(|it| firm.nearness(it)).sum::<f64>() / ENOUGH)
+
+    pub fn add(&mut self, place: Place) {
+        if !can_cluster(place.sector) {
+            return;
+        }
+        let [column, row] = square_of(&place);
+        let here = self.squares.entry((place.sector, column, row)).or_default();
+        let at = here.partition_point(|it| it.number < place.number);
+        here.insert(at, place);
+    }
+
+    /// The other firms of its trade that are of use to a firm, in the order of their numbers, and
+    /// how near they are.
+    fn near(&self, firm: &Place) -> Vec<(&Place, f64)> {
+        let [column, row] = square_of(firm);
+        let mut near = Vec::new();
+        for row in row.saturating_sub(1)..=row + 1 {
+            for column in column.saturating_sub(1)..=column + 1 {
+                let here = self.squares.get(&(firm.sector, column, row));
+                let here = here.into_iter().flatten();
+                let others = here.filter(|it| it.number != firm.number);
+                let others = others.map(|it| (it, firm.nearness(it)));
+                near.extend(others.filter(|it| it.1 > 0.0));
+            }
+        }
+        // The sum of many numbers depends on their order.
+        near.sort_unstable_by_key(|it| it.0.number);
+        near
+    }
+
+    /// How good the cluster around a firm is, from 0 to 1. The firm itself does not count.
+    pub fn strength(&self, firm: &Place) -> f64 {
+        if !can_cluster(firm.sector) {
+            return 0.0;
+        }
+        let near = self.near(firm);
+        clamp01(near.iter().fold(0.0, |sum, it| sum + it.1) / ENOUGH)
+    }
+
+    /// The strength for each firm that has any.
+    pub fn strengths(&self) -> BTreeMap<FirmNumber, f64> {
+        let all = self.squares.values().flatten();
+        let strengths = all.map(|it| (it.number, self.strength(it)));
+        strengths.filter(|it| it.1 > 0.0).collect()
+    }
+}
+
+fn square_of(place: &Place) -> [usize; 2] {
+    [place.column, place.row].map(|it| it / REACH as usize)
 }
 
 /// How much more a firm makes there, from 1.
 pub fn boost(strength: f64) -> f64 {
     1.0 + GAIN * strength
-}
-
-/// The strength for each firm that has any.
-pub fn strengths(places: &[Place]) -> BTreeMap<FirmNumber, f64> {
-    let strengths = places
-        .iter()
-        .map(|it| (it.number, strength(it, places.iter())));
-    strengths.filter(|it| it.1 > 0.0).collect()
 }
 
 /// Firms of one trade, each of which has another one in reach.
@@ -76,29 +126,29 @@ pub struct Cluster {
 }
 
 /// The largest first.
-pub fn clusters(places: &[Place]) -> Vec<Cluster> {
-    let strengths = strengths(places);
-    let mut left: Vec<&Place> = places
-        .iter()
+pub fn clusters(trades: &Trades) -> Vec<Cluster> {
+    let strengths = trades.strengths();
+    let mut left: BTreeMap<FirmNumber, &Place> = trades
+        .squares
+        .values()
+        .flatten()
         .filter(|it| strengths.contains_key(&it.number))
+        .map(|it| (it.number, it))
         .collect();
-    left.sort_by_key(|it| it.number);
     let mut clusters = Vec::new();
-    while !left.is_empty() {
-        let mut found = vec![left.remove(0)];
+    while let Some((_, first)) = left.pop_first() {
+        let mut found = vec![first];
         let mut next = 0;
         while let Some(&firm) = found.get(next) {
-            let is_near = |it: &&Place| it.sector == firm.sector && firm.nearness(it) > 0.0;
-            let (near, far) = left.into_iter().partition::<Vec<_>, _>(is_near);
-            found.extend(near);
-            left = far;
+            let near = trades.near(firm);
+            found.extend(near.iter().filter_map(|(it, _)| left.remove(&it.number)));
             next += 1;
         }
         let mut firms: Vec<_> = found.iter().map(|it| it.number).collect();
         firms.sort_unstable();
         let sum: f64 = firms.iter().map(|it| strengths[it]).sum();
         clusters.push(Cluster {
-            sector: found[0].sector,
+            sector: first.sector,
             strength: sum / firms.len() as f64,
             firms,
         });
@@ -131,7 +181,9 @@ mod tests {
     #[test]
     fn firms_of_one_trade_help_each_other_if_they_are_near() {
         let of = |columns: &[usize]| {
-            strengths(&row(Sector::Machinery, columns)).remove(&FirmNumber::new(1))
+            Trades::of(row(Sector::Machinery, columns))
+                .strengths()
+                .remove(&FirmNumber::new(1))
         };
         assert_eq!(of(&[0]), None);
         assert_eq!(of(&[0, 10]), None);
@@ -149,15 +201,52 @@ mod tests {
             at(3, Sector::Retail, 2),
             at(4, Sector::Retail, 3),
         ];
-        assert!(strengths(&mixed).is_empty());
+        let mixed = Trades::of(mixed);
+        assert!(mixed.strengths().is_empty());
         assert!(clusters(&mixed).is_empty());
+    }
+
+    /// What `Trades::strength` must find, by looking at everyone.
+    fn one_by_one(firm: &Place, others: &[Place]) -> f64 {
+        let others = others.iter();
+        let others = others.filter(|it| it.sector == firm.sector && it.number != firm.number);
+        clamp01(others.map(|it| firm.nearness(it)).sum::<f64>() / ENOUGH)
+    }
+
+    #[test]
+    fn near_firms_are_found_as_if_everyone_looked_at_all() {
+        use prism_world::random::SeededRandom;
+
+        let mut random = SeededRandom::new(4);
+        let mut some = 0;
+        for _ in 0..60 {
+            let sectors = [Sector::Machinery, Sector::SteelMetals, Sector::Retail];
+            let mut places: Vec<_> = (1..=60)
+                .map(|number| Place {
+                    row: random.next_below(50),
+                    ..at(number, sectors[random.next_below(3)], random.next_below(50))
+                })
+                .collect();
+            let trades = Trades::of(places.iter().copied());
+            places.sort_by_key(|it| it.number);
+            for place in &places {
+                let expected = if can_cluster(place.sector) {
+                    one_by_one(place, &places)
+                } else {
+                    0.0
+                };
+                assert_eq!(trades.strength(place), expected);
+                some += usize::from(expected > 0.0 && expected < 1.0);
+            }
+        }
+        assert!(some > 1_000, "{some}");
     }
 
     #[test]
     fn clusters_are_chains_of_near_firms() {
         // The first is too far from the third, but the second is near both.
         let mut places = row(Sector::Machinery, &[0, 7, 14, 40, 41, 80]);
-        let found = clusters(&places);
+        let found = clusters(&Trades::of(places.iter().copied()));
         let firms: Vec<Vec<_>> = found
             .iter()
             .map(|it| it.firms.iter().map(|it| it.get()).collect())
@@ -165,9 +254,9 @@ mod tests {
         assert_eq!(firms, [vec![1, 2, 3], vec![4, 5]]);
         // The order in which firms come does not matter.
         places.reverse();
-        assert_eq!(clusters(&places), found);
+        assert_eq!(clusters(&Trades::of(places.iter().copied())), found);
         // Without the one in the middle, the cluster is gone.
         places.retain(|it| it.number != FirmNumber::new(2));
-        assert_eq!(clusters(&places).len(), 1);
+        assert_eq!(clusters(&Trades::of(places.iter().copied())).len(), 1);
     }
 }

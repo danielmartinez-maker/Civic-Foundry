@@ -288,3 +288,25 @@ On 2026-12-31, for SIM-01. The city of 405,000 people from above with 113,920 ju
 | Mean tick, ms | 765 | 767 | 759 |
 
 The differences are chance. So 4,000 junctions can be watched. More were not measured.
+
+## Who gets which job
+
+Until now, healthy firms chose one after another, each the workers nearest to it, and took them from firms next door. With [SIM-05](superpowers/plans/2026-12-31-multi-resolution-simulation.md), those who are nearest to each other come together first. Means of the last two thirds of each run, in grown cities:
+
+| City | Ticks | Median commute, before → after | Without work | Trips not made | On foot or by bicycle |
+| --- | --- | --- | --- | --- | --- |
+| 11,300 people | 900 | 321 → 184 ticks | 4,054 → 2,932 | 35 → 22 % | 48 → 65 % |
+| The same | 6,000 | 486 → 299 ticks | 3,623 → 3,212 | 26 → 20 % | 52 → 60 % |
+| 47,900 people | 240 | 503 → 459 ticks | 16,559 → 15,378 | 40 → 34 % | 44 → 49 % |
+| 47,700 people | 240 | 460 → 408 ticks | 18,667 → 16,761 | 45 → 40 % | 39 → 45 % |
+
+This is meant to change how cities develop, so the limits for traffic flows do not apply. After 6,000 ticks, the small city has 12,250 people instead of 11,600 on average, and 627 open firms instead of 383.
+
+A new city of 400,000 people opens all of its 44,645 firms in one tick. Each founder asked who would still be without work, which matched the whole city again. Now only what a new firm changes is matched. Founders also counted all firms, and firms looked at all others for their clusters; both are faster with the same results.
+
+| The slowest tick when 44,645 firms open, 4 threads | |
+| --- | --- |
+| Before | 658 s |
+| After | 6.5 s |
+
+Earlier measurements of this city ended before that tick and did not show it.
