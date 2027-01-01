@@ -659,6 +659,31 @@ impl App {
         }
     }
 
+    /// Reserves or releases a corridor for utilities, if its parcel is still the one shown.
+    fn change_corridor(&mut self, at: usize, button: &Element, is_reserved: bool) {
+        let Some(expected) = button.get_attribute("data-parcel") else {
+            return;
+        };
+        let result = if is_reserved {
+            self.city
+                .reserve_utility_corridor(at, &expected)
+                .map(|()| "Municipal utility corridor reserved.".to_owned())
+        } else {
+            self.city
+                .release_utility_corridor(at, &expected)
+                .map(|()| "Municipal utility corridor released.".to_owned())
+        }
+        .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
+        let focus = &["#utility-corridor-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -667,27 +692,7 @@ impl App {
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
         if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
-            let Some(expected) = button.get_attribute("data-parcel") else {
-                return;
-            };
-            let result = if name == "reserve-utility-corridor" {
-                self.city
-                    .reserve_utility_corridor(at, &expected)
-                    .map(|()| "Municipal utility corridor reserved.".to_owned())
-            } else {
-                self.city
-                    .release_utility_corridor(at, &expected)
-                    .map(|()| "Municipal utility corridor released.".to_owned())
-            }
-            .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
-            let focus = &["#utility-corridor-heading"];
-            if result.is_ok() {
-                self.after_edit(result, focus);
-            } else {
-                self.tell(result);
-                self.show_inspector();
-                focus_first(focus);
-            }
+            self.change_corridor(at, button, name == "reserve-utility-corridor");
         } else if name == "review-assessment" {
             let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
                 .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
