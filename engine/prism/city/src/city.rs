@@ -278,6 +278,7 @@ mod reserve_fund;
 mod reversals;
 mod saving;
 mod seasons;
+pub mod service_tunnels;
 mod sewage_charges;
 mod shelters;
 mod shortages;

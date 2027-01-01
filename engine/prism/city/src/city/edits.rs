@@ -245,6 +245,7 @@ edits! {
     LeaseFields lease_fields do_lease_fields(crops: Crops) -> ();
     WaterFields water_fields do_water_fields(are_watered: bool) -> ();
     CutWoods cut_woods do_cut_woods(cutting: Cutting) -> ();
+    KeepServiceTunnels keep_service_tunnels do_keep_service_tunnels(are_kept: bool) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

@@ -591,6 +591,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "about licenses authors libraries terms made by",
     ),
     (
+        "Service tunnels",
+        "city",
+        Some("service-tunnels"),
+        "underground pipes cables repair crews maintenance breakdown",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

@@ -94,6 +94,7 @@ pub mod room_tax;
 pub mod rows;
 pub mod seasons;
 pub mod sectors;
+pub mod service_tunnels;
 pub mod sewage;
 pub mod shortages;
 pub mod slumps;

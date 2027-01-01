@@ -22,8 +22,8 @@ use prism_game::panels::{
     family_doctors, fields, fire_aid, flood_insurance, floods, flu, goals, grants, groundwater,
     hearings, image_campaign, inspections, internet, justice, loan_guarantees, long_illness,
     medicines, mods, nightlife, opinion, oversight, park_lights, park_programs, petitions,
-    promises, protests, reconstruction, referendum, reputation, reversals, step_free, storms,
-    street_trees, taxis, unmatched, wage_tax, warnings, weather, woods,
+    promises, protests, reconstruction, referendum, reputation, reversals, service_tunnels,
+    step_free, storms, street_trees, taxis, unmatched, wage_tax, warnings, weather, woods,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -276,6 +276,10 @@ impl App {
         );
         page::write("[data-fields-status]", &fields::status(&self.city));
         page::write("[data-woods-status]", &woods::status(&self.city));
+        page::write(
+            "[data-service-tunnels-status]",
+            &service_tunnels::status(&self.city),
+        );
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));

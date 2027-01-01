@@ -95,6 +95,7 @@ use crate::research::SavedResearch;
 use crate::reserve_fund::SavedReserveFund;
 use crate::reversals::SavedReversals;
 use crate::school_runs::SavedSchoolRun;
+use crate::service_tunnels::SavedServiceTunnels;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::social_tariff::SocialTariff;
@@ -421,6 +422,9 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if there never were any tunnels for crews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tunnels: Option<SavedServiceTunnels>,
     /// Absent if nobody cuts wood and all has grown back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub woods: Option<SavedWoods>,
@@ -1934,6 +1938,7 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub service_tunnels: Option<SavedServiceTunnels>,
     pub woods: Option<SavedWoods>,
     pub fields: Option<SavedFields>,
     pub debt_advice: Option<SavedDebtAdvice>,
@@ -2361,6 +2366,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        service_tunnels: save.service_tunnels,
         woods: save.woods,
         fields: save.fields,
         debt_advice: save.debt_advice,

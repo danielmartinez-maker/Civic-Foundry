@@ -3533,6 +3533,34 @@ def check_land_use() -> None:
         expect(page.get_by_test_id("fields")).to_have_value("grain")
 
 
+def check_offline() -> None:
+    """Once it is open, the game needs no network, and it never asks anyone else for anything."""
+    asked: list[str] = []
+    with open_game(start="play-living", prepare=lambda page: page.on("request", lambda it: asked.append(it.url))) as game:
+        page = game.page
+        home = page.url.split("/", 3)[:3]
+        game.call("setSpeed", 0)
+        page.wait_for_function("() => !document.querySelector('#loading')")
+        page.wait_for_timeout(1500)
+        strangers = [it for it in asked if it.split("/", 3)[:3] != home and not it.startswith(("data:", "blob:"))]
+        assert asked and not strangers, strangers
+        asked.clear()
+        page.context.set_offline(True)
+        page.unroute_all()
+        for name in ["city", "economy", "housing", "budget"]:
+            page.get_by_test_id(f"tab-{name}").click()
+        page.get_by_test_id("tab-city").click()
+        page.get_by_test_id("service-tunnels").select_option("dug")
+        expect(page.locator("#notification")).to_contain_text("The city digs tunnels")
+        game.step(120)
+        expect(page.get_by_test_id("service-tunnels-status")).to_contain_text("of the tunnels are ready")
+        save = game.save()
+        game.load(save)
+        assert game.save()["serviceTunnels"]["areKept"] is True
+        left = [it for it in asked if not it.startswith(("data:", "blob:"))]
+        assert not left, left
+
+
 def check_wages_and_names() -> None:
     """A tax on wages, wages of apprentices, a campaign and a rule on debt, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4249,6 +4277,7 @@ def main() -> None:
     check_internet()
     check_taxis()
     check_wages_and_names()
+    check_offline()
     check_land_use()
     check_fire_aid()
     check_loan_guarantees()

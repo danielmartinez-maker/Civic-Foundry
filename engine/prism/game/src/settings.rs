@@ -524,6 +524,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Cutting::None, "Nobody cuts wood in the forests of the city.";
         "careful" = Cutting::Careful, "The city has some trees cut, so that as many grow back.";
         "heavy" = Cutting::Heavy, "The city has many trees cut.";),
+    setting!("service-tunnels", "Service tunnels", |city| city.service_tunnels().are_kept(), City::keep_service_tunnels,
+        "none" = false, "The city looks after no tunnels for crews.";
+        "dug" = true, "The city digs tunnels, so that crews reach pipes and cables sooner.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

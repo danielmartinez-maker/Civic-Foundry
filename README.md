@@ -237,6 +237,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - A network for **fast internet** lets office workers stay at home on some days, and offices earn more. See [Fast internet](docs/UTL02_INTERNET.md).
 - **Taxis** help people who have no car or find no place to park, and fill the streets. See [Taxis](docs/MOB01_TAXIS.md).
+- **Service tunnels** let crews repair power stations and water plants in half the time. See [Service tunnels](docs/SUB05_SERVICE_TUNNELS.md).
 - **Leased fields and timber** bring money from empty land. Soil wears out and forests grow back. See [Leased fields and timber](docs/RES01_FIELDS.md).
 - **Plans for debts**: the city adds to what households pay back, so that fewer lose their home. See [Plans to pay debts back](docs/REA02_DEBT_PLANS.md).
 - A **rule on debt** makes bonds cheaper for a city that promises to owe less. See [A rule on debt](docs/GOV04_DEBT_RULE.md).

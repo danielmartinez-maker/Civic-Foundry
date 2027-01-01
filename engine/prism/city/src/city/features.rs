@@ -76,6 +76,7 @@ features! {
     deadlines: crate::deadlines::Deadlines,
     internet: crate::internet::Internet,
     taxis: crate::taxis::Taxis,
+    service_tunnels: crate::service_tunnels::ServiceTunnels,
     woods: crate::woods::Woods,
     fields: crate::fields::Fields,
     debt_advice: crate::debt_advice::DebtAdvice,

@@ -236,6 +236,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Leased fields and timber.** `fields` has the `crops`, `none`, `grain` or `rotation`, the `fertility` from 0.4 to 1, `areWatered` if it is true, and what the city `earned` in the last month. `woods` has the `cutting`, `none`, `careful` or `heavy`, the `stock` of trees from 0.05 to 1, and the same. A city without either leaves them out. See [Leased fields and timber](RES01_FIELDS.md).
 
+<a id="service-tunnels"></a>
+
+**Service tunnels.** `serviceTunnels` has whether the city looks after them, `areKept`, and how much is `dug`, from 0 to 1. Cities that never had any leave it out. See [Service tunnels](SUB05_SERVICE_TUNNELS.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).

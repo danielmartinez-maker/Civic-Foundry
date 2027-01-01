@@ -93,6 +93,7 @@ pub mod reserve_fund;
 pub mod reversals;
 pub mod school_runs;
 pub mod sectors;
+pub mod service_tunnels;
 pub mod sewage_charges;
 pub mod shelters;
 pub mod social_tariff;
