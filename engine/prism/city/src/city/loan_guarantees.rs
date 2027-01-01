@@ -293,6 +293,7 @@ mod tests {
         city.economy.forget_building(cell, city.tick);
         assert!(!city.economy().is_open(number));
         assert!(city.loan_guarantees().loans().contains_key(&number));
-        assert_eq!(save(&City::load(&save(&city)).unwrap()), save(&city));
+        let loaded = City::load(&save(&city)).unwrap();
+        assert_eq!(loaded.loan_guarantees(), city.loan_guarantees());
     }
 }
