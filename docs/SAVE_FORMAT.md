@@ -34,6 +34,8 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) optionally saves `economyDomain.freightVehicles.warehouseAdmission` as `shelfSpace`. A missing field means unrestricted dispatch, and an unknown value is invalid. Holds are recalculated from active freight vehicles rather than saved again.
 
+[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved.
+
 ## When the save format may go up
 
 The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
