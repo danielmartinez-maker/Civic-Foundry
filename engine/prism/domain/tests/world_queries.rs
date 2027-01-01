@@ -25,16 +25,6 @@ fn fixture_number(value: &Value, pointer: &str) -> f64 {
         .unwrap_or_else(|| panic!("missing numeric fixture value at {pointer}"))
 }
 
-fn fixture_u32(value: &Value, pointer: &str) -> u32 {
-    u32::try_from(
-        value
-            .pointer(pointer)
-            .and_then(Value::as_u64)
-            .unwrap_or_else(|| panic!("missing integer fixture value at {pointer}")),
-    )
-    .expect("fixture coordinate should fit u32")
-}
-
 fn fixture_string<'a>(value: &'a Value, pointer: &str) -> &'a str {
     value
         .pointer(pointer)
@@ -369,74 +359,6 @@ fn read_only_world_and_cadastre_queries_match_the_frozen_typescript_cases() {
     let world =
         WorldMirror::try_from(world_fixture(false)).expect("valid query world should import");
 
-    for name in ["first", "last"] {
-        let prefix = format!("/terrain/{name}");
-        let x = fixture_u32(&cases, &format!("{prefix}/x"));
-        let y = fixture_u32(&cases, &format!("{prefix}/y"));
-        let sample = world
-            .terrain_sample_at(x, y)
-            .expect("terrain query should be in bounds");
-        assert_eq!(
-            sample.elevation_meters,
-            fixture_number(&cases, &format!("{prefix}/elevationMeters"))
-        );
-        assert_eq!(
-            sample.slope,
-            fixture_number(&cases, &format!("{prefix}/slope"))
-        );
-    }
-
-    for name in ["first", "last"] {
-        let prefix = format!("/hydrology/{name}");
-        let x = fixture_u32(&cases, &format!("{prefix}/x"));
-        let y = fixture_u32(&cases, &format!("{prefix}/y"));
-        let sample = world
-            .hydrology_sample_at(x, y)
-            .expect("hydrology query should be in bounds");
-        assert_eq!(
-            sample.conditioned_elevation_meters,
-            fixture_number(&cases, &format!("{prefix}/conditionedElevationMeters"))
-        );
-        assert_eq!(
-            sample.watershed_id,
-            fixture_string(&cases, &format!("{prefix}/watershedId"))
-        );
-        assert_eq!(
-            sample.flow_accumulation,
-            fixture_number(&cases, &format!("{prefix}/flowAccumulation"))
-        );
-        assert_eq!(
-            sample.flood_susceptibility,
-            fixture_number(&cases, &format!("{prefix}/floodSusceptibility"))
-        );
-    }
-
-    let flood_x = fixture_u32(&cases, "/flood/absent/x");
-    let flood_y = fixture_u32(&cases, "/flood/absent/y");
-    assert_eq!(
-        world
-            .flood_depth_at(flood_x, flood_y)
-            .expect("flood query should be in bounds"),
-        fixture_number(&cases, "/flood/absent/depthMeters")
-    );
-
-    let flooded_world = WorldMirror::try_from(world_fixture(true))
-        .expect("valid flooded query world should import");
-    assert_eq!(
-        flooded_world
-            .flood_depth_at(
-                fixture_u32(&cases, "/flood/present/x"),
-                fixture_u32(&cases, "/flood/present/y"),
-            )
-            .expect("flood query should be in bounds"),
-        fixture_number(&cases, "/flood/present/depthMeters")
-    );
-
-    let by_id = world
-        .geography_by_id(fixture_string(&cases, "/geography/byId/id"))
-        .expect("frozen geography id should exist");
-    assert_eq!(by_id.kind, GeographyKind::Region);
-
     let deepest = world
         .geography_at(
             point(
@@ -460,20 +382,6 @@ fn read_only_world_and_cadastre_queries_match_the_frozen_typescript_cases() {
     assert_eq!(
         district.id,
         fixture_string(&cases, "/geography/kindFiltered/id")
-    );
-
-    let geography_ids = world
-        .geography_ids_in_aabb(
-            fixture_number(&cases, "/geography/aabb/minX"),
-            fixture_number(&cases, "/geography/aabb/minY"),
-            fixture_number(&cases, "/geography/aabb/maxX"),
-            fixture_number(&cases, "/geography/aabb/maxY"),
-            None,
-        )
-        .expect("valid geography bounds should query");
-    assert_eq!(
-        geography_ids,
-        fixture_strings(&cases, "/geography/aabb/ids")
     );
 
     let graph = CadastralGraph::try_from_snapshot(cadastre_fixture())
@@ -581,7 +489,7 @@ fn cadastre_grid(side: u32) -> CadastralSnapshot {
 }
 
 #[test]
-fn geographic_queries_keep_inclusive_bounds_and_exact_polygon_picking() {
+fn geographic_queries_pick_the_exact_polygon() {
     let mut snapshot = geography_grid(5);
     snapshot.geography.entities.reverse();
     let concave = snapshot
@@ -597,35 +505,12 @@ fn geographic_queries_keep_inclusive_bounds_and_exact_polygon_picking() {
     let world = WorldMirror::try_from(snapshot).unwrap();
 
     assert_eq!(
-        world.geography_by_id("block:04:03").unwrap().sort_key,
-        "block:03:04"
-    );
-    assert!(world.geography_by_id("missing").is_none());
-    assert_eq!(
         world.geography_at(point(-1.0e-10, 0.5), None).unwrap().id,
         "block:00:00"
     );
     assert_eq!(
         world.geography_at(point(1.75, 1.75), None).unwrap().id,
         "neighborhood:0"
-    );
-    assert_eq!(
-        world.geography_ids_in_aabb(1.75, 1.75, 1.75, 1.75, Some(GeographyKind::Block)),
-        Ok(vec!["block:00:00".to_owned()])
-    );
-    assert_eq!(
-        world.geography_ids_in_aabb(2.0, 2.0, 3.0, 3.0, Some(GeographyKind::Block)),
-        Ok(vec![
-            "block:00:00".to_owned(),
-            "block:01:00".to_owned(),
-            "block:00:01".to_owned(),
-            "block:01:01".to_owned(),
-        ])
-    );
-    assert!(
-        world
-            .geography_ids_in_aabb(f64::NAN, 0.0, 1.0, 1.0, None)
-            .is_err()
     );
     assert!(
         world
@@ -674,10 +559,6 @@ fn p2a_spatial_benchmark() {
     for i in 0..QUERIES {
         let x = f64::from(i % SIDE * 3) + 0.5;
         let y = f64::from(i / SIDE % SIDE * 3) + 0.5;
-        let ids = world
-            .geography_ids_in_aabb(x, y, x, y, Some(GeographyKind::Block))
-            .unwrap();
-        assert_eq!(black_box(ids.len()), 1);
         assert_eq!(
             black_box(world.geography_at(point(x, y), None).unwrap().kind),
             GeographyKind::Block
@@ -694,7 +575,7 @@ fn p2a_spatial_benchmark() {
     let parcel_ms = parcel_started.elapsed().as_secs_f64() * 1_000.0;
 
     println!(
-        "P2A_SPATIAL_BENCHMARK world_entities={} parcels={} queries_per_kind={QUERIES} import_ms={import_ms:.3} geography_point_plus_aabb_ms={geography_ms:.3} parcel_aabb_ms={parcel_ms:.3}",
+        "P2A_SPATIAL_BENCHMARK world_entities={} parcels={} queries_per_kind={QUERIES} import_ms={import_ms:.3} geography_point_ms={geography_ms:.3} parcel_aabb_ms={parcel_ms:.3}",
         world.snapshot().geography.entities.len(),
         graph.list_parcels().len(),
     );

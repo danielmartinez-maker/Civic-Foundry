@@ -3,6 +3,9 @@
 /// The largest integer that JavaScript holds exactly along with its neighbors.
 pub const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
+/// The same as a whole number.
+pub(crate) const JS_MAX_SAFE_INTEGER_U64: u64 = 9_007_199_254_740_991;
+
 /// The sum of the values in order. Without any it is 0, while `Iterator::sum` gives -0.
 #[must_use]
 pub fn total(values: impl IntoIterator<Item = f64>) -> f64 {

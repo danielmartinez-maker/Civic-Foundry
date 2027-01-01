@@ -148,7 +148,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
 | Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
 | Fitting new parcels to the ones a city has | `domain/src/cadastre/resurvey.rs` | `simulation/land/LegacyCadastreRebuildService.ts` |
-| Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Parcel split, merge and easement | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
 | Junctions, carriageways, turns and banned left turns | `city/src/network.rs` | `simulation/transportation/` (adapters and `TurnMovementBuilder.ts`) |
 | Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |

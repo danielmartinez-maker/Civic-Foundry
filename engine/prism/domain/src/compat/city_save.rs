@@ -12,12 +12,11 @@ use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
-use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
 use crate::chronicle::SavedChronicle;
 use crate::community::SavedCommunity;
-use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
+use crate::compat::envelope::{P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
 use crate::credit_history::SavedCreditHistory;
@@ -46,6 +45,7 @@ use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
+use crate::js_math::JS_MAX_SAFE_INTEGER_U64;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::justice::SavedJustice;
 use crate::leaving::SavedLeaving;
@@ -1975,11 +1975,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             message: "invalid treasury.roadAppropriation".into(),
         });
     }
-    let mirror = DecodedP2AEnvelope {
-        world: save.world,
-        cadastre: save.urban_fabric,
-    }
-    .try_into()?;
+    let mirror = P2AMirror::new(save.world, save.urban_fabric)?;
     let earthworks = read_earthworks(marker, save.terrain_sculpting, &mirror)?;
     let private_car_left_turn_bans = since(
         marker,
