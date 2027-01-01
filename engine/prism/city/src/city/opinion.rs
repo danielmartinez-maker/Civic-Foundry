@@ -150,14 +150,18 @@ impl City {
     fn ask_everyone(&self) -> Poll {
         let parks = self.park_access();
         let mut poll = Poll::default();
+        let homes: Vec<_> = self.households.housed().keys().copied().collect();
+        let satisfied = self
+            .cores
+            .each(&homes, |&home| self.satisfaction(home, &parks));
+        let mut homes = homes.iter().zip(satisfied).peekable();
         for group in self.households.groups() {
             let (home, who) = (group.home, group.people);
             poll.people += who.count();
-            // Groups in the same homes come one after another.
-            let satisfaction = match poll.groups.last() {
-                Some(&(before, _, _, it)) if before == home => it,
-                _ => self.satisfaction(home, &parks),
-            };
+            // Both are in the order of homes, and groups in the same one come one after another.
+            while homes.next_if(|(it, _)| **it < home).is_some() {}
+            let satisfaction = homes.peek().filter(|(it, _)| **it == home);
+            let satisfaction = satisfaction.expect("people live there").1;
             let adults = who.count() - who.children;
             poll.groups.push((home, group.kind, adults, satisfaction));
         }

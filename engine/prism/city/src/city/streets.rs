@@ -10,7 +10,6 @@ use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
 use crate::pavement::{Pavement, Resurfacing};
-use crate::routing::StreetTime;
 use crate::storms::Storm;
 use crate::travel::USUAL_MONEY_WEIGHT;
 
@@ -139,17 +138,8 @@ impl City {
 
     /// Notes for saves how long streets take now.
     pub(super) fn look_at_streets(&mut self, effects: &[Effect]) {
-        let network = &self.network;
-        let ways = self.street_ticks.iter().zip(effects).enumerate();
-        let times = ways.map(|(way, (&ticks, effect))| {
-            let free = network.road_kind(way).free_flow_ticks();
-            StreetTime {
-                congestion: f64::max(0.0, ticks - free),
-                obstructions: effect.delay,
-                is_blocked: effect.is_closed() || effect.has_no_lanes,
-            }
-        });
-        self.routing.look(network, times);
+        self.routing
+            .look(&self.network, &self.street_ticks, effects);
     }
 
     /// How long each carriageway takes a car or bicycle, in ticks.

@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use prism_domain::travel::SavedTravel;
 
-use super::{City, Streets, sites};
-use crate::coverage::{SchoolAccess, schooling};
+use super::{City, Streets, used_lots};
+use crate::coverage::{SchoolAccess, Served, schooling};
+use crate::economy::names::FirmNumber;
+use crate::economy::names::Place;
 use crate::homes::Address;
 use crate::levels::Level;
 use crate::network::Network;
@@ -78,7 +80,13 @@ impl City {
 
     fn send_travelers(&mut self, leaving: Leaving) {
         let car_costs = self.car_costs();
-        let sites = sites(&self.buildings, self.world.terrain().grid.width);
+        let width = self.world.terrain().grid.width;
+        let shops = used_lots(&self.buildings);
+        let shops = shops.filter(|it| it.1.definition.zone == ZoneKind::Commercial);
+        let mut shops: Vec<_> = shops
+            .map(|(cell, it)| (cell, f64::from(it.definition.job_capacity)))
+            .collect();
+        shops.sort_unstable_by_key(|it| Place::of(it.0, width));
         let is_for_guests = leaving == Leaving::Guests;
         let festival = self.festivals.held(self.tick).filter(|_| is_for_guests);
         let festival = festival.map(|it| Gathering {
@@ -105,12 +113,8 @@ impl City {
         let (wanted, visits): (Vec<_>, Vec<_>) = visits.into_iter().unzip();
         let libraries: Vec<_> = visits.iter().map(|it| it.cell).collect();
         let places = Places {
-            homes: self.leaving_homes(leaving, &sites),
-            shops: sites
-                .iter()
-                .filter(|site| site.definition.zone == ZoneKind::Commercial)
-                .map(|site| (site.cell, f64::from(site.definition.job_capacity)))
-                .collect(),
+            homes: self.leaving_homes(leaving),
+            shops,
             hotels: self
                 .hotels
                 .list()
@@ -180,8 +184,8 @@ impl City {
         let guests = places.hotels.iter().map(|it| it.0);
         let people = places.events.iter().flat_map(|event| &event.people);
         let others: HashSet<_> = guests.chain(people.map(|it| it.0)).collect();
-        let leaves = |cell| leaving.has(cell) || others.contains(&cell);
-        let demand = Demand::of(&self.households, leaves);
+        let cells = self.households.cells().filter(|&cell| leaving.has(cell));
+        let demand = Demand::of(&self.households, cells.chain(others));
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
@@ -203,22 +207,14 @@ impl City {
     }
 
     /// The homes of a group, with where their residents work and learn.
-    fn leaving_homes(&self, leaving: Leaving, sites: &[Site]) -> Vec<Home> {
+    fn leaving_homes(&self, leaving: Leaving) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
         if leaving == Leaving::Guests {
             return Vec::new();
         }
         let offices = self.offices();
-        let firms: BTreeMap<_, _> = self
-            .economy
-            .firms()
-            .map(|firm| (firm.number.get(), firm.cell))
-            .collect();
         let mut work: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        for (cell, jobs) in self.households.jobs() {
-            if !leaving.has(cell) {
-                continue;
-            }
+        for cell in self.households.cells().filter(|&cell| leaving.has(cell)) {
             let people = self.households.people_at(cell);
             let home = Home {
                 cell,
@@ -226,9 +222,12 @@ impl City {
                 ..Home::default()
             };
             homes.insert(cell, home);
-            for &(person, job) in jobs {
+            for &(person, job) in self.households.jobs_at(cell) {
                 let at = match job {
-                    Job::Firm(number) => firms.get(&number).copied(),
+                    Job::Firm(number) => {
+                        let firm = self.economy.firm(FirmNumber::new(number));
+                        firm.map(|firm| firm.cell)
+                    }
                     // The city does not say who works where, but nobody changes places.
                     Job::City if !offices.is_empty() => {
                         Some(offices[person as usize % offices.len()])
@@ -246,10 +245,12 @@ impl City {
         let width = self.world.terrain().grid.width;
         // By home, how many are away, and where they go.
         let names = homes.keys();
-        let names = names.map(|&cell| (Address::new(cell, width).building_id(), Away::default()));
-        let mut away: HashMap<String, Away> = names.collect();
-        for trip in self.traffic.trips() {
-            if let Some(away) = away.get_mut(&trip.origin) {
+        let names = names.map(|&cell| (cell, Address::new(cell, width).building_id()));
+        let names: BTreeMap<_, _> = names.collect();
+        let away = names.values().map(|name| (name.as_str(), Away::default()));
+        let mut away: HashMap<&str, Away> = away.collect();
+        for trip in self.traffic.trips_from(names.values()) {
+            if let Some(away) = away.get_mut(trip.origin.as_str()) {
                 away.people += trip.weight;
                 *away.to.entry(&trip.destination).or_default() += trip.weight;
             }
@@ -257,8 +258,7 @@ impl City {
         // How many of each home could still go to work or school.
         let mut there = HashMap::new();
         for home in homes.values_mut() {
-            let name = Address::new(home.cell, width).building_id();
-            let away = &away[&name];
+            let away = &away[names[&home.cell].as_str()];
             home.people = f64::max(0.0, home.people - away.people);
             there.insert(home.cell, (away, home.people));
         }
@@ -283,7 +283,7 @@ impl City {
                 home.work.push((at, people));
             }
         }
-        for (cell, school, pupils) in self.school_runs(sites) {
+        for (cell, school, pupils) in self.school_runs(|cell| leaving.has(cell)) {
             let pupils = take(cell, school, pupils, false);
             if let Some(home) = homes.get_mut(&cell)
                 && pupils > 0.0
@@ -311,36 +311,43 @@ impl City {
 
     /// Which pupils go to which school since that was last measured, if both are still there.
     pub(super) fn known_school_runs(&self) -> Option<Vec<SchoolRun>> {
+        self.known_school_runs_from(|_| true)
+    }
+
+    /// Only those from homes on cells for which `leaves` is true.
+    fn known_school_runs_from(&self, leaves: impl Fn(usize) -> bool) -> Option<Vec<SchoolRun>> {
         let homes = self.buildings.on_lots();
         let schools = self.services.of(Department::Education).into_iter();
         let schools: HashSet<_> = schools.map(|at| self.services.list()[at].cell).collect();
         let runs = self.school_runs.as_ref()?.iter().copied();
-        let known =
-            runs.filter(|(home, school, _)| homes.contains_key(home) && schools.contains(school));
+        let known = runs.filter(|&(home, school, _)| {
+            leaves(home) && homes.contains_key(&home) && schools.contains(&school)
+        });
         Some(known.collect())
     }
 
     /// The same, or who would go where if nobody measured it yet.
-    fn school_runs(&self, sites: &[Site]) -> Vec<SchoolRun> {
-        if let Some(runs) = self.known_school_runs() {
+    fn school_runs(&self, leaves: impl Fn(usize) -> bool) -> Vec<SchoolRun> {
+        if let Some(runs) = self.known_school_runs_from(leaves) {
             return runs;
         }
-        let pupils = self.households.pupils();
+        let (sites, pupils) = (self.sites(), self.households.pupils());
         let at = |site: &Site| pupils.get(&site.cell).copied().unwrap_or(0.0);
         let wants: Vec<_> = sites.iter().map(at).collect();
         let to_school = self.school_attendance.way_to_school();
         let kind = ServiceKind::ElementarySchool;
+        let places = Served::of(&self.cores, &self.streets(), &sites);
         let schools = schooling(
             &self.cores,
             self.streets(),
             &self.services,
             kind,
-            sites,
+            &places,
             &wants,
             SchoolAccess::new(to_school, &self.areas),
         );
         let mut runs = schools.runs;
-        runs.extend(self.high_schools(sites).runs);
+        runs.extend(self.high_schools(&places).runs);
         runs
     }
 
@@ -421,9 +428,8 @@ mod tests {
         let mut no_traffic = city.traffic.saved(&city.network);
         no_traffic.vehicles.clear();
         city.traffic = Traffic::load(no_traffic, &city.network).unwrap();
-        let sites = sites(&city.buildings, city.world.terrain().grid.width);
         let groups = 0..50;
-        let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
+        let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group)));
         groups.collect()
     }
 
@@ -433,10 +439,11 @@ mod tests {
         for _ in 0..300 {
             city.step().unwrap();
         }
-        let all = Demand::of(&city.households, |_| true);
+        let all = Demand::of(&city.households, city.households.cells());
         let mut compared = 0;
         for leaving in (1..=100).filter_map(Travel::leaving) {
-            let some = Demand::of(&city.households, |cell| leaving.has(cell));
+            let cells = city.households.cells().filter(|&cell| leaving.has(cell));
+            let some = Demand::of(&city.households, cells);
             let homes = city.households.housed().keys().map(|it| it.address.cell);
             for cell in homes.filter(|&cell| leaving.has(cell)) {
                 assert_eq!(some.shopping(cell), all.shopping(cell));
@@ -521,8 +528,7 @@ mod tests {
                 }
             }
         }
-        let sites = sites(&city.buildings, city.world.terrain().grid.width);
-        let runs = city.school_runs(&sites);
+        let runs = city.school_runs(|_| true);
         allowed.extend(runs.iter().map(|&(home, school, _)| (home, school)));
         // Until the next month, everyone keeps their job.
         for _ in 0..30 {
@@ -600,8 +606,7 @@ mod tests {
         }
         assert!(!on_way.is_empty());
         let all: BTreeMap<_, _> = homes(&city).into_iter().map(|it| (it.cell, it)).collect();
-        let sites = sites(&city.buildings, width);
-        for home in (0..10).flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites)) {
+        for home in (0..10).flat_map(|group| city.leaving_homes(Leaving::Homes(group))) {
             for &(at, people) in &home.work {
                 assert_eq!(people, people.round(), "a part of somebody leaves");
                 let work = all[&home.cell].work.iter().find(|it| it.0 == at).unwrap().1;
