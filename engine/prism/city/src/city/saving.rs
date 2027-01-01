@@ -245,6 +245,7 @@ impl City {
             research: self.research.saved(),
             culture: self.culture.saved(),
             utility_board: self.utility_board.saved(),
+            social_tariff: self.social_tariff,
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
             air: self.air.saved(),

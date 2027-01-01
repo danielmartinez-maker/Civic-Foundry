@@ -88,7 +88,7 @@ use crate::shelters::BedsRefusal;
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::NoSuchPrice;
 use crate::subsidies::Support as Subsidy;
-use crate::tariffs::NoSuchShare;
+use crate::tariffs::{NoSuchShare, SocialTariff};
 use crate::taxes::TaxRefusal;
 use crate::tolls::{InvalidTollRate, TollRefusal};
 use crate::transit::StopsRefusal;
@@ -323,6 +323,7 @@ edits! {
     SetMatchPrice set_match_price do_set_match_price(price: u32) -> Result<(), NoSuchPrice>;
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
     SetMinimumWage set_minimum_wage do_set_minimum_wage(wage: Option<MinimumWage>) -> ();
+    SetSocialTariff set_social_tariff do_set_social_tariff(tariff: SocialTariff) -> ();
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();

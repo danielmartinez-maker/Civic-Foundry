@@ -276,6 +276,8 @@
 
 **Ground water** — water below the city that deep wells pump and rain brings back.
 
+**Help with water bills** — a lower price of water and sewage for households with low incomes.
+
 **Step-free** — a way that people can use without steps, because of ramps, lifts and low curbs.
 
 **Building code** — what the city asks of new buildings, for example that they withstand floods and earthquakes better.

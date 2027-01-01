@@ -84,6 +84,7 @@ use crate::reversals::SavedReversals;
 use crate::school_runs::SavedSchoolRun;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
+use crate::social_tariff::SocialTariff;
 use crate::soil::SavedSoil;
 use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
@@ -416,6 +417,10 @@ pub struct SavedCity {
     /// if the mayor sets them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_board: Option<u64>,
+    /// What households with low incomes pay for water and sewage. Absent if it is as much as
+    /// others pay.
+    #[serde(default, skip_serializing_if = "SocialTariff::is_full")]
+    pub social_tariff: SocialTariff,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1844,6 +1849,7 @@ pub struct ImportedCity {
     pub reserve_fund: Option<SavedReserveFund>,
     pub opening_hours: OpeningHours,
     pub utility_board: Option<u64>,
+    pub social_tariff: SocialTariff,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2239,6 +2245,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         reserve_fund: save.reserve_fund,
         opening_hours: save.opening_hours,
         utility_board: save.utility_board,
+        social_tariff: save.social_tariff,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,
