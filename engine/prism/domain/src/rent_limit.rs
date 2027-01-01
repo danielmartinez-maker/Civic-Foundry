@@ -32,3 +32,15 @@ pub struct SavedFirstRent {
     /// The tick at which it began.
     pub from: u64,
 }
+
+/// A municipal rental covenant on one actual building generation.
+/// Ceiling and calendar expiry derive from the witnessed offer and term.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRentCovenant {
+    pub slot: u32,
+    pub generation: u32,
+    pub gross_cents: i64,
+    pub months: u8,
+    pub signed_tick: u64,
+}
