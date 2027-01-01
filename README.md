@@ -12,7 +12,7 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
-Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
+Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction; severely damaged private properties may elect two or three consecutive bills. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 

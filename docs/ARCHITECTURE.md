@@ -179,7 +179,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | The city's money | `Treasury` in `city/src/treasury.rs` | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md) |
 | Road construction spending authority | Optional integer-cent allowance follows the 50-tick accounting month in the existing Treasury. Only a paid road or bridge build counts; land-edit rollback restores it together with the cash journal. | [Road construction budget](GOV01_ROAD_APPROPRIATION.md) |
 | A month of income and bills | nobody: `budget::settle` in `city/src/budget.rs` | [Audit](GOV05_RECENT_CASH_AUDIT.md) |
-| Property assessment corrections | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
+| Property assessment corrections | Buildings keeps the approved percentage and remaining bill count on the taxable lot. The tax projection and monthly settlement read that same assessment, and the ordinary monthly collection consumes one approved bill. Demolition or replacement clears it; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
 | Tax rates | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them | [Other towns](REG04_NEIGHBORS.md) |
 | Tax on profits, subsidies | `ProfitTax`, `Subsidies` | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md) |
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |

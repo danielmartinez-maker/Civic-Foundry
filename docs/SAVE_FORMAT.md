@@ -1,6 +1,6 @@
 # Save format 2
 
-Property assessments: optional integer `buildings.items[].assessmentDiscount` records an approved correction for the next monthly collection. Missing means full ordinary assessment. See [Property assessment appeals](REA04_ASSESSMENT_APPEALS.md).
+Property assessments: optional integer `buildings.items[].assessmentDiscount` records the approved percentage. Missing means full ordinary assessment; with a discount, absent `assessmentBillsRemaining` means one pending bill. The latter field is present only for 2 or 3 pending bills, requires a 25–50% discount on an occupied private taxable property, and must fit the safe monthly calendar. A lone count, an explicit 0/1/out-of-range count, or a count attached to construction/public housing is refused. After the penultimate bill the optional count disappears; after the final bill both fields are absent. Format 2 is unchanged. See [Property assessment appeals](REA04_ASSESSMENT_APPEALS.md).
 
 New saves carry two markers:
 

@@ -501,6 +501,7 @@ impl App {
         self.show_panel();
         self.follow_equipment();
         self.follow_rental_covenant();
+        self.follow_assessment();
     }
 
     /// Writes what the open panel tells of the city. Closed ones wait until they open: in a
