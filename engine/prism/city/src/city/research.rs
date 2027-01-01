@@ -172,7 +172,10 @@ mod tests {
             record,
             "review history does not introduce a new permanent knowledge floor"
         );
-        assert_eq!(save(&City::load(&save(&restored)).unwrap()), save(&restored));
+        assert_eq!(
+            save(&City::load(&save(&restored)).unwrap()),
+            save(&restored)
+        );
     }
 
     #[test]
