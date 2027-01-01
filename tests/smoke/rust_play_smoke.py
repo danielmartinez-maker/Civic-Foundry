@@ -2161,6 +2161,50 @@ def check_floods() -> None:
         assert not closed()
 
 
+def check_new_city() -> None:
+    """Players of a running city can start another one from the menu, or change their mind."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        before = game.save()
+        menu = page.locator("#city-menu")
+        new, keep = page.get_by_test_id("new-city"), page.get_by_test_id("start-city")
+        level = page.get_by_test_id("difficulty")
+        page.locator('[data-do="menu"]').first.click()
+        expect(keep).to_have_text("Resume city")
+        expect(level).not_to_be_visible()
+
+        # Looking at the choices and picking a level change nothing.
+        new.click()
+        expect(new).not_to_be_visible()
+        expect(menu).to_contain_text("since you last saved is lost")
+        level.select_option("hard")
+        expect(page.locator("[data-difficulty-hint]")).to_contain_text("Half the money")
+        keep.click()
+        expect(menu).not_to_be_visible()
+        assert game.save() == before
+
+        page.locator('[data-do="menu"]').first.click()
+        new.click()
+        page.locator('#city-menu [data-do="play-starter"]').click()
+        expect(menu).not_to_be_visible()
+        starter = game.save()
+        assert starter["difficulty"] == "hard", starter.get("difficulty")
+        assert len(starter["roads"]["cells"]) < len(before["roads"]["cells"])
+
+        page.locator('[data-do="menu"]').first.click()
+        new.click()
+        page.locator('#city-menu [data-do="play-valley"]').click()
+        assert game.save()["world"]["scenarioId"] == "mountain-valley"
+    with open_game() as game:
+        # A level can be picked more than once before the first city starts.
+        page = game.page
+        for choice in ["hard", "easy"]:
+            page.get_by_test_id("difficulty").select_option(choice)
+        page.get_by_test_id("start-city").click()
+        assert game.save()["difficulty"] == "easy"
+
+
 def check_difficulty() -> None:
     """Players choose how hard a new city is, and the city stays like that."""
     # The usual level is what is offered, and leaves nothing in the save.
@@ -3990,6 +4034,7 @@ def main() -> None:
     check_earthquakes()
     check_air()
     check_difficulty()
+    check_new_city()
     check_slots()
     check_save_files()
     check_recording()

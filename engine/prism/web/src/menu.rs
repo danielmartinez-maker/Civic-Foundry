@@ -167,6 +167,17 @@ fn close_menu() {
     }
 }
 
+/// What the menu is open for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Visit {
+    /// The player has just opened the game and has no city yet.
+    First,
+    /// The player has a city and is taking a break.
+    Pause,
+    /// The player has a city and wants another one.
+    NewCity,
+}
+
 pub fn is_menu_open() -> bool {
     page::find::<HtmlDialogElement>(MENU).is_some_and(|it| it.open())
 }
@@ -176,7 +187,7 @@ fn focus_map() {
 }
 
 impl App {
-    pub fn open_menu(&mut self, is_first: bool) {
+    pub fn open_menu(&mut self, visit: Visit) {
         self.reset_slots();
         let has_city = self.storage.has_city();
         let load = r#"#city-menu [data-do="load-saved"]"#;
@@ -185,15 +196,29 @@ impl App {
             r#"#city-menu [data-do="recover-saved"]"#,
             !self.storage.can_recover(),
         );
-        page::set_hidden("[data-menu-level]", !is_first);
+        let (is_first, is_new) = (visit == Visit::First, visit == Visit::NewCity);
+        let is_choosing = is_first || is_new;
+        page::set_hidden("[data-menu-level]", !is_choosing);
         self.show_difficulty();
         for start in ["play-living", "play-valley", "play-market-charter"] {
-            page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_first);
+            page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_choosing);
         }
-        let intro = if is_first {
-            "Build from starter roads, explore a populated city that is already moving, or settle a river valley below a high ridge."
-        } else {
-            "Time is paused. The tutorial uses your current city and keeps your changes."
+        let new = r#"#city-menu [data-do="new-city"]"#;
+        page::set_hidden(new, visit != Visit::Pause);
+        page::set_hidden(r#"#city-menu [data-do="play-starter"]"#, !is_new);
+        for only_here in ["tutorial", "coach-transit", "coach-budget"] {
+            page::set_hidden(&format!(r#"#city-menu [data-do="{only_here}"]"#), is_new);
+        }
+        let intro = match visit {
+            Visit::First => {
+                "Build from starter roads, explore a populated city that is already moving, or settle a river valley below a high ridge."
+            }
+            Visit::Pause => {
+                "Time is paused. The tutorial uses your current city and keeps your changes."
+            }
+            Visit::NewCity => {
+                "Choose how hard the new city is and where it starts. It takes the place of the one on the map, and what you did there since you last saved is lost."
+            }
         };
         page::write("#city-menu [data-intro]", intro);
         let note = if has_city {
@@ -206,10 +231,10 @@ impl App {
         let tour = r#"#city-menu [data-do="tutorial"]"#;
         page::write(
             play,
-            if is_first {
-                "Play starter city"
-            } else {
-                "Resume city"
+            match visit {
+                Visit::First => "Play starter city",
+                Visit::Pause => "Resume city",
+                Visit::NewCity => "Keep this city",
             },
         );
         self.show_tutorial_language();
@@ -217,10 +242,10 @@ impl App {
             // Fails if it is open already.
             let _ = menu.show_modal();
         }
-        page::focus(match (is_first, has_city) {
-            (true, true) => load,
-            (true, false) => tour,
-            (false, _) => play,
+        page::focus(match visit {
+            Visit::First if has_city => load,
+            Visit::First => tour,
+            Visit::Pause | Visit::NewCity => play,
         });
     }
 
@@ -274,7 +299,8 @@ impl App {
     /// What the buttons of the menu, the lessons and the page around the map do.
     pub fn do_action(&mut self, name: &str) {
         match name {
-            "menu" => self.open_menu(false),
+            "menu" => self.open_menu(Visit::Pause),
+            "new-city" => self.open_menu(Visit::NewCity),
             "keys" => self.show_keys(),
             "apply-binding" => self.apply_binding(false),
             "reset-bindings" => self.apply_binding(true),
@@ -340,6 +366,16 @@ impl App {
                 } else {
                     let text =
                         "Could not prepare Mountain Valley. Try the starter city or load a save.";
+                    page::write("#city-menu small", text);
+                }
+            }
+            "play-starter" => {
+                if self.start_starter() {
+                    close_menu();
+                    focus_map();
+                } else {
+                    let text =
+                        "Could not prepare the starter city. Your current city has not changed.";
                     page::write("#city-menu small", text);
                 }
             }

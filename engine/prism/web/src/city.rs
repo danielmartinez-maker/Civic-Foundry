@@ -838,7 +838,20 @@ impl App {
         if let Ok(mut city) = City::starter() {
             city.begin(chosen(DIFFICULTY));
             self.open_city(city);
+            // It is still a preview, which must not replace a city that was saved.
+            self.has_started_city = false;
         }
+    }
+
+    /// Opens a new starter city instead of the one that is open. Returns whether that worked.
+    pub fn start_starter(&mut self) -> bool {
+        let Ok(mut city) = City::starter() else {
+            return false;
+        };
+        city.begin(chosen(DIFFICULTY));
+        self.open_city(city);
+        self.say("A new city. Build from the starter roads.", Mood::Good);
+        true
     }
 
     /// Opens a town that is already full of life. Returns whether that worked.

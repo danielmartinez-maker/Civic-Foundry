@@ -29,7 +29,7 @@ use crate::hud::{BROKEN, Messages, Mood, THREAD_BROKEN};
 use crate::inspector::Offers;
 use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
-use crate::menu::{self, Guide};
+use crate::menu::{self, Guide, Visit};
 use crate::page;
 use crate::preview::Note;
 use crate::reading::Reading;
@@ -338,7 +338,7 @@ impl App {
         self.sound.show_choices();
         // Otherwise a menu that stays open replaces the last one with an untouched city.
         self.restart_autosave();
-        self.open_menu(true);
+        self.open_menu(Visit::First);
     }
 
     /// Must be called after each change of the city by the player.
