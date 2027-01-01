@@ -1,7 +1,7 @@
 //! Tests of how far services go around in a whole city, and of the size of their fleets.
 
 use super::City;
-use crate::coverage::{SchoolAccess, access, schooling};
+use crate::coverage::{SchoolAccess, Served, access, schooling};
 use crate::ecs::Workers;
 use prism_domain::compat::city_save::SavedCallStatus;
 
@@ -74,7 +74,7 @@ fn twice_the_need_is_served_worse_and_never_better() {
             &Workers::default(),
             city.streets(),
             &city.services,
-            &sites,
+            &Served::of(&Workers::default(), &city.streets(), &sites),
             &needs,
             &busy,
             &schools,
@@ -303,7 +303,7 @@ fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
         city.streets(),
         &city.services,
         kind,
-        &sites,
+        &Served::of(&Workers::default(), &city.streets(), &sites),
         &wants,
         SchoolAccess::new(1.0, city.areas()),
     );
@@ -420,8 +420,10 @@ fn school_district_without_its_own_school_does_not_borrow_an_outside_seat() {
             .iter()
             .all(|&(source, _, _)| source != home)
     );
+    let sites = city.sites();
+    let places = Served::of(&Workers::default(), &city.streets(), &sites);
     assert_eq!(
-        city.high_schools(&city.sites()).access
+        city.high_schools(&places).access
             [city.sites().iter().position(|it| it.cell == home).unwrap()],
         0.0
     );

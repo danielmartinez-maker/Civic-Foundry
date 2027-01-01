@@ -63,6 +63,8 @@ pub(crate) struct Residences {
     pub workers: u32,
     /// By band.
     pub evicted: [u32; 3],
+    /// How many of each band have a home.
+    pub in_bands: [u32; 3],
     /// How many people live in which homes.
     pub housed: BTreeMap<Home, f64>,
     pub by_cell: BTreeMap<usize, f64>,
@@ -87,9 +89,7 @@ impl Residences {
     }
 
     pub fn living_at(&self, cell: usize) -> impl Iterator<Item = usize> {
-        let address = self.addresses.get(&cell);
-        let building = address.and_then(|it| self.buildings.get(it));
-        entries(building.map_or(&[], |it| it.residents.as_slice()))
+        entries(self.at(cell).map_or(&[], |it| &it.residents))
     }
 
     /// All groups, in the order of the homes and then of the kinds.
@@ -99,16 +99,31 @@ impl Residences {
             .flat_map(|it| it.groups.iter().copied())
     }
 
-    /// Those with a job, with their number, by the cell where they live.
-    pub fn jobs(&self) -> impl Iterator<Item = (usize, &[(u32, Job)])> {
-        self.buildings
-            .iter()
-            .map(|(address, it)| (address.cell, it.jobs.as_slice()))
+    /// The cells where someone lives, in order.
+    pub fn cells(&self) -> impl Iterator<Item = usize> {
+        self.addresses.keys().copied()
+    }
+
+    fn at(&self, cell: usize) -> Option<&Building> {
+        Some(self.buildings.get(self.addresses.get(&cell)?)?.as_ref())
+    }
+
+    /// The groups in one building, as in `groups`.
+    pub fn groups_at(&self, cell: usize) -> &[Group] {
+        self.at(cell).map_or(&[], |it| &it.groups)
+    }
+
+    /// Those in a building who have a job, with their number.
+    pub fn jobs_at(&self, cell: usize) -> &[(u32, Job)] {
+        self.at(cell).map_or(&[], |it| &it.jobs)
     }
 
     fn total(&mut self, it: &Counted, add: impl Fn(&mut u32, u32)) {
         add(&mut self.people, it.people);
         add(&mut self.workers, it.workers);
+        if let Some((_, (band, ..))) = it.lives_at {
+            add(&mut self.in_bands[band as usize], it.people);
+        }
         if it.is_homeless {
             add(&mut self.homeless, it.people);
         }
