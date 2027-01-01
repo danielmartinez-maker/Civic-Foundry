@@ -71,18 +71,21 @@ impl Directory {
         entries.filter_map(move |&entry| firms[entry as usize].take())
     }
 
-    /// Adds a firm with a number that is higher than all others.
-    pub fn add(&mut self, firm: Firm) {
+    /// Adds firms with numbers that are higher than all others, each higher than the one before.
+    pub fn add(&mut self, firms: impl IntoIterator<Item = Firm>) {
         self.premises.outdate();
-        let number = firm.number;
-        let firms = &self.firms;
-        let is_before = |&entry: &u32| {
-            let other = firms.get(entry as usize);
-            other.is_some_and(|it| it.number < number)
-        };
-        let at = self.by_name.partition_point(is_before);
-        let entry = self.firms.push(number.get(), firm);
-        Arc::make_mut(&mut self.by_name).insert(at, entry as u32);
+        let added = firms.into_iter().map(|firm| {
+            let number = firm.number;
+            (number, self.firms.push(number.get(), firm) as u32)
+        });
+        let added: Vec<_> = added.collect();
+        let known = self.by_name.iter().filter_map(|&entry| {
+            let firm = self.firms.get(entry as usize)?;
+            Some((firm.number, entry))
+        });
+        let mut by_name: Vec<_> = known.chain(added).collect();
+        by_name.sort_by_key(|it| it.0);
+        self.by_name = Arc::new(by_name.into_iter().map(|it| it.1).collect());
     }
 
     /// The first firm in a building that did not close.
@@ -115,7 +118,7 @@ impl FromIterator<Firm> for Directory {
         let mut directory = Self::default();
         let mut firms: Vec<_> = firms.into_iter().collect();
         firms.sort_by_key(|it| it.number.get());
-        firms.into_iter().for_each(|it| directory.add(it));
+        directory.add(firms);
         directory
     }
 }

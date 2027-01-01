@@ -337,3 +337,26 @@ A new city of 400,000 people opens all of its 44,645 firms in one tick. Each fou
 | After | 6.5 s |
 
 Earlier measurements of this city ended before that tick and did not show it.
+
+## Firms of a huge new city
+
+PRF-03 makes that tick shorter still. 4 threads of a small server. The last row is the least of 15 runs of the same tick, and the others are single runs.
+
+| Tick 242 of a new city of 400,000 people | All | Economy |
+| --- | --- | --- |
+| Before | 7.9 s | 7.6 s |
+| The same city, faster | 1.6 s | 1.4 s |
+| And firms open in groups | 0.20 s | 0.05 s |
+
+- Firms and workers find each other on several threads. When many firms are new, everybody is matched again at once instead of after each firm.
+- Parking is surveyed in parts, in the order of the buildings, and how many places are taken is known already.
+- If more than 2,500 firms are founded at once, 2,500 of them are asked every 4 ticks whether they open, the first ones 4 ticks later. Only huge cities that are new have that many, and they develop differently. In all others nothing changes.
+
+The jobs of the huge city fill later:
+
+| Ticks after firms were founded | Open firms, all at once → in groups | Filled jobs |
+| --- | --- | --- |
+| 59 | 44,645 → 35,000 | 66,976 → 45,691 |
+| 109 | 44,645 → 44,645 | 89,788 → 79,677 |
+
+Ticks in which a group opens take about 0.1 s longer. Most other ticks of this city still take more than 0.5 s, mainly for journeys, the reach of services and developers.

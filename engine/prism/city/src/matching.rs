@@ -48,21 +48,27 @@ pub(crate) fn match_all<T>(
     next: impl Fn(&mut T, usize) -> Option<(f64, usize)>,
     settle: impl Fn(&mut T, usize, usize),
 ) {
-    let ask = |state: &mut T, seeker: usize| {
-        let (cost, place) = next(state, seeker)?;
-        Some(Pair {
-            cost,
-            place,
-            seeker,
-        })
+    let first = seekers.filter_map(|seeker| Some((seeker, next(state, seeker)?)));
+    let first = first.collect();
+    match_from(state, first, next, settle);
+}
+
+/// The same when it is known what each seeker turns to first.
+pub(crate) fn match_from<T>(
+    state: &mut T,
+    first: Vec<(usize, (f64, usize))>,
+    next: impl Fn(&mut T, usize) -> Option<(f64, usize)>,
+    settle: impl Fn(&mut T, usize, usize),
+) {
+    let pair = |(seeker, (cost, place))| Pair {
+        cost,
+        place,
+        seeker,
     };
-    let mut pairs = BinaryHeap::new();
-    for seeker in seekers {
-        pairs.extend(ask(state, seeker));
-    }
+    let mut pairs: BinaryHeap<_> = first.into_iter().map(pair).collect();
     while let Some(Pair { place, seeker, .. }) = pairs.pop() {
         settle(state, seeker, place);
-        pairs.extend(ask(state, seeker));
+        pairs.extend(next(state, seeker).map(|found| pair((seeker, found))));
     }
 }
 
