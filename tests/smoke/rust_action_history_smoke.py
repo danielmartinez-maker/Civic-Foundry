@@ -54,7 +54,11 @@ def check(width: int, height: int) -> None:
         dialog.get_by_role("button", name="Redo through Industrial zone").click()
         assert game.save() == after_all
         game.load(after_all)
-        page.get_by_label("Text size", exact=True).select_option(label="150%")
+        size = page.get_by_role("combobox", name="Text size", exact=True)
+        size.select_option(label="150%")
+        expect(size).to_have_value("150")
+        root = page.locator("html")
+        expect(root).to_have_attribute("style", "--size: 1.5;")
         button.click()
         box = dialog.bounding_box()
         assert box and box["x"] >= 0 and box["y"] >= 0
@@ -62,7 +66,9 @@ def check(width: int, height: int) -> None:
         expect(dialog).to_contain_text("No undoable edits")
         expect(dialog).to_contain_text("No redoable edits")
         dialog.get_by_role("button", name="Close", exact=True).click()
+        expect(dialog).to_be_hidden()
         expect(button).to_be_focused()
+        assert game.save() == after_all, "closing history changed the city"
 
 
 if __name__ == "__main__":

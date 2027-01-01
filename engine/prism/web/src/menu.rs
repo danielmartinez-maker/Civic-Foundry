@@ -291,6 +291,7 @@ impl App {
             }
             "clear-layer" => self.clear_layer(),
             "action-history" => self.open_history(),
+            "close-action-history" => self.close_history(),
             "undo" => {
                 self.undo_edit();
                 if self.undo.offer(self.city.tick).is_none() {

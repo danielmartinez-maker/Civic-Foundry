@@ -17,7 +17,16 @@ impl App {
             .map(|(verb, direction)| history_group(&self.undo, direction, verb, self.city.tick))
             .collect::<String>();
         page::write_html("[data-action-history-entries]", &items);
+        // A native dialog restores the element that was focused before it opened.
+        page::focus(r#"[data-do="action-history"]"#);
         let _ = self.history_dialog.show_modal();
+    }
+
+    pub fn close_history(&self) {
+        if self.history_dialog.open() {
+            self.history_dialog.close();
+            page::focus(r#"[data-do="action-history"]"#);
+        }
     }
 
     pub fn select_history(&mut self, action: &str) {
@@ -32,7 +41,7 @@ impl App {
         let Ok(depth) = depth.parse() else { return };
         if self.history_dialog.open() {
             let result = self.undo.restore(&self.city, direction, depth);
-            self.history_dialog.close();
+            self.close_history();
             self.go_back_to(result);
         }
     }
