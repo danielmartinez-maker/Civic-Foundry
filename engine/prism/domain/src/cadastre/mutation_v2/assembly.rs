@@ -118,7 +118,7 @@ fn assembly_candidate(
         &source_ids,
         std::slice::from_ref(&result_id),
     ));
-    let candidate_snapshot = rebuild_snapshot(&before, specs, lineage, &[])?;
+    let candidate_snapshot = rebuild_snapshot(&before, specs, lineage)?;
     let candidate = CadastralGraph::try_from_snapshot(candidate_snapshot).map_err(error_reason)?;
     let rewrites = source_ids
         .iter()

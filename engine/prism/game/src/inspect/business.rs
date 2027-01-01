@@ -20,6 +20,26 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
     };
     let report = economy.firm_report(firm);
     let mut lines = overview(firm, &report.id, economy.shipments_of(firm));
+    if economy.warehouse_admission().is_limited()
+        && let Some(shelves) = economy.warehouse_shelves(firm)
+    {
+        lines.push("Warehouse shelf limits: on. New loads wait when there is no room.".into());
+        for shelf in shelves {
+            let Some(good) = firm.trade().goods.get(shelf.commodity) else {
+                continue;
+            };
+            let queued = shelf.waiting_for_space;
+            lines.push(format!(
+                "{}: {} on hand · {} shelf limit · {} inbound · {} held for returns · {} room for dispatch · {queued} orders do not fit.",
+                good.name,
+                fixed(shelf.on_hand, 1),
+                fixed(shelf.limit, 1),
+                fixed(shelf.inbound, 1),
+                fixed(shelf.return_hold, 1),
+                fixed(shelf.free(), 1)
+            ));
+        }
+    }
     if let Some(outlook) = stock_outlook(city, firm) {
         lines.extend(outlook);
     }

@@ -1,6 +1,6 @@
 //! Public transport in the city.
 
-use prism_domain::transit::{DepotKind, SavedTransit, StopKind, TransitMode};
+use prism_domain::transit::{DepotKind, InteriorAccess, SavedTransit, StopKind, TransitMode};
 use serde::{Deserialize, Serialize};
 
 use super::{City, PlaceRefusal};
@@ -30,6 +30,28 @@ pub enum TunnelRefusal {
     InsufficientFunds {
         cost: f64,
     },
+}
+
+/// A player action on a single metro station's street-to-platform connection.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StationInteriorEdit {
+    MarkStairs,
+    InstallLift,
+    InterruptLift,
+    RestoreLift,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StationInteriorRefusal {
+    NoStation,
+    WrongCondition,
+    InsufficientFunds { cost: f64 },
+}
+
+/// One-time capital quote. There is no new recurring operating cost.
+pub fn station_lift_price() -> f64 {
+    modes::stop(StopKind::MetroStation).cost * 0.25
 }
 
 /// What utilities and services cost in a round.
@@ -81,6 +103,37 @@ impl City {
         self.transit.set_fleet_limit(line, service.fleet);
         self.transit
             .set_enabled(line, service.is_enabled, self.tick);
+    }
+
+    /// Changes new route plans only. Riders already admitted to the network retain
+    /// their place and current journeys; neither queues nor vehicle assignments are edited here.
+    pub(super) fn do_set_station_interior(
+        &mut self,
+        stop: StopNumber,
+        action: StationInteriorEdit,
+    ) -> Result<f64, StationInteriorRefusal> {
+        use InteriorAccess::{LiftOffline, LiftOperating, StairsOnly};
+        use StationInteriorEdit::{InstallLift, InterruptLift, MarkStairs, RestoreLift};
+        let station = self
+            .transit
+            .stops()
+            .get(&stop)
+            .filter(|it| it.kind == StopKind::MetroStation)
+            .ok_or(StationInteriorRefusal::NoStation)?;
+        let (access, cost) = match (station.interior_access, action) {
+            (None, MarkStairs) => (StairsOnly, 0.0),
+            (Some(StairsOnly), InstallLift) => (LiftOperating, station_lift_price()),
+            (Some(LiftOperating), InterruptLift) => (LiftOffline, 0.0),
+            (Some(LiftOffline), RestoreLift) => (LiftOperating, 0.0),
+            _ => return Err(StationInteriorRefusal::WrongCondition),
+        };
+        if cost > 0.0 {
+            self.treasury
+                .try_debit(cost, "Metro station lift".into())
+                .map_err(|_| StationInteriorRefusal::InsufficientFunds { cost })?;
+        }
+        self.transit.set_interior_access(stop, access);
+        Ok(cost)
     }
 
     /// Digs the tunnels that a metro line lacks, and pays for them. Returns the cost.
@@ -437,6 +490,207 @@ mod tests {
             Err(TunnelRefusal::InsufficientFunds { .. })
         ));
         assert!(!city.transit().has_tunnels(metro));
+    }
+
+    #[test]
+    fn station_interior_blocks_step_free_boarding_and_alighting_but_not_through_rides() {
+        let (mut city, stops) = town(StopKind::MetroStation, 3);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        city.dig_tunnels(metro).unwrap();
+        let [a, b, c] = [stops[0], stops[1], stops[2]];
+        assert!(city.journey_between_stops([a, b], true).is_some());
+        assert!(city.journey_between_stops([b, c], true).is_some());
+
+        for condition in ["stairsOnly", "liftOffline"] {
+            let mut save: serde_json::Value =
+                serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+            let saved_stops = save["transit"]["network"]["stops"].as_array_mut().unwrap();
+            let stop = saved_stops
+                .iter_mut()
+                .find(|stop| stop["id"].as_str() == Some(b.to_string().as_str()))
+                .unwrap();
+            stop["interiorAccess"] = serde_json::json!(condition);
+            let blocked = City::load(&serde_json::to_vec(&save).unwrap())
+                .ok()
+                .unwrap();
+            assert!(blocked.journey_between_stops([a, b], false).is_some());
+            assert!(blocked.journey_between_stops([b, c], false).is_some());
+            assert!(
+                blocked.journey_between_stops([a, b], true).is_none(),
+                "{condition} still allows alighting from the platform"
+            );
+            assert!(
+                blocked.journey_between_stops([b, c], true).is_none(),
+                "{condition} still allows boarding onto the platform"
+            );
+            assert!(blocked.journey_between_stops([a, c], true).is_some());
+        }
+    }
+
+    #[test]
+    fn station_interior_routes_around_a_barred_platform_transfer() {
+        let (mut city, stops) = town(StopKind::MetroStation, 3);
+        let [a, b, c] = [stops[0], stops[1], stops[2]];
+        let a_line = line(&mut city, TransitMode::Metro, &[a, b]);
+        let c_line = line(&mut city, TransitMode::Metro, &[b, c]);
+        city.dig_tunnels(a_line).unwrap();
+        city.dig_tunnels(c_line).unwrap();
+        assert_eq!(
+            city.journey_between_stops([a, c], true)
+                .unwrap()
+                .rides
+                .len(),
+            2
+        );
+        assert_eq!(
+            city.set_station_interior(b, StationInteriorEdit::MarkStairs),
+            Ok(0.0)
+        );
+        let inaccessible = city.journey_between_stops([a, c], false).unwrap();
+        assert_eq!(inaccessible.rides.len(), 2);
+        assert!(inaccessible.blocks_step_free);
+        assert!(city.journey_between_stops([a, c], true).is_none());
+        city.set_station_interior(b, StationInteriorEdit::InstallLift)
+            .unwrap();
+        let accessible = city.journey_between_stops([a, c], true).unwrap();
+        assert_eq!(accessible.rides, inaccessible.rides);
+        assert_eq!(accessible.fare, inaccessible.fare);
+        assert!(!accessible.blocks_step_free);
+    }
+
+    #[test]
+    fn station_interior_lift_edit_validates_and_only_charges_once() {
+        use StationInteriorEdit::{InstallLift, InterruptLift, MarkStairs, RestoreLift};
+        let (mut city, stops) = town(StopKind::MetroStation, 1);
+        let stop = stops[0];
+        let cost = station_lift_price();
+        let initial = city.save_file().unwrap();
+        let initial_entries = city.journal().entries().len();
+        assert_eq!(
+            city.set_station_interior(stop, InstallLift),
+            Err(StationInteriorRefusal::WrongCondition)
+        );
+        assert_eq!(city.save_file().unwrap(), initial);
+        assert_eq!(city.journal().entries().len(), initial_entries);
+        assert_eq!(city.set_station_interior(stop, MarkStairs), Ok(0.0));
+        let assessed = city.save_file().unwrap();
+        let mut poor = City::load(&assessed).unwrap();
+        let cash = poor.treasury.balance();
+        poor.treasury
+            .try_debit(cash, "Test removes funds".into())
+            .unwrap();
+        let no_funds = poor.save_file().unwrap();
+        assert_eq!(
+            poor.set_station_interior(stop, InstallLift),
+            Err(StationInteriorRefusal::InsufficientFunds { cost })
+        );
+        assert_eq!(poor.save_file().unwrap(), no_funds);
+        assert_eq!(poor.journal().entries().len(), 0);
+
+        let cash = city.treasury.balance();
+        let first = city.journal().entries().len();
+        assert_eq!(city.set_station_interior(stop, InstallLift), Ok(cost));
+        assert_eq!(city.treasury.balance(), cash - cost);
+        let installed = city.save_file().unwrap();
+        assert_eq!(
+            city.set_station_interior(stop, InstallLift),
+            Err(StationInteriorRefusal::WrongCondition)
+        );
+        assert_eq!(city.save_file().unwrap(), installed);
+        assert_eq!(city.set_station_interior(stop, InterruptLift), Ok(0.0));
+        assert_eq!(city.set_station_interior(stop, RestoreLift), Ok(0.0));
+        assert_eq!(city.treasury.balance(), cash - cost);
+        let mut replay = City::load(&assessed).unwrap();
+        assert_eq!(city.journal().entries()[first..].len(), 3);
+        for entry in &city.journal().entries()[first..] {
+            assert!(replay.redo(&entry.edit));
+        }
+        assert_eq!(replay.save_file(), city.save_file());
+    }
+
+    #[test]
+    fn station_interior_outage_keeps_previously_queued_passengers_through_reload() {
+        use crate::roads::RoadKind;
+        use StationInteriorEdit::{InstallLift, InterruptLift, MarkStairs};
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        // Use a genuinely empty city and a short, straight metro route. The living
+        // town includes real riders already and creates new trips during these ticks,
+        // so its total passenger weight cannot represent just our seven test riders.
+        let world = World::generate(82913, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 200_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 15.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        let [a, b] = [stops[0], stops[1]];
+        assert_eq!(travelers(&city), 0.0);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        city.dig_tunnels(metro).unwrap();
+        city.set_station_interior(a, MarkStairs).unwrap();
+        city.set_station_interior(a, InstallLift).unwrap();
+        passengers(&mut city, metro, [a, b], 7.0);
+        let before = city.saved_transit().passengers;
+        assert_eq!(travelers(&city), 7.0);
+        city.set_station_interior(a, InterruptLift).unwrap();
+        assert!(city.journey_between_stops([a, b], true).is_none());
+        assert_eq!(city.saved_transit().passengers, before);
+        let mut loaded = City::load(&city.save_file().unwrap()).unwrap();
+        assert_eq!(loaded.saved_transit().passengers, before);
+        assert!(loaded.journey_between_stops([a, b], true).is_none());
+
+        run(&mut city, 75);
+        run(&mut loaded, 75);
+        let ledger = &city.transit().lines()[&metro].ledger;
+        assert_eq!(ledger.boardings, 7.0);
+        assert_eq!(ledger.completed_passenger_weight, 7.0);
+        assert_eq!(ledger.fare_revenue, 14.0);
+        assert_eq!(travelers(&city), 0.0);
+        assert_eq!(city.save_file(), loaded.save_file());
+    }
+
+    #[test]
+    fn station_interior_old_save_stays_exact_and_contradictory_profiles_are_refused() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 1);
+        assert_eq!(
+            city.set_station_interior(stops[0], StationInteriorEdit::MarkStairs),
+            Err(StationInteriorRefusal::NoStation)
+        );
+        let stop_id = stops[0].to_string();
+        let saved = city.save_file().unwrap();
+        let plain: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        let loaded = City::load(&saved).unwrap();
+        assert_eq!(saved, loaded.save_file().unwrap());
+        for bad in [
+            serde_json::json!("liftOperating"),
+            serde_json::json!("liftUninstalled"),
+            serde_json::json!({"operating": true}),
+        ] {
+            let mut edited = plain.clone();
+            let stop = edited["transit"]["network"]["stops"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|stop| stop["id"] == stop_id)
+                .unwrap();
+            assert!(stop.get("interiorAccess").is_none());
+            stop["interiorAccess"] = bad;
+            assert!(City::load(&serde_json::to_vec(&edited).unwrap()).is_err());
+        }
+        let (city, stops) = town(StopKind::MetroStation, 1);
+        let metro_id = stops[0].to_string();
+        let mut edited: serde_json::Value =
+            serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+        let metro = edited["transit"]["network"]["stops"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|stop| stop["id"] == metro_id)
+            .unwrap();
+        metro["interiorAccess"] = serde_json::json!("liftUninstalled");
+        assert!(City::load(&serde_json::to_vec(&edited).unwrap()).is_err());
     }
 
     #[test]

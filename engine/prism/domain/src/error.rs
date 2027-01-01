@@ -3,9 +3,6 @@ pub enum P2AError {
     Decode {
         message: String,
     },
-    UnsupportedSchema {
-        found: u32,
-    },
     UnsupportedSourceVersion {
         save_version: u32,
         game_version: String,
@@ -27,12 +24,5 @@ pub enum P2AError {
     Geometry {
         code: &'static str,
         entity_id: Option<String>,
-    },
-    MutationRejected {
-        reasons: Vec<String>,
-    },
-    ParityMismatch {
-        section: String,
-        detail: String,
     },
 }

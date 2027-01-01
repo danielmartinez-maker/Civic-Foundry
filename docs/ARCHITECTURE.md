@@ -106,6 +106,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
 | Groups of neighbors, ramps and lifts | `Community`, `StepFree` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
+[Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
+
 ### Streets and journeys
 
 | What | Owner | More |
@@ -137,7 +139,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md) |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
-| Family doctors, counselors | `FamilyDoctors`, `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
+| Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
@@ -280,6 +282,15 @@ The freight fleet owns the citywide receiving rule. A journaled city edit change
 ## Street directory
 
 The game crate derives east–west street names and north–south avenue names from the existing road grid. Search groups contiguous runs and targets a real midpoint or intersection. The Inspector uses the same naming function, including at transit stops on roads. No directory is stored or rebuilt during city ticks.
+
+### Metro station interior access
+
+Transit owns each metro stop's optional access condition. City edits validate the
+station, enforce a fixed transition and charge capital work through Treasury before
+changing that condition. The same graph used by new weekday travel demand and the
+Inspector puts interior access on Board and Alight edges, separate from steep
+street-to-stop edges. Ride edges and already admitted queues and onboard itineraries
+are unchanged. There is no new tick phase. See [Station interior access](MOB09_STATION_INTERIOR.md).
 
 ### Terminal boarding capacity
 

@@ -46,6 +46,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-inspections], [data-strictness]", "Inspections"),
     ("[data-rent-assistance]", "Help with rents"),
     ("[data-receiving-window]", "When firms accept deliveries"),
+    ("[data-warehouse-admission]", "Warehouse receiving capacity"),
     ("[data-rent-limit]", "Limit on rents"),
     ("[data-minimum-wage]", "Minimum wage"),
     ("[data-families]", "Family allowance"),
@@ -56,6 +57,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-checkups]", "Check-ups"),
     ("[data-counselors]", "Counselors"),
     ("[data-family-doctors]", "Family doctors"),
+    ("[data-specialist-referrals]", "Specialist referrals"),
     ("[data-community]", "Groups of neighbors"),
     ("[data-culture]", "Money for culture"),
     ("[data-room-limit]", "Rooms of hotels"),
@@ -83,7 +85,7 @@ const FIELDS: &[(&str, &str)] = &[
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 65] = [
+const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -138,6 +140,10 @@ const DEEDS: [(&str, &str); 65] = [
     (r#"[data-action="append-transit-stop"]"#, "Added stop"),
     (r#"[data-action="remove-transit-stop"]"#, "Removed stop"),
     (r#"[data-action="dig-metro-tunnels"]"#, "Metro tunnels"),
+    (
+        r#"[data-testid="station-interior-action"]"#,
+        "Station interior access",
+    ),
     (r#"[data-action="delete-transit-line"]"#, "Deleted line"),
     (r#"[data-action="apply-transit-config"]"#, "Line settings"),
     (
@@ -206,7 +212,7 @@ fn choice(control: &Element) -> Option<Choice> {
         has_value: true,
     });
     field.or_else(|| {
-        find(&DEEDS).map(|label| Choice {
+        find(DEEDS).map(|label| Choice {
             label,
             has_value: false,
         })
