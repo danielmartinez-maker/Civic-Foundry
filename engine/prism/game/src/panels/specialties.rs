@@ -2,7 +2,7 @@
 
 use prism_city::city::City;
 pub use prism_city::specialties::TRADES;
-use prism_city::specialties::{GAIN, PROMOTION_PRICE};
+use prism_city::specialties::{CollegePartnership, GAIN, PROMOTION_PRICE};
 
 use super::economy::sector_name;
 use super::rows::{Row, money, percent, rows_html};
@@ -52,11 +52,34 @@ pub fn status(city: &City) -> String {
         );
     };
     let name = sector_name(sector);
+    let partnership = city.college_partnership();
+    if let Some(CollegePartnership::Active(learning)) = partnership {
+        return format!(
+            "Fairs and courses cost {price} a month: {name}. College partnership active: {} staffed firms and {} local jobs ({} in this trade citywide). The city learns at {:.2} times the normal rate while it is gaining know-how.",
+            learning.firms,
+            learning.local_jobs,
+            learning.trade_jobs,
+            learning.pace()
+        );
+    }
+    let heard = match partnership {
+        Some(CollegePartnership::ResearchStarting) => {
+            " The partnership starts after the college builds some research knowledge."
+        }
+        Some(CollegePartnership::NoStaffedCluster) => {
+            " A college partnership needs two staffed firms of this trade less than 10 cells from the college and each other."
+        }
+        _ => "",
+    };
     let mut firms = city.economy().firms();
     if firms.any(|it| it.is_open() && it.sector() == sector) {
-        format!("Fairs and courses cost {price} a month. The city learns twice as fast: {name}.")
+        format!(
+            "Fairs and courses cost {price} a month. The city learns twice as fast: {name}.{heard}"
+        )
     } else {
-        format!("Fairs and courses cost {price} a month, but no firm here does this: {name}.")
+        format!(
+            "Fairs and courses cost {price} a month, but no firm here does this: {name}.{heard}"
+        )
     }
 }
 

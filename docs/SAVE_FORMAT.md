@@ -287,7 +287,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="research"></a>
 
-**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
+**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Optional `clinicalStudy` holds the last completed review's positive integer `tick` (no later than save tick) and integer `cases` (1–20); no hospital identifier or patient details. Missing means no completed review, null and unknown review fields are invalid. A record without any current effort or knowledge is valid history, not a knowledge floor; no format bump. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
 
 <a id="hearings"></a>
 
@@ -313,7 +313,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="specialties"></a>
 
-**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).
+**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md). [College-industry partnerships](IDN01_CLUSTERS.md#college-partnerships) are derived from the existing college, research, specialties and firm jobs; there is no new saved partnership state.
 
 <a id="reputations"></a>
 
@@ -1367,3 +1367,18 @@ cohorts share the previous completion tick but each retains its own paid amount.
 Disabling the policy removes outstanding rights without changing earlier charges.
 No save version or migration is required. Older builds omit these optional fields
 when resaving; keep a backup before downgrading.
+
+## Timed metro connections
+
+Format 2 optionally stores `transit.network.lines[].connectionHoldTicks`
+(0/omitted, 5, 10 or 20; nonzero only on metro lines) and
+`transitFleet.schedules[].connectionHoldTicks` (zero omitted; nonzero only for
+metro and never greater than existing `holdTicks`). These record the existing
+receiving-line policy and total allocated extra ticks, independently of the
+earlier same-line holding budget. The ongoing actual door-open time stays in
+the existing vehicle `dwellRemainingTicks` field, so a save in the middle of a
+hold resumes the exact remaining wait without recomputing it. Missing fields
+mean legacy behavior and no timed-connection count. Invalid caps/modes or a
+counter exceeding the aggregate are refused as damaged transit, not silently
+rounded. No new save version or migration; older builds omit the optional
+fields when resaving. Keep a backup before downgrading.

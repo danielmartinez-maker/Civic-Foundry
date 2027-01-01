@@ -1,6 +1,7 @@
 //! Buildings of the public services.
 
 use prism_city::city::City;
+use prism_city::research::{ClinicalQuote, ClinicalRefusal};
 use prism_city::services::{Department, Service, ServiceKind};
 use prism_city::upkeep::{Limit, Operation};
 use prism_city::waste_sites::LANDFILL_VOLUME;
@@ -8,6 +9,7 @@ use prism_domain::compat::city_save::{SavedCallStatus, SavedDuty};
 use prism_domain::js_math::round;
 
 use super::Inspection;
+use super::controls::short_dollars;
 use crate::numbers::{fixed, grouped, plain, whole};
 use crate::panels::attendance;
 use crate::panels::weather;
@@ -258,4 +260,67 @@ pub fn hospital_board(city: &City, cell: usize) -> Option<String> {
     }
     html.push_str("</details>");
     Some(html)
+}
+
+fn clinical_refusal(refusal: ClinicalRefusal) -> &'static str {
+    match refusal {
+        ClinicalRefusal::NoHospital => "Select a hospital.",
+        ClinicalRefusal::NoCollege => "A college is required.",
+        ClinicalRefusal::NotFunded => "Fund research at the college first.",
+        ClinicalRefusal::NoStaffedBeds => "No staffed beds at this hospital.",
+        ClinicalRefusal::NoInpatients => "No occupied inpatient beds at this hospital.",
+        ClinicalRefusal::AlreadyThisMonth => {
+            "The city already commissioned a review this municipal month."
+        }
+        ClinicalRefusal::NoGap => "Research has reached its current funded target.",
+        ClinicalRefusal::TooSmall => "Too few cases to earn the minimum measurable new knowledge.",
+        ClinicalRefusal::InsufficientFunds => "The city cannot pay the review fee.",
+        ClinicalRefusal::ChangedQuote => {
+            "The case count or research quote changed. Review the new terms."
+        }
+    }
+}
+
+/// The latest review remains city history even if both facilities close.
+pub fn clinical_study_history(city: &City) -> String {
+    city.research().clinical_study().map_or_else(String::new, |record| {
+        format!(
+            r#"<p data-testid="clinical-study-history">Latest clinical review: {} anonymous cases at tick {}; paid {}.</p>"#,
+            record.cases, record.tick, short_dollars(ClinicalQuote::fee_for(record.cases))
+        )
+    })
+}
+
+pub fn clinical_study(city: &City, quote: Result<ClinicalQuote, ClinicalRefusal>) -> String {
+    if quote == Err(ClinicalRefusal::NoHospital) {
+        return String::new();
+    }
+    let terms = match quote {
+        Ok(quote) => format!(
+            r#"<p id="clinical-study-quote">{} anonymous inpatient cases. Cost {}. Earns {} percentage points of knowledge toward the funded research target.</p><button type="button" class="plate-btn" data-testid="clinical-study-commission" aria-describedby="clinical-study-quote">Commission clinical review</button>"#,
+            quote.cases,
+            short_dollars(quote.fee),
+            fixed(quote.gain * 100.0, 4)
+        ),
+        Err(reason) => format!("<p>{}</p>", clinical_refusal(reason)),
+    };
+    let history = clinical_study_history(city);
+    // Only the city owner issues a quote; this form cannot infer a new patient count.
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="clinical-study" aria-labelledby="clinical-study-heading"><h4 id="clinical-study-heading" tabindex="-1">Clinical research review</h4><p>One paid review per municipal month across the city. Uses occupied staffed hospital beds, up to 20 cases; does not change treatment, admission or staffing.</p>{history}{terms}</section>"#
+    )
+}
+
+pub fn clinical_study_completed(
+    result: Result<ClinicalQuote, ClinicalRefusal>,
+) -> Result<String, String> {
+    result
+        .map(|quote| {
+            format!(
+                "Reviewed {} anonymous cases for {}.",
+                quote.cases,
+                short_dollars(quote.fee)
+            )
+        })
+        .map_err(|reason| clinical_refusal(reason).to_owned())
 }

@@ -621,4 +621,5 @@ pub fn html(city: &City) -> String {
         shortages::status(city),
         advice_html(&report, labor)
     ) + &crate::inspect::college::patent_register(city)
+        + &crate::inspect::clinical_study_history(city)
 }

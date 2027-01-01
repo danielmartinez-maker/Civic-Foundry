@@ -80,6 +80,8 @@ pub struct Line {
     pub fare: f64,
     /// Only with at least two stops.
     pub is_enabled: bool,
+    /// Additional door-open ticks permitted once on arrival for live metro transfers.
+    pub connection_hold_ticks: u64,
     pub ledger: LineLedger,
     pub schedule: LineSchedule,
     /// When vehicles last arrived, by their direction and the position of the stop.
@@ -114,6 +116,18 @@ pub enum StopsRefusal {
     NoStop,
     /// A metro line at a stop on the street, or the other way around.
     WrongKind,
+}
+
+/// Why a connection-hold setting was refused before modifying the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionHoldRefusal {
+    NoLine,
+    InvalidTicks,
+    MetroOnly,
+}
+
+pub(super) fn valid_connection_hold(mode: TransitMode, ticks: u64) -> bool {
+    matches!(ticks, 0 | 5 | 10 | 20) && (ticks == 0 || mode == TransitMode::Metro)
 }
 
 /// Everything is in the order of the game's names.
@@ -172,6 +186,24 @@ impl Transit {
                 cohort.transfer_since = None;
             }
         }
+    }
+
+    /// Changes only future arrivals; an already allocated dwell remains bounded.
+    pub(crate) fn set_connection_hold(
+        &mut self,
+        number: LineNumber,
+        ticks: u64,
+    ) -> Result<(), ConnectionHoldRefusal> {
+        use ConnectionHoldRefusal::*;
+        let line = self.lines.get_mut(&number).ok_or(NoLine)?;
+        if !matches!(ticks, 0 | 5 | 10 | 20) {
+            return Err(InvalidTicks);
+        }
+        if !valid_connection_hold(line.mode, ticks) {
+            return Err(MetroOnly);
+        }
+        line.connection_hold_ticks = ticks;
+        Ok(())
     }
 
     pub fn stops(&self) -> &BTreeMap<StopNumber, Stop> {
@@ -251,6 +283,7 @@ impl Transit {
             headway: definition.headway,
             fare: definition.fare,
             is_enabled: false,
+            connection_hold_ticks: 0,
             ledger: LineLedger::default(),
             schedule: LineSchedule::default(),
             last_arrivals: BTreeMap::new(),

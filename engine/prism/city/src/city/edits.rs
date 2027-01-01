@@ -81,7 +81,7 @@ use crate::public_homes::{HomesRefusal, Plan};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
-use crate::research::{NoCollege, PatentRefusal, PatentStage};
+use crate::research::{ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage};
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, FleetRefusal, ServiceKind};
@@ -246,6 +246,7 @@ edits! {
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
     FileResearchPatent file_research_patent do_file_research_patent(stage: PatentStage) -> Result<f64, PatentRefusal>;
+    CommissionClinicalStudy commission_clinical_study do_commission_clinical_study(cell: usize, cases: u64) -> Result<ClinicalQuote, ClinicalRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
@@ -327,6 +328,7 @@ edits! {
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
     SetIntegratedFares set_integrated_fares do_set_integrated_fares(enabled: bool) -> ();
+    SetConnectionHold set_connection_hold do_set_connection_hold(line: LineNumber, ticks: u64) -> Result<(), crate::transit::ConnectionHoldRefusal>;
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
     SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;

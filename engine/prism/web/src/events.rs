@@ -286,7 +286,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else if button.class_list().contains("disclosure") {
         layers::toggle(button);
     } else if let Some(number) = get("data-remove-note") {
-        app.remove_note(&number);
+        app.choose(button, |app| app.remove_note(&number));
     } else if let Some(name) = get("data-filter") {
         app.filter_tools(&name);
     } else if let Some(name) = get("data-dock-tab") {
