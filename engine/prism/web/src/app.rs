@@ -161,7 +161,11 @@ pub fn start(city: City) -> Result<(), JsValue> {
         followed: None,
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
-        sound: Sound::new(storage::volume(), storage::sound_levels()),
+        sound: Sound::new(
+            storage::volume(),
+            storage::sound_levels(),
+            storage::sound_captions(),
+        ),
         reading: Reading::kept(),
         bindings: storage::bindings(),
         frames: 0,

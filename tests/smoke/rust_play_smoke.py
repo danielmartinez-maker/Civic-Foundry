@@ -1031,6 +1031,31 @@ def check_sounds() -> None:
         assert "sound" not in game.save()
 
 
+def check_sound_captions() -> None:
+    """Players read what could be heard, also without sound, and the browser keeps the choice."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        line, choice = page.get_by_test_id("sound-caption"), page.get_by_test_id("sound-captions")
+        assert page.get_by_test_id("volume").input_value() == "off"
+        expect(line).to_be_hidden()
+        game.call("setSpeed", 0)
+        game.step(100)
+        choice.select_option("on")
+        expect(line).to_have_text("Quiet")
+        game.call("setSpeed", 1)
+        expect(line).to_contain_text("Traffic")
+        assert not game.state()["sound"]["isPlaying"], "captions play sounds"
+        # What players turned off is not in the captions.
+        page.get_by_test_id("sound-groups").click()
+        page.get_by_test_id("volume-traffic").select_option("off")
+        expect(line).not_to_contain_text("Traffic")
+        page.reload()
+        page.wait_for_function("() => window.__civicApp")
+        assert choice.input_value() == "on", "the choice was forgotten"
+        choice.select_option("off")
+        expect(line).to_be_hidden()
+
+
 def check_hotels() -> None:
     """Visitors come to a hotel, and players see them and what they pay."""
     with open_game(start="play-living") as game:
@@ -3857,6 +3882,7 @@ def main() -> None:
     check_reading()
     check_inspector_reading()
     check_sounds()
+    check_sound_captions()
     check_hotels()
     check_festivals()
     check_stadium()

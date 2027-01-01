@@ -1,5 +1,6 @@
 //! What the city sounds like from where players look at it. It only reads the city.
 
+pub mod captions;
 pub mod synth;
 
 use prism_city::city::City;

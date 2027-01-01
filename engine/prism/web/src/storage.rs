@@ -24,6 +24,9 @@ const DAYLIGHT: &str = "civic-foundry-daylight";
 const LAYER_COLORS: &str = "civic-foundry-layer-colors";
 pub const CLEAR_COLORS: &str = "clear";
 const TUTORIAL_LANGUAGE: &str = "civic-foundry-tutorial-language";
+const SOUND_CAPTIONS: &str = "civic-foundry-sound-captions";
+/// How the choice of captions is called in the list.
+pub const SHOWN: &str = "on";
 const TEXT_SIZE: &str = "civic-foundry-text-size";
 const CONTRAST: &str = "civic-foundry-contrast";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
@@ -223,6 +226,15 @@ pub fn keep_volume(volume: Volume) {
             _ => browser.set_item(VOLUME, volume.id()),
         };
     }
+}
+
+/// Whether the player wants to read what can be heard.
+pub fn sound_captions() -> bool {
+    kept(SOUND_CAPTIONS).is_some_and(|it| it == SHOWN)
+}
+
+pub fn keep_sound_captions(is_shown: bool) {
+    keep_choice(SOUND_CAPTIONS, if is_shown { SHOWN } else { "off" });
 }
 
 /// How loud the player wants each kind of sound.

@@ -359,6 +359,10 @@ fn change(app: &mut App, control: &Element) {
             app.choose_volume(&list.value());
             return;
         }
+        if list.id() == "sound-captions" {
+            app.show_sound_captions(list.value() == storage::SHOWN);
+            return;
+        }
         let group = list.get_attribute("data-sound-group");
         if let Some(group) = group.and_then(|it| Group::of_id(&it)) {
             app.choose_sound_level(group, &list.value());

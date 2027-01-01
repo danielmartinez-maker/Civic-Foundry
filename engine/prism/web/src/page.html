@@ -1421,6 +1421,13 @@
               <option value="loud">Loud</option>
             </select>
           </label>
+          <label class="layer-row">
+            <span>Sound captions</span>
+            <select id="sound-captions" data-testid="sound-captions" title="Says on the map what can be heard, also while sound is off">
+              <option value="off">Off</option>
+              <option value="on">On</option>
+            </select>
+          </label>
           <details class="sound-groups">
             <summary data-testid="sound-groups">Kinds of sound</summary>
             <label class="layer-row">
@@ -1584,6 +1591,7 @@
       </section>
     </aside>
     <div class="build-dock" data-active-group="inspect">
+      <p class="sound-caption" data-testid="sound-caption" hidden></p>
       <div class="tool-caption" id="tool-caption" aria-live="polite">
         <strong data-tool-name>Inspect</strong>
         <span data-tool-hint>Click any cell or parcel to read it.</span>
