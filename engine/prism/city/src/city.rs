@@ -2334,6 +2334,7 @@ impl City {
                     || self.buildings.id_at(site.cell),
                     self.tick,
                 ),
+                public_rent: self.public_homes.unusual_rent_at(site.cell),
                 quality: LivingQuality {
                     person_accessibility: lot.person_accessibility,
                     service_quality: lot.service_quality,

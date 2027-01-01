@@ -2,7 +2,7 @@
 
 use prism_city::building_types::{Definition, Intensity};
 use prism_city::city::City;
-use prism_city::public_homes::{HomesRefusal, Plan, RENT, homes_in, upkeep};
+use prism_city::public_homes::{HomesRefusal, Plan, homes_in, most, upkeep};
 
 use super::controls::{option, short_dollars};
 use crate::numbers::{grouped, whole};
@@ -34,7 +34,7 @@ pub fn form(city: &City, cell: usize) -> String {
     });
     format!(
         r#"<section class="facility-renewal-editor festival-editor" data-testid="public-homes" aria-labelledby="public-homes-heading"><h4 id="public-homes-heading" tabindex="-1">City homes</h4><p id="public-homes-detail">The city can build homes here for people with low incomes. A household pays {} a month at most, and each home costs the city {} a month. Those without a home come first: {} people now.</p><label class="field-row"><span>Building</span><select data-testid="public-homes-kind">{}</select></label><button type="button" class="plate-btn" data-testid="public-homes-build" aria-describedby="public-homes-detail">Build homes</button></section>"#,
-        short_dollars(RENT),
+        short_dollars(most(city.public_homes().rent())),
         short_dollars(upkeep(plans[0].definition) / homes_in(plans[0].definition) as f64),
         whole(city.households().homeless()),
         choices.collect::<String>()
@@ -91,6 +91,17 @@ pub fn tenants(city: &City) -> Option<String> {
     })
 }
 
+/// What tenants pay, for the Housing panel.
+pub fn rent_status(city: &City) -> String {
+    let rent = short_dollars(most(city.public_homes().rent()));
+    match tenants(city) {
+        Some(tenants) => format!("A household pays {rent} a month at most. {tenants}."),
+        None => {
+            format!("A household would pay {rent} a month at most. The city owns no homes yet.")
+        }
+    }
+}
+
 /// The line about them in the budget, if there are any.
 pub fn accounts(city: &City) -> Option<String> {
     let count = city.public_homes().list().count();
@@ -110,6 +121,7 @@ mod tests {
     use crate::news::News;
     use crate::panels::{budget, people};
     use crate::search::search;
+    use prism_city::public_homes::PublicRent;
     use prism_city::zones::ZoneKind;
 
     /// A town with a free lot for homes.
@@ -180,6 +192,24 @@ mod tests {
         let line = format!("{} people in 1 building", whole(city.public_tenants()));
         assert!(panel.contains(&line), "{line}: {panel}");
         assert!(!people::html(&City::living().ok().unwrap()).contains("City homes"));
+    }
+
+    #[test]
+    fn players_choose_the_rent() {
+        let (mut city, cell) = with_homes();
+        city.set_public_rent(PublicRent::Half);
+        for _ in 0..200 {
+            city.step().unwrap();
+        }
+        assert!(text(&city, cell).contains("Asking rent: $250"));
+        let shown = rent_status(&city);
+        assert!(
+            shown.starts_with("A household pays $250 a month at most."),
+            "{shown}"
+        );
+        assert!(shown.contains("people in 1 building"), "{shown}");
+        let (other, _) = super::tests::city();
+        assert!(rent_status(&other).ends_with("The city owns no homes yet."));
     }
 
     #[test]

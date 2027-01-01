@@ -79,7 +79,7 @@ use crate::profit_tax::ProfitRate;
 use crate::promises::{Promise, PromiseRefusal};
 use crate::property::mortgages::{LoanOffer, LoanRefusal};
 use crate::protests::{March, ProtestRefusal};
-use crate::public_homes::{HomesRefusal, Plan};
+use crate::public_homes::{HomesRefusal, Plan, PublicRent};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
@@ -222,6 +222,7 @@ edits! {
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();
+    SetPublicRent set_public_rent do_set_public_rent(rent: PublicRent) -> ();
     BuildPublicHomes build_public_homes do_build_public_homes(cell: usize, kind: &str => String) -> Result<Plan, HomesRefusal>;
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
     BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();

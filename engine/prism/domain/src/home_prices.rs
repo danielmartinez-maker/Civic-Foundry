@@ -34,6 +34,9 @@ pub struct SavedHomePrice {
     /// Absent if the city has no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most_rent: Option<f64>,
+    /// What the city asked for at most in a home of its own. Absent if that was the usual rent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_rent: Option<f64>,
     pub access: f64,
     pub services: f64,
     pub neighborhood: f64,

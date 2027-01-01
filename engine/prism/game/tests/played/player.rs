@@ -21,6 +21,7 @@ use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::pensions::SetAside;
+use prism_city::public_homes::PUBLIC_RENTS;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
@@ -731,6 +732,10 @@ fn plan_inspections(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 }
 
 fn build_public_homes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    if random.next_below(3) == 0 {
+        let rent = pick(random, &PUBLIC_RENTS).ok_or("no rent")?;
+        city.set_public_rent(rent);
+    }
     let lots = city.lots().iter().map(|it| it.cell);
     let lots: Vec<_> = lots
         .filter(|&lot| city.public_home_plans(lot).is_ok_and(|it| !it.is_empty()))

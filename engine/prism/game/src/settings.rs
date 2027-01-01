@@ -7,6 +7,7 @@ use prism_city::flood_insurance::Cover;
 use prism_city::inspections::{Strictness, Visits};
 use prism_city::pensions::SetAside;
 use prism_city::profit_tax::ProfitRate;
+use prism_city::public_homes::{self, PublicRent};
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
@@ -318,6 +319,10 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Help::None, "Renters get no help with the rent.";
         "half" = Help::Half, "Renters with low incomes get half of what their rent is too high.";
         "full" = Help::Full, "Renters with low incomes get all that their rent is too high, up to $400.";),
+    setting!("public-rent", "Rent of city homes", |city| city.public_homes().rent(), City::set_public_rent,
+        "half" = PublicRent::Half; "reduced" = PublicRent::Reduced; "usual" = PublicRent::Usual;
+        says |city| format!("Households in city homes pay ${} a month at most, from the next month on.",
+            public_homes::most(city.public_homes().rent()))),
     setting!("rent-limit", "Limit on rents", |city| city.rent_limit().rise(), City::limit_rents,
         "none" = None; "five" = Some(Rise::FivePercent); "two" = Some(Rise::TwoPercent); "frozen" = Some(Rise::None);
         says |city| match city.rent_limit().rise() {

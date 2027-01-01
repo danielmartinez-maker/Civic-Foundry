@@ -2640,6 +2640,26 @@ def check_rent_assistance(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_public_rent(game) -> None:
+    """Players choose what tenants of city homes pay."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("public-rent-status")
+    expect(status).to_contain_text("would pay $500 a month at most")
+    assert "publicHomes" not in game.save()
+    rent = page.get_by_test_id("public-rent")
+    rent.select_option("half")
+    expect(page.locator("#notification")).to_contain_text("pay $250 a month at most")
+    expect(status).to_contain_text("would pay $250 a month at most")
+    save = game.save()
+    assert save["publicHomes"]["rent"] == "half"
+    game.load(save)
+    expect(rent).to_have_value("half")
+    rent.select_option("usual")
+    assert "publicHomes" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_rent_limit(game) -> None:
     """Players choose how much rents may rise."""
     page = game.page
@@ -3847,6 +3867,7 @@ def main() -> None:
         check_profit_tax(game)
         check_subsidies(game)
         check_rent_assistance(game)
+        check_public_rent(game)
         check_rent_limit(game)
         check_minimum_wage(game)
         check_families(game)

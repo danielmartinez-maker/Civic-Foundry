@@ -268,7 +268,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
-- Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
+- Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford and that you choose. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
 
 New cities are saved in format 2 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). Format 1 and V9 to V34 saves still load; V1 to V8 do not. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
 
