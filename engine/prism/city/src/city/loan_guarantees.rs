@@ -163,7 +163,8 @@ impl City {
         let firms = self.economy.firms().filter(|firm| firm.is_open());
         let new = firms.filter(|firm| firm.account.is_some_and(|it| it.settlements == 1));
         let new: Vec<_> = new.map(|firm| firm.number.get()).collect();
-        self.features.loan_guarantees
+        self.features
+            .loan_guarantees
             .follow(|firm| open.contains(&firm), new.into_iter());
     }
 }
@@ -171,10 +172,10 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::economy::accounts::Account;
-    use crate::economy::names::FirmNumber;
     use crate::city::CityError;
     use crate::city::press::TICKS_PER_MONTH;
+    use crate::economy::accounts::Account;
+    use crate::economy::names::FirmNumber;
 
     const SHOP: FirmKind = FirmKind::RetailLocal;
 
@@ -287,11 +288,9 @@ mod tests {
             assert!(city.tick < 5000);
         }
         let number = *city.loan_guarantees().loans().keys().next().unwrap();
-        let mut firms = city.economy().firms();
-        let cell = firms.find(|it| it.number.get() == number).unwrap().cell;
-        let width = city.world().terrain().grid.width;
-        let _ = city.bulldoze(cell % width, cell / width);
-        pass(&mut city, 1);
+        let firm = |it: &&Firm| it.number.get() == number;
+        let cell = city.economy().firms().find(firm).unwrap().cell;
+        city.economy.forget_building(cell, city.tick);
         assert!(!city.economy().is_open(number));
         assert!(city.loan_guarantees().loans().contains_key(&number));
         assert_eq!(save(&City::load(&save(&city)).unwrap()), save(&city));

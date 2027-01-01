@@ -186,11 +186,11 @@ pub use city::car_tax;
 pub use city::city_radio;
 pub use city::electric_cars;
 pub use city::family_doctors;
+pub use city::fire_aid;
 pub use city::internet;
+pub use city::loan_guarantees;
 pub use city::park_programs;
 pub use city::taxis;
-pub use city::loan_guarantees;
-pub use city::fire_aid;
 pub use city::warnings;
 
 /// This part of a save cannot be.

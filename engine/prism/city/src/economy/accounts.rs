@@ -713,7 +713,7 @@ mod tests {
         };
         for _ in 0..times {
             let none = (ProfitRate::default(), Support::default());
-            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1, INTEREST);
+            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1, USUAL);
         }
         firm
     }
@@ -830,7 +830,8 @@ mod tests {
         let end = |cover| {
             let (mut ledger, mut firm) = (Ledger::default(), shop());
             let (tax, help) = (ProfitRate::default(), Support::default());
-            let verdict = ledger.settle(&mut firm, &bad, 0.1, &tax, &help, Credit { cover, ..USUAL });
+            let verdict =
+                ledger.settle(&mut firm, &bad, 0.1, &tax, &help, Credit { cover, ..USUAL });
             let account = firm.account.take().unwrap();
             let paid = ledger.close(account, cover);
             assert_eq!(total(&ledger, &firm), 0);

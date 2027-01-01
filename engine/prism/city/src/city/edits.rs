@@ -282,6 +282,7 @@ edits! {
     LimitRooms limit_rooms do_limit_rooms(percent: u32) -> Result<(), NoSuchLimit>;
     OfferCheckups offer_checkups do_offer_checkups(offered: bool) -> ();
     OfferMeals offer_meals do_offer_meals(offered: bool) -> ();
+    OfferScholarships offer_scholarships do_offer_scholarships(are_offered: bool) -> Result<(), NoCollege>;
     OfferVaccinations offer_vaccinations do_offer_vaccinations(offered: bool) -> ();
     OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;

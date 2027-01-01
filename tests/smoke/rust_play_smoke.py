@@ -1197,6 +1197,7 @@ def check_college() -> None:
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
         page.get_by_test_id("tuition-fee").select_option("10")
+        page.get_by_test_id("scholarships").select_option("yes")
         page.get_by_test_id("tuition-set").click()
         expect(message).to_contain_text("Students pay $10 a month.")
         page.get_by_test_id("research-effort").select_option("Large")
@@ -1207,6 +1208,7 @@ def check_college() -> None:
         college = save["training"]["college"]
         assert college == {
             "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0, "tuition": 10,
+            "scholarships": True,
         }, college
         game.step(200 - save["clock"]["tick"])
         training = game.save()["training"]
@@ -1215,6 +1217,7 @@ def check_college() -> None:
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
         expect(page.get_by_test_id("tuition-fee")).to_have_value("10")
+        expect(page.get_by_test_id("scholarships")).to_have_value("yes")
         assert 0 < game.save()["research"]["knowledge"] < 0.1
         expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 

@@ -607,6 +607,8 @@ fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 
 fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let fee = pick(random, &TUITIONS).ok_or("no fee")?;
+    city.offer_scholarships(fee > TUITIONS[1])
+        .map_err(refusal)?;
     city.set_tuition(fee).map_err(refusal)
 }
 

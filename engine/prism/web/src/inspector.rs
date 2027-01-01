@@ -719,6 +719,16 @@ impl App {
         } else if name == "tuition-set" {
             let fee = page::value(r#"[data-testid="tuition-fee"]"#).parse();
             let Ok(fee) = fee else { return };
+            let is_wanted = page::value(r#"[data-testid="scholarships"]"#) == "yes";
+            let college = self.city.training().college();
+            let changes = college.is_some_and(|it| it.scholarships != is_wanted);
+            if changes && self.city.offer_scholarships(is_wanted).is_ok() {
+                self.after_edit(Ok(college::helped(is_wanted)), &[TUITION]);
+            }
+            let college = self.city.training().college();
+            if changes && college.is_some_and(|it| it.tuition == fee) {
+                return;
+            }
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
         } else if name == "research-file-patent" {

@@ -258,6 +258,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Institutions: **a board for water prices** — experts set the prices of water and sewage, so that they cover the costs and no more. See [A board for water prices](docs/INS01_UTILITY_BOARD.md).
 - Money: **help with water bills** — households with low incomes pay half or nothing for water and sewage, and the city earns less. See [Help with water bills](docs/UTL09_SOCIAL_TARIFF.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
+- Education: **scholarships** — students from poor homes come to the college for free. See [Scholarships](docs/EDU02_SCHOLARSHIPS.md).
 - Residents: **family allowance** — all families, or only those with low incomes, get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).

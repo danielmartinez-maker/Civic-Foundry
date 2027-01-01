@@ -148,6 +148,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="scholarships"></a>
+
+**Scholarships.** The `college` in `training` has `scholarships`, whether students from poor homes come for free, and `helped`, how many of the `students` did not have to pay. Both are left out if there are none. More `helped` than `students` makes a save invalid. See [Scholarships](EDU02_SCHOLARSHIPS.md).
+
 <a id="utility-board"></a>
 
 **Utility board.** `utilityBoard` is the tick in which the mayor let a board set the prices of water and sewage, and absent if there is none. A tick after now makes a save invalid. The prices themselves stay in `waterCharges` and `sewageCharges`. See [A board for water prices](INS01_UTILITY_BOARD.md).

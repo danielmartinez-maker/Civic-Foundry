@@ -11,16 +11,17 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    loan_guarantees,    fire_aid,    advertising, air, appeals, apprentices, attendance, banks, bonds, brain_drain, budget, car_tax,
+    advertising, air, appeals, apprentices, attendance, banks, bonds, brain_drain, budget, car_tax,
     carbon, chronicle, city_radio, climate, clusters, community, counselors, credit_history,
     crowds, culture, deadlines, drought, earthquakes, economy, electric_cars, emission_tax,
-    evictions, family_allowance, family_doctors, finance, flood_insurance, floods, flu, goals,
-    grants, groundwater, hearings, housing, inspections, internet, justice, lines, long_illness,
-    medicines, minimum_wage, mobility, mods, neighbors, nightlife, opinion, oversight, park_lights,
-    park_programs, pensions, people, policy, press, profit_tax, protests, recruiting,
-    renewal_budget, rent_assistance, rent_limit, reputation, rescue, reserve_fund, reversals,
-    room_tax, seasons, sectors, sewage, specialties, step_free, storms, street_trees, stress,
-    subsidies, tariffs, taxis, transit, unmatched, utility_board, warnings, water, wealth, weather,
+    evictions, family_allowance, family_doctors, finance, fire_aid, flood_insurance, floods, flu,
+    goals, grants, groundwater, hearings, housing, inspections, internet, justice, lines,
+    loan_guarantees, long_illness, medicines, minimum_wage, mobility, mods, neighbors, nightlife,
+    opinion, oversight, park_lights, park_programs, pensions, people, policy, press, profit_tax,
+    protests, recruiting, renewal_budget, rent_assistance, rent_limit, reputation, rescue,
+    reserve_fund, reversals, room_tax, seasons, sectors, sewage, specialties, step_free, storms,
+    street_trees, stress, subsidies, tariffs, taxis, transit, unmatched, utility_board, warnings,
+    water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;

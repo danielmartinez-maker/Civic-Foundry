@@ -39,7 +39,9 @@ use crate::Invalid;
 use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::definitions::Definitions;
-use crate::economy::accounts::{Account, Credit, Ledger, Verdict, WAGE_PER_JOB, profit, stocked, wear};
+use crate::economy::accounts::{
+    Account, Credit, Ledger, Verdict, WAGE_PER_JOB, profit, stocked, wear,
+};
 use crate::economy::clusters::{Cluster, Field, Trades};
 use crate::economy::directory::Directory;
 use crate::economy::firms::{

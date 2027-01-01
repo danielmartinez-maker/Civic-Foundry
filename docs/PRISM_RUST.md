@@ -223,6 +223,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | A board for water prices | `city/src/utility_board.rs`, `city/src/city/utility_board.rs`, `game/src/panels/utility_board.rs` | None. Only this game has it; see [A board for water prices](INS01_UTILITY_BOARD.md) |
 | Help with water bills | `city/src/city/social_tariff.rs`, `domain/src/social_tariff.rs`, `game/src/panels/tariffs.rs` | None. Only this game has it; see [Help with water bills](UTL09_SOCIAL_TARIFF.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
+| Scholarships | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Scholarships](EDU02_SCHOLARSHIPS.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |

@@ -215,7 +215,10 @@ mod tests {
         city.bring_fire_aid(tick + ARRIVAL + 1);
         let came = city.fire_aid().came();
         assert!(came > 0);
-        assert_eq!(city.features.fire_aid.pass_month(()), FEE + f64::from(came) * PRICE);
+        assert_eq!(
+            city.features.fire_aid.pass_month(()),
+            FEE + f64::from(came) * PRICE
+        );
         assert_eq!(city.features.fire_aid.pass_month(()), FEE);
     }
 
