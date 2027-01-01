@@ -519,7 +519,7 @@ impl App {
                 let continuance = self.city.appeal_continuance_offer();
                 page::write(
                     "[data-appeal-continuance-status]",
-                    &appeals::continuance_offer(continuance),
+                    &appeals::continuance_offer(&self.city, continuance),
                 );
                 page::set_disabled(r#"[data-action="continue-appeal"]"#, continuance.is_err());
                 page::write("[data-firm-trust]", &appeals::trust(&self.city));

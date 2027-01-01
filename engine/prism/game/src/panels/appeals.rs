@@ -107,12 +107,21 @@ pub fn continuance_refusal(why: ContinuanceRefusal) -> &'static str {
     }
 }
 
-pub fn continuance_offer(offer: Result<Appeal, ContinuanceRefusal>) -> String {
+pub fn continuance_offer(city: &City, offer: Result<Appeal, ContinuanceRefusal>) -> String {
     match offer {
         Ok(appeal) => format!(
             "Pay {} for one written continuance. The new response deadline is tick {}.",
             crate::numbers::dollars(CONTINUANCE_FEE, 2),
             appeal.until
+        ),
+        Err(ContinuanceRefusal::AlreadyContinued) => city.appeals().open().map_or_else(
+            || continuance_refusal(ContinuanceRefusal::AlreadyContinued).to_owned(),
+            |appeal| {
+                format!(
+                    "Already continued. Answer by tick {}. No further extension is allowed.",
+                    appeal.until
+                )
+            },
         ),
         Err(why) => continuance_refusal(why).to_owned(),
     }

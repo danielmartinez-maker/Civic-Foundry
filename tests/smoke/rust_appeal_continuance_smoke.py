@@ -28,7 +28,7 @@ def check(width, height):
         assert after["treasury"]["balance"] == before["treasury"]["balance"] - 250
         assert after["treasury"]["transactions"][-1]["amount"] == -250
         assert after["treasury"]["transactions"][-1]["reason"] == "Firm appeal continuance"
-        expect(status).to_contain_text("Already continued")
+        expect(status).to_contain_text("Already continued. Answer by tick 400")
         expect(action).to_be_disabled()
         undo, redo = page.get_by_test_id("undo"), page.get_by_test_id("redo")
         expect(undo).to_have_attribute("aria-label", re.compile("^Undo Appeal continuance"))
@@ -40,6 +40,7 @@ def check(width, height):
         if not status.is_visible():
             page.get_by_test_id("tab-economy").click()
         expect(action).to_be_disabled()
+        expect(status).to_contain_text("Already continued. Answer by tick 400")
         action.evaluate("node => node.click()")
         assert game.save() == after
         game.step(100)
