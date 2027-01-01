@@ -88,8 +88,31 @@ impl City {
             .buildings
             .id_at(cell)
             .ok_or(CovenantRefusal::NotPrivateRental)?;
+        // Applying a covenant is not a new appraisal. Only the chosen building's
+        // cached gross rent ceiling changes. Rebuilding asking prices from
+        // transient land outlook here would make journal replay/load disagree.
+        let grid = self.world.terrain().grid;
+        let home_at = |at| {
+            self.buildings
+                .on_lots()
+                .get(&at)
+                .map(|building| building.definition)
+                .filter(|definition| definition.has_homes())
+        };
+        let mut prices = self.market.saved(grid.width, |at| home_at(at).is_some());
+        let quoted = prices
+            .buildings
+            .iter_mut()
+            .find(|price| grid.cell_at(price.x, price.y) == Some(cell))
+            .ok_or(CovenantRefusal::TermsChanged)?;
+        let cap = terms.cap_cents() as f64 / 100.0;
+        quoted.most_rent = Some(quoted.most_rent.map_or(cap, |old| old.min(cap)));
+        let market =
+            crate::homes::Market::load(&prices, grid, home_at, |at| self.public_homes.is_at(at))
+                .map_err(|_| CovenantRefusal::TermsChanged)?;
+        // Everything is validated before changing either policy or price state.
         self.rent_limit.start_covenant(id, terms);
-        self.reprice_homes();
+        self.recall_prices(market);
         Ok(())
     }
 
@@ -394,8 +417,19 @@ mod covenant_tests {
         );
         assert_eq!(bytes(&city), before);
         let treasury = serde_json::to_value(city.saved().city.treasury).unwrap();
+        let mut expected_prices = city.saved().city.home_prices.unwrap();
         city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 3)
             .unwrap();
+        // The only changed quote field is the selected building's ceiling.
+        let grid = city.world.terrain().grid;
+        let selected = expected_prices
+            .buildings
+            .iter_mut()
+            .find(|price| grid.cell_at(price.x, price.y) == Some(cell))
+            .unwrap();
+        let cap = (quote.gross_cents * 90 / 100) as f64 / 100.0;
+        selected.most_rent = Some(selected.most_rent.map_or(cap, |old| old.min(cap)));
+        assert_eq!(city.saved().city.home_prices.unwrap(), expected_prices);
         let covenant = city.rent_covenant_at(cell).unwrap();
         assert_eq!(covenant.cap_cents(), quote.gross_cents * 90 / 100);
         let capped = city
@@ -426,7 +460,10 @@ mod covenant_tests {
         );
         let mut replayed = City::load(&before).unwrap();
         assert!(replayed.redo(&entry.edit));
-        assert_eq!(bytes(&replayed), signed);
+        assert!(
+            bytes(&replayed) == signed,
+            "full-save journal replay differs"
+        );
         assert_eq!(
             city.apply_rent_covenant(cell, quote.identity, quote.gross_cents, quote.first_bill, 3),
             Err(CovenantRefusal::AlreadyActive)
@@ -444,7 +481,10 @@ mod covenant_tests {
             month.rent + month.rent_aid
         );
         assert_eq!(city.households().books().sum(), 0);
-        assert_eq!(bytes(&city), bytes(&restored));
+        assert!(
+            bytes(&city) == bytes(&restored),
+            "full-save continuation differs"
+        );
         let expiry = covenant.expires_at();
         while city.tick < expiry - 1 {
             city.step().unwrap();
@@ -453,7 +493,10 @@ mod covenant_tests {
         assert_eq!(city.rent_covenant_at(cell), Some(covenant));
         city.step().unwrap();
         restored.step().unwrap();
-        assert_eq!(bytes(&city), bytes(&restored));
+        assert!(
+            bytes(&city) == bytes(&restored),
+            "full-save continuation differs"
+        );
         assert!(city.rent_covenant_at(cell).is_none());
         assert!(city.saved().city.rent_covenants.is_empty());
     }

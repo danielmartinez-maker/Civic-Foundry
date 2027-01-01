@@ -21,8 +21,11 @@ where it stands. Demolition retires it. It does not pass to a replacement
 building, and it cannot be imposed on public homes. Ownership changes of
 the same existing building do not end the municipal policy.
 
-The current quote is rechecked when applying, including the selected
-identity, gross monthly offer and first bill date. A changed quote is
+Applying the covenant keeps every published asking price unchanged,
+changes only the selected building’s ceiling, and does not move residents.
+The normal monthly market reappraisal still takes place. The current quote
+is rechecked when applying, including the selected identity, gross monthly
+offer and first bill date. A changed quote is
 refused without modifying the city. Active covenants show the ceiling and
 expiry in the Inspector and survive save/reload.
 
