@@ -73,8 +73,8 @@ The next two were part of phase 1. They come here because flows change how much 
 
 ## Phase 6 — SIM-04: Spreading
 
-- [ ] `spreading.rs`: a step on the grid with loss to wind, rain and the edge. Tests: sums match to 1e-9 per cell, an even field stays even, one source ends in the known steady state.
-- [ ] Dirt in air, then noise; land values and moves read them; overlay and reason at a parcel.
+- [x] `spreading.rs`: a step on the grid with loss to wind, rain and the edge. Tests: sums match to 1e-9 per cell, an even field stays even, one source ends in the known steady state.
+- [x] Dirt in air, then noise; land values and moves read them; overlay and reason at a parcel.
 
 ## Phase 7 — SIM-03: Stocks
 

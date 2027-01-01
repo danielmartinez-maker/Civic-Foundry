@@ -16,6 +16,8 @@ Inspect an occupied private building to review its property assessment. Worn bui
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
+Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md).
+
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Settle Mountain Valley
@@ -47,6 +49,8 @@ Inspect an operating shop, warehouse or factory to see its input stock outlook. 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
+
+At a transit stop, select **Check boarding capacity** to see whether waiting riders lack an open vehicle, seats in their direction, or platform throughput. [Reading the stop report](docs/MOB08_TERMINAL_CAPACITY.md).
 
 ### Closing an empty landfill
 
@@ -406,3 +410,9 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
+
+## Street directory
+
+Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.
+
+In City → Justice, hire criminal judges, follow the waiting lists for prison and training, or wind down hearings. [Court staffing](docs/LAW05_JUSTICE.md).

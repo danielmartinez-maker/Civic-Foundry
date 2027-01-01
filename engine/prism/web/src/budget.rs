@@ -21,8 +21,9 @@ use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
     groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
-    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
-    specialties, step_free, street_trees, subsidies, tariffs, utility_board, water,
+    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, road_appropriation,
+    room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies, tariffs,
+    utility_board, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -60,6 +61,8 @@ const STATUS: &str = "[data-tax-scenario-status]";
 const BOARD: &str = "board";
 const SUMMARY: &str = "[data-tax-scenario-summary]";
 const ISSUE: &str = r#"[data-action="issue-bond"]"#;
+const ROAD_APPROPRIATION: &str = "[data-road-appropriation]";
+const ROAD_APPROPRIATION_FEEDBACK: &str = "[data-road-appropriation-feedback]";
 const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
 
 fn department(name: &str) -> Option<Department> {
@@ -232,6 +235,7 @@ impl App {
             "[data-school-buses]",
             if has_buses { OFFERED } else { "none" },
         );
+        page::set_value("[data-court-bench]", justice::bench_choice(&self.city));
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -259,6 +263,8 @@ impl App {
             if are_planted { "planted" } else { "none" },
         );
         page::set_value("[data-reserve-fund]", &reserve_fund::choice(&self.city));
+        page::set_value(ROAD_APPROPRIATION, &road_appropriation::choice(&self.city));
+        page::write(ROAD_APPROPRIATION_FEEDBACK, "");
         let are_paid = self.city.long_illness().has_medicines();
         page::set_value("[data-medicines]", if are_paid { "paid" } else { "none" });
         let hours = nightlife::name(self.city.opening_hours());
@@ -269,6 +275,14 @@ impl App {
         page::set_value("[data-advertising]", advertising::name(reach));
         let limit = self.city.hotels().room_limit();
         page::set_value("[data-room-limit]", &limit.to_string());
+        page::set_value(
+            "[data-hotel-pricing]",
+            if self.city.hotels().seasonal_pricing() {
+                "seasonal"
+            } else {
+                "fixed"
+            },
+        );
         let is_held = self.city.has_winter_market();
         page::set_value(
             "[data-winter-market]",
@@ -369,6 +383,7 @@ impl App {
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
+        self.show_road_appropriation();
         page::write("[data-utility-board-status]", &utility_board::status(city));
         self.show_board();
         page::write("[data-neighbors]", &neighbors::status(city));
@@ -491,6 +506,7 @@ impl App {
         match action {
             "refresh-depot-reserve" => self.show_reserve(),
             "refresh-cash-audit" => self.show_books(),
+            "apply-road-appropriation" => self.apply_road_appropriation(),
             "reset-tax-scenario" => self.reset_taxes(""),
             "apply-tax-scenario" => {
                 let result = self.city.set_taxes(draft());
@@ -637,6 +653,13 @@ impl App {
             self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
             self.set_meals(field);
+        } else if field.has_attribute("data-court-bench") {
+            if let Some(bench) = justice::parse_bench(&page::value_of(field)) {
+                self.city.staff_court(bench);
+                self.edited();
+                self.show_mood();
+                self.say(&justice::court_status(&self.city), Mood::Good);
+            }
         } else if field.has_attribute("data-sentence") {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
@@ -659,6 +682,23 @@ impl App {
             self.set_opening_hours(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
+        } else if field.has_attribute("data-hotel-pricing") {
+            let seasonal = match page::value_of(field).as_str() {
+                "fixed" => false,
+                "seasonal" => true,
+                _ => return false,
+            };
+            self.city.set_seasonal_pricing(seasonal);
+            self.edited();
+            self.show_bonds();
+            self.say(
+                if seasonal {
+                    "Hotels now offer lower winter rates and higher summer rates."
+                } else {
+                    "Hotels now charge the same room price year-round."
+                },
+                Mood::Good,
+            );
         } else if field.has_attribute("data-winter-market") {
             self.hold_winter_market(field);
         } else if field.has_attribute("data-advertising") {
@@ -934,6 +974,32 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(street_trees::chosen(are_planted), Mood::Good);
+    }
+
+    fn show_road_appropriation(&self) {
+        page::write(
+            "[data-road-appropriation-status]",
+            &road_appropriation::status(&self.city),
+        );
+    }
+
+    fn apply_road_appropriation(&mut self) {
+        let result =
+            road_appropriation::parse_limit(&page::value(ROAD_APPROPRIATION)).and_then(|limit| {
+                self.city
+                    .set_road_appropriation(limit)
+                    .map_err(road_appropriation::why_not)
+            });
+        let message = match result {
+            Ok(()) => {
+                self.edited();
+                page::set_value(ROAD_APPROPRIATION, &road_appropriation::choice(&self.city));
+                self.show_road_appropriation();
+                "Road construction limit saved."
+            }
+            Err(why) => why,
+        };
+        page::write(ROAD_APPROPRIATION_FEEDBACK, message);
     }
 
     fn set_reserve_fund(&mut self, field: &Element) {

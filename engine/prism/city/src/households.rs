@@ -719,17 +719,22 @@ impl Households {
             let Some(household) = self.all.get(entry) else {
                 continue;
             };
+            // Most stay where they are, so that it is worth looking first.
+            let workers = household.members.iter().filter(|it| it.is_worker(today));
+            let before = jobs.clone();
+            let changed = workers.zip(&mut jobs).filter(|(it, job)| it.job != **job);
+            if changed.count() == 0 {
+                continue;
+            }
             let mut members = household.members;
             let workers = members.iter_mut().filter(|it| it.is_worker(today));
-            for (person, &job) in workers.zip(&mut jobs) {
+            for (person, &job) in workers.zip(before) {
                 if person.job != job {
                     person.job = job;
                     person.since = tick;
                 }
             }
-            if members != household.members
-                && let Some(household) = self.change(entry)
-            {
+            if let Some(household) = self.change(entry) {
                 household.members = members;
             }
         }

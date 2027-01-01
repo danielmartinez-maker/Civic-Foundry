@@ -1734,8 +1734,8 @@ mod tests {
                 |count: usize| Openings::new(firms[..count].iter(), &workers, 0, place, &cores);
             let first = roll(60);
             let mut openings = market(first);
-            for next in first..80 {
-                openings.add(&firms[next], place(&firms[next]));
+            for (next, firm) in firms.iter().enumerate().skip(first) {
+                openings.add(firm, place(firm));
                 let [least, most] = openings.idle_between();
                 let exact = market(next + 1).idle();
                 assert!((0..SKILLS).all(|at| (least[at]..=most[at]).contains(&exact[at])));

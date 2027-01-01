@@ -19,10 +19,12 @@ pub(super) const TICKS_PER_ROUND: u64 = 10;
 const MID_ROUND: u64 = 4;
 /// The tick of a round in which services are measured.
 const LATE_ROUND: u64 = 8;
+/// The last tick of a round.
+const END_OF_ROUND: u64 = 9;
 /// The tick of a month in which people live their lives, between two rounds.
 const MID_MONTH: u64 = 36;
 /// Taxes, bills, moves, sales and what else happens in a month.
-pub(crate) const TICKS_PER_MONTH: u64 = 50;
+pub(crate) const TICKS_PER_MONTH: u64 = prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
 /// The tick of a month for what can happen at any time in it. Few other systems run here.
 const EARLY_MONTH: u64 = 16;
 /// The tick of a month in which people move, as many as its end found out that want to.
@@ -45,6 +47,8 @@ pub enum When {
     MidRound,
     /// Also in every round, shortly before the tick of `Round`.
     LateRound,
+    /// The same, right before it.
+    EndOfRound,
     Month,
     /// Also once a month, but not in the tick of `Month`, so that no tick takes too long.
     MidMonth,
@@ -66,6 +70,7 @@ impl When {
             Self::Tick => (1, 0),
             Self::Round => (TICKS_PER_ROUND, 0),
             Self::LateRound => (TICKS_PER_ROUND, LATE_ROUND),
+            Self::EndOfRound => (TICKS_PER_ROUND, END_OF_ROUND),
             Self::MidRound => (TICKS_PER_ROUND, MID_ROUND),
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
@@ -147,6 +152,7 @@ impl City {
         };
         Round "needs for services" => |city, tick| city.run_service_round(tick, &city.round_input());
         LateRound "reach of services" => |city, tick| city.measure_services(tick, &city.round_input());
+        EndOfRound "dirty air" => |city, _| city.pass_air();
         MidRound "nearness" => |city, tick| city.measure_nearness(tick);
         MidRound "developers" => |city, tick| city.build(tick, city.person_accessibility());
         MidRound "visitors" => |city, tick| city.host_visitors(tick);
@@ -363,6 +369,7 @@ mod tests {
                 it.when == When::Tick
                     || it.when == When::MidRound && city.tick % 10 == MID_ROUND
                     || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
+                    || it.when == When::EndOfRound && city.tick % 10 == END_OF_ROUND
                     || it.when == When::EarlyMonth && city.tick % 50 == EARLY_MONTH
                     || it.when == When::AfterMonth && city.tick % 50 == AFTER_MONTH
                     || it.when == When::NewMonth && city.tick % 50 == NEW_MONTH

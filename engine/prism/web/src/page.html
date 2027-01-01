@@ -487,6 +487,15 @@
               <option value="training">Work and training</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Criminal court staffing</span>
+            <select data-court-bench data-testid="court-bench">
+              <option value="direct" selected>No new hearings</option>
+              <option value="one">One judge</option>
+              <option value="two">Two judges</option>
+            </select>
+          </label>
+          <p class="legend" data-court-status data-testid="court-status"></p>
           <p class="legend" data-sentence-status data-testid="sentence-status"></p>
           <div data-justice data-testid="justice"></div>
         </section>
@@ -949,6 +958,19 @@
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-labelledby="mortgage-stress-heading">
+            <h3 id="mortgage-stress-heading">Mortgage collateral</h3>
+            <label>Appraisal scenario
+              <select data-mortgage-case>
+                <option value="off">Off</option>
+                <option value="current">Current appraisals</option>
+                <option value="down10">Prices down 10%</option>
+                <option value="down20">Prices down 20%</option>
+              </select>
+            </label>
+            <p class="legend">Compare what borrowers owe with what their homes would be worth. Exploring a price change does not change the city.</p>
+            <div data-testid="mortgage-stress-results"></div>
+          </section>
           <div data-policy-host></div>
         </div>
       </section>
@@ -1103,6 +1125,14 @@
           </select>
         </label>
         <p data-crowds data-testid="crowds" role="status"></p>
+        <label class="field-row">
+          <span>Hotel room prices</span>
+          <select data-hotel-pricing data-testid="hotel-pricing" aria-describedby="hotel-pricing-help">
+            <option value="fixed" selected>Same price all year</option>
+            <option value="seasonal">Winter discount, summer premium</option>
+          </select>
+        </label>
+        <p id="hotel-pricing-help">The fixed rate is $100 per guest per week, before city room tax. Seasonal rates appear below. Only the tax on occupied rooms goes to the city.</p>
         <h4>Who wants to come</h4>
         <div data-seasons data-testid="seasons"></div>
         <label class="field-row">
@@ -1189,6 +1219,16 @@
         <p data-reuse-reading data-testid="reuse-reading" role="status"></p>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="road-appropriation-heading">
+        <h3 id="road-appropriation-heading">Road construction budget</h3>
+        <p class="legend" id="road-appropriation-help">Monthly limit for new roads and bridges. Blank means no limit; 0 blocks construction. This does not set aside cash or limit maintenance. The limit locks once it pays for work.</p>
+        <label class="field-row">
+          <span>Monthly limit ($)</span>
+          <input type="text" inputmode="decimal" maxlength="12" data-road-appropriation data-testid="road-appropriation" aria-describedby="road-appropriation-help road-appropriation-reading">
+        </label>
+        <button class="action-btn" type="button" data-action="apply-road-appropriation" data-testid="apply-road-appropriation">Apply road limit</button>
+        <p id="road-appropriation-reading" data-road-appropriation-status data-testid="road-appropriation-status"></p>
+        <p data-road-appropriation-feedback data-testid="road-appropriation-feedback" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
         <h3 id="reserve-fund-heading">Reserve fund</h3>
         <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>
@@ -1356,6 +1396,7 @@
               <option value="earthquakes">Earthquake risk</option>
               <option value="condition">Condition of buildings</option>
               <option value="air">Dirty air</option>
+              <option value="noise">Noise</option>
               <option value="power-lines">Power lines</option>
               <option value="water-pipes">Water pipes</option>
               <option value="heating">Heating</option>

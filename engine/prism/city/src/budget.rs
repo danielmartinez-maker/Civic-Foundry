@@ -302,6 +302,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 0.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let mut bill = Bill {
             taxes: 0.0,
@@ -359,6 +360,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 1_000.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let bill = Bill {
             rents: 100.0,
@@ -383,6 +385,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 500.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let mut bonds = Bonds::default();
         bonds.add(&Offer {
@@ -415,6 +418,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 10.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let bill = Bill {
             taxes: 50.0,

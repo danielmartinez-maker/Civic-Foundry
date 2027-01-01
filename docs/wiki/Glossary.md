@@ -136,6 +136,8 @@
 
 **Traveler segment** — a weighted slice of a trip's travelers (5R) with its own income band, car access and mobility needs; each segment picks its own mode, and their weights always add back to the trip.
 
+**Terminal boarding capacity**: How many people in a stop’s current directional queues could board with doors already open and the physical stop’s one-tick boarding budget. See [Terminal boarding capacity](../MOB08_TERMINAL_CAPACITY.md).
+
 **Transit depot** — a bus depot or rail yard (5R) that stores a line's owned vehicle units and maintains them in bays; without one, a contract operator lends a few units at a cost premium.
 
 **Civic institution** — a service facility run as an operating institution (4R): its output depends on hired staff, building condition and fleet condition, not just funding.
@@ -348,7 +350,7 @@
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
 
-**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad.
+**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad. It stays until it falls, rain washes it out, trees take it or the wind carries it off the map.
 
 **Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
 
@@ -429,3 +431,5 @@
 **Site change order:** local approval to strengthen one damaged building as its municipal repairs finish. The city pays for the completed addition up to the approved ceiling. [Rules](../BLD04_SITE_CHANGE_ORDERS.md).
 
 **Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.
+
+**Criminal hearing bench:** One judge hears four weighted people per month. Waiting referrals keep their original prison or training disposition.

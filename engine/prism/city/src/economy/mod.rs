@@ -15,7 +15,7 @@ pub mod trucks;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
@@ -77,9 +77,6 @@ const BEFORE_MONTH_ENDS: u64 = 8;
 /// so many ticks. Only huge cities that are new have that many.
 const FOUNDERS_AT_ONCE: usize = 2_500;
 const TICKS_PER_GROUP: u64 = 4;
-
-/// How many firms work in one part of the work.
-const FIRMS_AT_ONCE: usize = 512;
 
 /// What shops sell to those who pass by, however many there are.
 const LEAST_DEMAND: f64 = 0.1;
@@ -1358,16 +1355,10 @@ impl Economy {
         };
         let open = self.firms.iter_mut().filter(|firm| firm.is_open());
         let mut open: Vec<_> = open.collect();
-        let parts: Vec<_> = open.chunks_mut(FIRMS_AT_ONCE).map(Mutex::new).collect();
-        let part = |(): &mut (), at: usize| {
-            // Nobody else has this part, so the lock is only to say so.
-            let mut part = parts[at].lock().unwrap_or_else(PoisonError::into_inner);
-            part.iter_mut().map(|firm| work(firm)).collect::<Vec<_>>()
-        };
-        let made = around.cores.map(parts.len(), || (), part);
+        let made = around.cores.change(&mut open, |_, firm| Some(work(firm)));
         // The order matters for the sums.
         let totals = &mut self.totals;
-        for made in made.into_iter().flatten() {
+        for made in made {
             if let Some(units) = made.industrial {
                 totals.industrial_output += units;
             } else if let Some(units) = made.wholesale {

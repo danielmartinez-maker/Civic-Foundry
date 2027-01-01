@@ -153,19 +153,6 @@ impl Workers {
         joined(self.map(items.len().div_ceil(CHUNK), || (), part))
     }
 
-    /// What `find` says of each number below `count`, in their order. For what takes little time.
-    pub(crate) fn numbers<T: Send>(
-        &self,
-        count: usize,
-        find: impl Fn(usize) -> T + Sync,
-    ) -> Vec<T> {
-        let part = |(): &mut (), at: usize| {
-            let chunk = at * MANY..count.min((at + 1) * MANY);
-            chunk.map(&find).collect::<Vec<_>>()
-        };
-        joined(self.map(count.div_ceil(MANY), || (), part))
-    }
-
     /// Changes each of these, given its position. Returns what `change` has to say, in their
     /// order.
     pub(crate) fn change<I: Send, T: Send>(
@@ -214,11 +201,10 @@ mod tests {
     }
 
     #[test]
-    fn many_things_are_found_and_changed_in_their_order() {
+    fn many_things_are_changed_in_their_order() {
         for count in [0, 1, MANY, 3 * MANY + 7] {
             let workers = Workers::threads(3);
-            let mut items = workers.numbers(count, |at| at * 2);
-            assert_eq!(items, (0..count).map(|at| at * 2).collect::<Vec<_>>());
+            let mut items: Vec<_> = (0..count).map(|at| at * 2).collect();
             let odd = workers.change(&mut items, |at, it| {
                 *it += at;
                 (*it % 2 == 1).then_some(at)

@@ -75,6 +75,8 @@ From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Che
 
 ## Browser smokes
 
+Run `python tests/smoke/rust_road_appropriation_smoke.py` against the built game. Both viewport sizes adopt a road budget, verify the actual Treasury charge, refuse an over-budget build without changing the save, then reload and confirm the next month's allowance.
+
 Run `python tests/smoke/rust_tutorial_language_smoke.py` against the packaged game. It exercises the six Spanish lessons, working zoning shortcut, backward and forward navigation, English fallback and reload at two viewport sizes.
 
 The smokes play in Chromium: they press the buttons, use the tools, and compare saves and
@@ -98,6 +100,20 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
 
+## Street directory
+
+Run `cargo test -p prism-game street_directory` in `engine/prism`. Tests cover disconnected runs, map edges, isolated road cells, stable axis names, exact cross-street navigation, the Inspector and unchanged saves after search/reload.
+
+For the stop Inspector, run the `directional_sample_agrees_with_real_boarding_and_a_shared_stop_ceiling`
+city test and the `terminal_capacity` game integration test. After building the game,
+`python tests/smoke/rust_terminal_capacity_smoke.py` checks a real Market Street opening
+queue, both Inspector buttons, keyboard access, stop switching and unchanged save data
+at desktop and compact viewport sizes.
+
 GOV-03 grant applications: `cargo test -p prism-city applications_` checks the award, refusals, settlement and reapplication boundary. `python tests/smoke/rust_grant_application_smoke.py` opens the City panel, applies, accepts and reloads at two viewport sizes.
 
 School catch-up lessons: `cargo test -p prism-city catch_up` checks earned lessons, charges, closures, save refusal and continuation. Run `python3 tests/smoke/rust_school_catch_up_smoke.py` on the packaged game to exercise the City control, persistence and stop/restart behavior at two sizes.
+
+For the Housing mortgage collateral report, run `python tests/smoke/rust_collateral_smoke.py` against the built game. It uses two screen sizes, three seeded loans (including an unpriced address), three scenarios, and save/reload. The independent Rust tests cover exact cents, no cross-loan netting, unpriced exposure, empty books and portfolio totals larger than i64.
+
+Criminal benches: `cargo test -p prism-city bench_tests`, `cargo test -p prism-game staffing_round_trips`, and `python tests/smoke/rust_court_bench_smoke.py` against the packaged runtime.

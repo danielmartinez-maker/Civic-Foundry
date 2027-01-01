@@ -60,6 +60,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-culture]", "Money for culture"),
     ("[data-room-limit]", "Rooms of hotels"),
     ("[data-advertising]", "Advertising"),
+    ("[data-hotel-pricing]", "Hotel room prices"),
     ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
     ("[data-opening-hours]", "Opening hours"),
@@ -71,6 +72,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-wells]", "Deep wells"),
     ("[data-deadlines]", "Deadlines for permits"),
     ("[data-park-lights]", "Lights in parks"),
+    ("[data-court-bench]", "Criminal court staffing"),
     ("[data-sentence]", "Sentence"),
     ("[data-meals]", "Free school meals"),
     ("[data-catch-up]", "Catch-up lessons"),
@@ -81,7 +83,7 @@ const FIELDS: &[(&str, &str)] = &[
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 63] = [
+const DEEDS: [(&str, &str); 64] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -89,6 +91,10 @@ const DEEDS: [(&str, &str); 63] = [
     (r#"[data-action="repay-rescue"]"#, "Rescue payment"),
     (r#"[data-action="default-on-bonds"]"#, "Default on bonds"),
     (r#"[data-action="apply-tax-scenario"]"#, "New tax rates"),
+    (
+        r#"[data-action="apply-road-appropriation"]"#,
+        "Road construction limit",
+    ),
     (r#"[data-action="adopt-term-limits"]"#, "Mayoral charter"),
     (r#"[data-action="start-campaign"]"#, "Campaign"),
     (r#"[data-action="give-promise"]"#, "Promise"),

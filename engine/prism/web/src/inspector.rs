@@ -539,6 +539,20 @@ impl App {
             self.districts_click(&districts, button);
         } else if page::closest::<Element>(button, LOANS).is_some() {
             self.loans_click(at, button);
+        } else if action == "sample-terminal-capacity" {
+            if let Some((&stop, _)) = self
+                .city
+                .transit()
+                .stops()
+                .iter()
+                .find(|(_, s)| s.cell == at)
+            {
+                let rows = inspect::transit::terminal_capacity(&self.city, stop);
+                page::write_html(
+                    r#"[data-testid="terminal-capacity-result"]"#,
+                    &paragraphs(&rows),
+                );
+            }
         } else if page::closest::<Element>(button, "form").is_some()
             && button.get_attribute("type").as_deref() == Some("button")
         {

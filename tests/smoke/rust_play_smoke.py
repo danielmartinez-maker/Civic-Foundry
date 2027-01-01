@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_game import ROOT, open_game
+from rust_road_appropriation_smoke import check as check_road_appropriation
 
 ROAD = '[data-testid="tool-road-local"]'
 SAVE_KEY = "civic-foundry-save-v7"
@@ -1920,8 +1921,12 @@ def check_air() -> None:
         air = page.get_by_test_id("air")
         expect(air).to_contain_text("Gas power stations (")
         expect(air).to_contain_text("From the ")
+        expect(air).to_contain_text("fell to the ground")
         page.get_by_test_id("service-overlay").select_option("air")
         expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        assert game.save()["air"]["traffic"]
+        page.get_by_test_id("service-overlay").select_option("noise")
+        expect(page.locator("#overlay-legend")).to_contain_text("Buildings, trees and parks")
         page.get_by_test_id("service-overlay").select_option("none")
 
         assert "factoryFilters" not in game.save()
@@ -2268,6 +2273,11 @@ def check_search() -> None:
         field.fill("power plant 1")
         results.get_by_role("button").first.click()
         expect(page.locator("#inspector-content")).to_contain_text("Power facility")
+        # (56, 31) is a real junction in the Living City fixture.
+        crossing = "Lower Willow Street & Ivy Avenue 4"
+        field.fill(crossing)
+        results.get_by_role("button", name=f"{crossing} Cross streets", exact=True).click()
+        expect(page.locator("#inspector-content")).to_contain_text(f"Street directory: {crossing}")
         field.fill("zzz")
         expect(page.get_by_test_id("search-summary")).to_contain_text("Nothing found")
         # Letters in the field pick no tools, and searching changes nothing in the city.
@@ -2811,6 +2821,23 @@ def check_seasons() -> None:
         expect(market).to_have_value("held")
         market.select_option("none")
         assert "winterMarket" not in game.save()
+        rates = page.get_by_test_id("hotel-pricing")
+        quotes = page.get_by_test_id("seasons")
+        expect(rates).to_have_value("fixed")
+        expect(page.locator("#hotel-pricing-help")).to_contain_text("$100")
+        before = quotes.text_content()
+        before_html = quotes.inner_html()
+        rates.select_option("seasonal")
+        expect(quotes).to_contain_text("$80")
+        expect(quotes).to_contain_text("$120")
+        snap = game.save()
+        assert snap["hotels"]["seasonalPricing"] is True
+        game.load(snap)
+        expect(rates).to_have_value("seasonal")
+        rates.select_option("fixed")
+        assert "seasonalPricing" not in game.save().get("hotels", {})
+        expect(quotes).to_have_text(before)
+        assert quotes.inner_html() == before_html
 
 
 def check_culture() -> None:
@@ -3629,6 +3656,7 @@ def main() -> None:
     check_inspections()
     for size in [(1600, 1000), (1024, 650)]:
         check_construction_openings(*size)
+        check_road_appropriation(*size)
     check_heritage()
     check_rescue()
     check_newspapers()

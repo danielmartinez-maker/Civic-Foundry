@@ -32,7 +32,7 @@ impl City {
     pub fn prepare_streets(&mut self, tick: u64) {
         self.tick = tick;
         let loads = self.other_loads();
-        self.traffic.refresh(&self.network, &loads, &self.cores);
+        self.traffic.refresh(&self.network, &loads);
         self.junctions
             .see_streets(self.traffic.streets(), &self.network, tick);
         // Travelers of this tick read it, and a city that was just loaded has the same.

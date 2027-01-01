@@ -140,10 +140,16 @@ mod tests {
         let mut raised = city.clone();
         raised.set_minimum_wage(HIGH);
         assert!(raised.wage_payers(None).rise < 0.0);
-        // The first books after this still have days before the raise.
-        pass(&mut city, 500);
-        pass(&mut raised, 500);
-        let more = payroll(&raised) as f64 / payroll(&city) as f64 - 1.0;
+        // Which firms have many workers changes from one settlement to the next, and not in the
+        // same way in both cities.
+        let paid = [&mut city, &mut raised].map(|city| {
+            let settled = (0..8).map(|_| {
+                pass(city, 250);
+                payroll(city)
+            });
+            settled.sum::<i64>() as f64
+        });
+        let more = paid[1] / paid[0] - 1.0;
         assert!(more > 0.05 && more < 0.3, "{more}");
     }
 

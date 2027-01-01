@@ -11,7 +11,6 @@ use prism_world::random::SeededRandom;
 
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::economy::names::Place;
-use crate::ecs::Workers;
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::records::{Record, Records};
 use crate::service_demand::{FireRisk, Needs, Site, Unresolved};
@@ -209,28 +208,15 @@ impl Emergencies {
     /// Returns the calls for fires that have left nothing to save.
     pub(crate) fn advance(
         &mut self,
-        used: impl Fn(usize) -> bool + Sync,
+        used: impl Fn(usize) -> bool,
         calls: &mut Calls,
         grid: &Grid,
         tick: u64,
-        cores: &Workers,
     ) -> Vec<String> {
         let mut lost = Vec::new();
         let open = self.records.open_by_name();
-        // Most others than fires only wait for help.
-        let changes = |emergency: &&Emergency| {
-            let call = calls.get(&emergency.call);
-            let waits = call.is_some_and(|call| {
-                !matches!(
-                    call.status,
-                    SavedCallStatus::Failed | SavedCallStatus::Completed
-                ) && used(emergency.building)
-            });
-            let changes = emergency.kind == EmergencyKind::Fire || !waits;
-            changes.then(|| emergency.name.clone())
-        };
-        let open: Vec<_> = cores.each(&open, changes);
-        for name in open.into_iter().flatten() {
+        let open: Vec<_> = open.into_iter().map(|open| open.name.clone()).collect();
+        for name in open {
             let Some(emergency) = self.records.get(&name) else {
                 continue;
             };

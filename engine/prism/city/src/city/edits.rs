@@ -22,7 +22,7 @@ use prism_domain::flood_insurance::Cover;
 use prism_domain::flu::Distance;
 use prism_domain::grants::Ask;
 use prism_domain::inspections::{Strictness, Visits};
-use prism_domain::justice::Sentence;
+use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
 use prism_domain::mods::ModFile;
 use prism_domain::nightlife::OpeningHours;
@@ -220,6 +220,7 @@ edits! {
     ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
     ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;
+    StaffCourt staff_court do_staff_court(bench: Bench) -> ();
     ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
     ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
@@ -238,6 +239,7 @@ edits! {
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
+    SetSeasonalPricing set_seasonal_pricing do_set_seasonal_pricing(enabled: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
     IsolateStation isolate_station do_isolate_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
@@ -321,6 +323,7 @@ edits! {
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
+    SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
