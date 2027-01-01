@@ -435,6 +435,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "building faster procedure staff homes",
     ),
     (
+        "Graduates who leave",
+        "economy",
+        Some("stay-grants"),
+        "college degree trade skills stay brain drain",
+    ),
+    (
         "Skilled workers from outside",
         "economy",
         Some("recruiting"),
@@ -583,6 +589,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "budget",
         Some("social-tariff"),
         "low incomes poor sewage price free discount",
+    ),
+    (
+        "Renewals",
+        "budget",
+        Some("renewal-budget"),
+        "overhaul worn repair vehicles fleet building condition",
     ),
     (
         "Reserve fund",

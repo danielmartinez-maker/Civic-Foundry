@@ -179,6 +179,15 @@
   max-width: min(900px, calc(95 * var(--vw)));
   align-items: center;
 }
+.build-dock .sound-caption {
+  margin: 0;
+  pointer-events: none;
+  padding: 3px 14px;
+  background: #083b5bea;
+  border-radius: 14px;
+  font-size: 13px;
+}
+.sound-caption[hidden] { display: none; }
 .tool-caption strong { font-size: 14px; text-transform: none; flex: none; }
 .tool-caption span { display: inline; font-size: 12px; }
 .tool-row { display: flex; gap: 8px; align-items: center; }
@@ -590,10 +599,10 @@
   --sea: linear-gradient(#00263d, #00263d);
   --glass: linear-gradient(#fff, #fff);
 }
-[data-contrast="strong"] :is(.topbar, .rail, .tool-caption, .tool-filters, .canvas-hint, .map-note) {
+[data-contrast="strong"] :is(.topbar, .rail, .tool-caption, .sound-caption, .tool-filters, .canvas-hint, .map-note) {
   background: #00263d;
 }
-[data-contrast="strong"] :is(.topbar, .rail, .drawer, .permit, .layers, .build-bar, .tool-caption, .city-guide, .map-note) {
+[data-contrast="strong"] :is(.topbar, .rail, .drawer, .permit, .layers, .build-bar, .tool-caption, .sound-caption, .city-guide, .map-note) {
   border: 2px solid #fff;
 }
 [data-contrast="strong"] :is(.permit, .city-guide) { border-color: #001525; }

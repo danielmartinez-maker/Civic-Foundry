@@ -4,12 +4,13 @@ About every second year, a storm comes between the middle of autumn and the end 
 
 **What a storm does.** It strikes in every tenth tick.
 
-| What                                                                       | In the worst storm                                                               |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Chance that it breaks a power station or water plant, each time it strikes | 25% × the share that is worn, so 12.5% at a condition of 50% and nothing at 100% |
-| The same for a whole storm, at most                                        | 7% at a condition of 90%, 33% at 50% and 58% at 0%                               |
-| Chance that a tree falls onto a street, each time it strikes               | 3% for each street                                                               |
-| Streets with fallen trees at once                                          | one for each 15 streets and one more, but not more than 8                        |
+| What                                                                           | In the worst storm                                                               |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Chance that it breaks a power station or water plant, each time it strikes     | 25% × the share that is worn, so 12.5% at a condition of 50% and nothing at 100% |
+| The same for a whole storm, at most                                            | 7% at a condition of 90%, 33% at 50% and 58% at 0%                               |
+| Chance that a tree falls onto a street, each time it strikes                   | 3% for each street                                                               |
+| Streets with fallen trees at once                                              | one for each 15 streets and one more, but not more than 8                        |
+| What [parks](PUB01_PARK_WEAR.md) lose of their condition, each time it strikes | 4%                                                                               |
 
 Most storms are weaker: from half as strong to the worst. The [usual chance of a breakdown](UTL05_BREAKDOWNS.md) comes on top. A fallen tree closes a street to all until it is cleared, so everyone looks for another way, and responders too.
 

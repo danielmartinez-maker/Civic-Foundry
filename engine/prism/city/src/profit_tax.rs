@@ -1,11 +1,11 @@
 //! A tax on the profits of firms.
 //!
 //! Firms pay when their books are settled, from their own accounts. Those that lost money
-//! pay nothing, and new ones can be spared.
+//! pay nothing, and new ones can be spared. Losses can count against later profits.
 
 use crate::Invalid;
 use prism_domain::economy::Statement;
-use prism_domain::js_math::round;
+use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_domain::profit_tax::SavedProfitTax;
 
 use crate::economy::accounts::profit;
@@ -15,6 +15,8 @@ pub const MOST_RATE: f64 = 0.3;
 pub const SPARED_SETTLEMENTS: u64 = 2;
 /// How much of the tax still deters founders who are spared at first.
 const DETERRENCE_IF_SPARED: f64 = 0.5;
+/// The same if losses lower the tax on later profits.
+const DETERRENCE_WITH_LOSSES: f64 = 0.8;
 
 /// Not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,13 +28,26 @@ pub struct InvalidProfitRate;
 pub struct ProfitRate {
     share: f64,
     spares_new: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    offsets_losses: bool,
+}
+
+/// What a firm pays for its books, and which losses it has left then, in cents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Assessment {
+    pub due: i64,
+    pub losses: i64,
 }
 
 impl ProfitRate {
     pub fn new(share: f64, spares_new: bool) -> Result<Self, InvalidProfitRate> {
         (0.0..=MOST_RATE)
             .contains(&share)
-            .then_some(Self { share, spares_new })
+            .then_some(Self {
+                share,
+                spares_new,
+                offsets_losses: false,
+            })
             .ok_or(InvalidProfitRate)
     }
 
@@ -44,6 +59,18 @@ impl ProfitRate {
         self.spares_new
     }
 
+    /// The same rate, with or without losses that lower the tax on later profits.
+    pub fn with_losses(self, offsets_losses: bool) -> Self {
+        Self {
+            offsets_losses,
+            ..self
+        }
+    }
+
+    pub fn offsets_losses(&self) -> bool {
+        self.offsets_losses
+    }
+
     /// The share that a firm pays whose books were settled so many times before.
     pub fn share_after(&self, settlements: u64) -> f64 {
         if self.spares_new && settlements < SPARED_SETTLEMENTS {
@@ -53,20 +80,38 @@ impl ProfitRate {
         }
     }
 
-    /// What a firm pays for these books, in cents.
-    pub(crate) fn due(&self, lines: &Statement, settlements: u64) -> i64 {
-        let earned = i64::max(0, profit(lines)) as f64;
-        round(earned * self.share_after(settlements)) as i64
+    /// What a firm pays for these books if it has so many losses from before. Losses count
+    /// only while that is the rule, and new firms that are spared keep theirs for later.
+    pub(crate) fn assess(&self, lines: &Statement, settlements: u64, losses: i64) -> Assessment {
+        let profit = profit(lines);
+        let share = self.share_after(settlements);
+        let losses = if self.offsets_losses && self.share > 0.0 {
+            (losses - profit.min(0)).min(MAX_SAFE_INTEGER as i64)
+        } else {
+            0
+        };
+        let earned = profit.max(0);
+        let used = if share > 0.0 { losses.min(earned) } else { 0 };
+        Assessment {
+            due: round((earned - used) as f64 * share) as i64,
+            losses: losses - used,
+        }
     }
 
     /// How much this keeps founders away, from 0 to 1.
     pub fn deterrence(&self) -> f64 {
         let deterrence = self.share / MOST_RATE;
-        if self.spares_new {
-            deterrence * DETERRENCE_IF_SPARED
+        let spared = if self.spares_new {
+            DETERRENCE_IF_SPARED
         } else {
-            deterrence
-        }
+            1.0
+        };
+        let offset = if self.offsets_losses {
+            DETERRENCE_WITH_LOSSES
+        } else {
+            1.0
+        };
+        deterrence * spared * offset
     }
 }
 
@@ -84,6 +129,8 @@ pub struct Forecast {
     pub firms: usize,
     pub payers: usize,
     pub amount: f64,
+    /// Losses that are left after that, in dollars.
+    pub losses: f64,
 }
 
 impl ProfitTax {
@@ -93,6 +140,7 @@ impl ProfitTax {
         };
         let rate =
             ProfitRate::new(saved.rate, saved.spares_new).map_err(|_| Invalid("profit tax"))?;
+        let rate = rate.with_losses(saved.offsets_losses);
         let collected = saved.collected;
         (collected.is_finite() && collected >= 0.0)
             .then_some(Self { rate, collected })
@@ -104,6 +152,7 @@ impl ProfitTax {
         (*self != Self::default()).then_some(SavedProfitTax {
             rate: self.rate.share,
             spares_new: self.rate.spares_new,
+            offsets_losses: self.rate.offsets_losses,
             collected: self.collected,
         })
     }
@@ -183,6 +232,74 @@ mod tests {
         assert!(spares.deterrence() > 0.0);
         assert_eq!(rate(MOST_RATE).deterrence(), 1.0);
         assert_eq!(rate(0.0).deterrence(), 0.0);
+    }
+
+    fn books(profit: i64) -> Statement {
+        Statement {
+            revenue: profit.max(0),
+            rent: -profit.min(0),
+            ..Statement::default()
+        }
+    }
+
+    #[test]
+    fn losses_lower_the_tax_on_later_profits() {
+        let counts = rate(0.2).with_losses(true);
+        let bad = counts.assess(&books(-500), 3, 100);
+        assert_eq!((bad.due, bad.losses), (0, 600));
+        let small = counts.assess(&books(400), 4, 600);
+        assert_eq!((small.due, small.losses), (0, 200));
+        let good = counts.assess(&books(1_200), 5, 200);
+        assert_eq!((good.due, good.losses), (200, 0));
+
+        // Without the rule or a tax, nothing is kept.
+        for other in [rate(0.2), rate(0.0).with_losses(true)] {
+            assert_eq!(other.assess(&books(-500), 3, 100).losses, 0);
+        }
+        assert_eq!(rate(0.2).assess(&books(1_000), 3, 100).due, 200);
+
+        // New firms that pay nothing anyway keep their losses for later.
+        let spares = ProfitRate::new(0.2, true).unwrap().with_losses(true);
+        let new = spares.assess(&books(400), 1, 600);
+        assert_eq!((new.due, new.losses), (0, 600));
+        assert!(counts.deterrence() < rate(0.2).deterrence());
+    }
+
+    #[test]
+    fn firms_keep_their_losses_in_saves_until_the_rule_ends() {
+        let mut city = City::living().ok().unwrap();
+        city.set_profit_tax(rate(0.2).with_losses(true));
+        for _ in 0..1_100 {
+            city.step().unwrap();
+        }
+        let losses = |city: &City| -> i64 {
+            let accounts = city.economy().firms().filter_map(|firm| firm.account);
+            accounts.map(|it| it.losses).sum()
+        };
+        assert!(losses(&city) > 0);
+        let mut loaded = again(&city);
+        assert_eq!(losses(&loaded), losses(&city));
+        for _ in 0..600 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        assert_eq!(
+            serde_json::to_string(&loaded.saved()).unwrap(),
+            serde_json::to_string(&city.saved()).unwrap()
+        );
+        city.set_profit_tax(rate(0.2));
+        for _ in 0..250 {
+            city.step().unwrap();
+        }
+        assert_eq!(losses(&city), 0);
+
+        let good = serde_json::to_value(loaded.saved()).unwrap();
+        for (losses, is_valid) in [(5, true), (0, false), (-1, false)] {
+            let mut save = good.clone();
+            save["firmAccounts"]["accounts"][0]["losses"] = losses.into();
+            let result = City::load(&serde_json::to_vec(&save).unwrap());
+            assert_eq!(result.is_ok(), is_valid, "{losses}");
+        }
     }
 
     #[test]
@@ -275,6 +392,7 @@ mod tests {
         let good = SavedProfitTax {
             rate: 0.1,
             spares_new: false,
+            offsets_losses: true,
             collected: 5.0,
         };
         assert!(ProfitTax::load(Some(good)).is_ok());

@@ -25,3 +25,5 @@ After a successful history restoration, read-only weather and stormwater forecas
 The same history applies to integrated transfer fares and municipal rental covenants. Restoring a checkpoint restores the actual fare policy and the covenant and its expiry, and the inspector and Transit controls are refreshed from the restored city. The previous read-only fare settlement sample is cleared, just as the weather comparison is: sample the restored city again. Merely opening or closing history leaves the sample and city unchanged.
 
 Filing a research patent appears as Research patent filing in History. Undo restores the prior disclosure register and treasury fee, and redo restores them both, without altering the research owner or Inspector focus behavior.
+
+Writing and taking out a player note are distinct chronicle History edits even in the same month. Timed metro connection limits are named edits too; restoring a checkpoint recovers the actual vehicle dwell, waiting passenger state, settled fare records and selected receiving-line settings, without re-running a transport edit.

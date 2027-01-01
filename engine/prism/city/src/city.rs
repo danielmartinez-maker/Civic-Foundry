@@ -114,6 +114,7 @@ use crate::protests::Protests;
 use crate::public_homes::PublicHomes;
 use crate::reached::Reached;
 use crate::reconstruction::Reconstruction;
+use crate::renewal_budget::RenewalBudget;
 use crate::rent_assistance::RentAssistance;
 use crate::rent_limit::RentLimit;
 use crate::reputation::Reputations;
@@ -174,6 +175,7 @@ pub mod assessment;
 mod attendance;
 mod banks;
 mod batteries;
+pub mod brain_drain;
 mod breakdowns;
 pub mod building;
 mod building_code;
@@ -190,6 +192,7 @@ mod credit_history;
 mod crowds;
 mod culture;
 mod deadlines;
+mod demography;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -236,6 +239,7 @@ mod opinion;
 mod outlook;
 mod oversight;
 pub mod park_lights;
+mod park_wear;
 mod parking;
 mod passes;
 mod pensions;
@@ -252,6 +256,7 @@ pub mod recruiting;
 pub mod refinancing;
 mod renewables;
 pub mod renewal;
+mod renewal_budget;
 mod rent_assistance;
 pub mod rent_limit;
 mod reputation;
@@ -596,6 +601,7 @@ pub struct City {
     opening_hours: OpeningHours,
     /// What households with low incomes pay for water and sewage.
     social_tariff: SocialTariff,
+    renewal_budget: RenewalBudget,
     reserve_fund: ReserveFund,
     air: Air,
     soil: Soil,
@@ -843,6 +849,9 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        if saved.utility_board.is_some() && water_charges.base_fee() > 0.0 {
+            return Err(Invalid("utility board").into());
+        }
         let sewage_charges = SewageCharges::load(saved.sewage_charges)?;
         let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
@@ -940,7 +949,15 @@ impl City {
                         .is_some_and(|it| it.definition.has_homes())
             })
         })?;
-        if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
+        if buildings.assessments().any(|cell| {
+            public_homes.is_at(cell)
+                || buildings.assessment_bills(cell).is_some_and(|remaining| {
+                    remaining > 1
+                        && assessment::last_bill(saved.land.tick, remaining).is_none_or(|last| {
+                            last > prism_domain::js_math::MAX_SAFE_INTEGER as u64
+                        })
+                })
+        }) {
             return Err(Invalid("buildings").into());
         }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
@@ -1120,6 +1137,7 @@ impl City {
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             social_tariff: saved.social_tariff,
+            renewal_budget: RenewalBudget::load(saved.renewal_budget)?,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,
@@ -2420,6 +2438,7 @@ impl City {
                     + self.market_cost()
                     + self.settle_culture()
                     + self.settle_recruiting()
+                    + self.settle_leaving()
                     + self.settle_apprentices()
                     + self.settle_advertising()
                     + self.reconstruction.settle()
@@ -2456,6 +2475,7 @@ impl City {
         self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
+        self.spend_renewal_budget(paid_share);
         self.pensions.pass(&pensions, paid_share);
 
         let at_home = self.supplied_to(Definition::has_homes);

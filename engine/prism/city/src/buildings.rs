@@ -53,7 +53,7 @@ pub struct Buildings {
     on_lots: Arc<BTreeMap<usize, LotBuilding>>,
     /// Only approved, uncollected assessment corrections, keyed by the same lot.
     /// Removed with the building so a replacement cannot inherit the decision.
-    assessments: BTreeMap<usize, u8>,
+    assessments: BTreeMap<usize, Assessment>,
     /// The one identity authority (KRN-05): slot -> map cell. A demolished
     /// building's ID is freed here and never resolves again; rebuilding on
     /// the same lot mints a new generation. The cell map below is an index.
@@ -71,6 +71,12 @@ pub struct Buildings {
     is_unsettled: bool,
     /// Where to find what stands. Made when somebody asks.
     positions: Positions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Assessment {
+    percent: u8,
+    remaining: u8,
 }
 
 /// Which building stands where. This follows from the buildings, so two cities with the same
@@ -103,12 +109,26 @@ impl Buildings {
         let ids: Option<Vec<_>> = on_lots.iter().map(|it| it.kernel_id).collect();
         let mut assessments = BTreeMap::new();
         for lot in &on_lots {
-            if let Some(discount) = lot.assessment_discount {
-                let cell = grid.cell_at(lot.x, lot.y).ok_or(Invalid("buildings"))?;
-                if !(10..=50).contains(&discount) || lot.status != LotBuildingStatus::Occupied {
+            let Some(percent) = lot.assessment_discount else {
+                if lot.assessment_bills_remaining.is_some() {
                     return Err(Invalid("buildings"));
                 }
-                assessments.insert(cell, discount);
+                continue;
+            };
+            let cell = grid.cell_at(lot.x, lot.y).ok_or(Invalid("buildings"))?;
+            let remaining = match lot.assessment_bills_remaining {
+                None => 1,
+                Some(remaining @ (2 | 3)) if percent >= 25 => remaining,
+                Some(_) => return Err(Invalid("buildings")),
+            };
+            if !(10..=50).contains(&percent) || lot.status != LotBuildingStatus::Occupied {
+                return Err(Invalid("buildings"));
+            }
+            if assessments
+                .insert(cell, Assessment { percent, remaining })
+                .is_some()
+            {
+                return Err(Invalid("buildings"));
             }
         }
         let on_lots = on_lots
@@ -293,6 +313,7 @@ impl Buildings {
                     id: format!("building:{lot_id}"),
                     kernel_id: self.id_at_cell.get(&cell).map(|id| id.packed()),
                     assessment_discount: self.assessment_discount(cell),
+                    assessment_bills_remaining: self.assessment_bills(cell).filter(|&it| it > 1),
                     lot_id,
                     x: (cell % map_width) as f64,
                     y: (cell / map_width) as f64,
@@ -308,19 +329,28 @@ impl Buildings {
     }
 
     pub(crate) fn assessment_discount(&self, cell: usize) -> Option<u8> {
-        self.assessments.get(&cell).copied()
+        self.assessments.get(&cell).map(|it| it.percent)
+    }
+
+    pub(crate) fn assessment_bills(&self, cell: usize) -> Option<u8> {
+        self.assessments.get(&cell).map(|it| it.remaining)
     }
 
     pub(crate) fn assessments(&self) -> impl Iterator<Item = usize> + '_ {
         self.assessments.keys().copied()
     }
 
-    pub(crate) fn grant_assessment(&mut self, cell: usize, percent: u8) {
-        self.assessments.insert(cell, percent);
+    pub(crate) fn grant_assessment(&mut self, cell: usize, percent: u8, remaining: u8) {
+        self.assessments
+            .insert(cell, Assessment { percent, remaining });
     }
 
+    /// The actual monthly property tax collection consumed exactly one bill.
     pub(crate) fn close_assessments(&mut self) {
-        self.assessments.clear();
+        self.assessments.retain(|_, terms| {
+            terms.remaining = terms.remaining.saturating_sub(1);
+            terms.remaining != 0
+        });
     }
 
     /// Match the surveyed structure to its actual identity, not an overlapping footprint.

@@ -71,6 +71,7 @@ pub mod public_homes;
 pub mod reached;
 pub mod reconstruction;
 pub mod referendums;
+pub mod renewal_budget;
 pub mod rent_assistance;
 pub mod rent_limit;
 pub mod reputation;

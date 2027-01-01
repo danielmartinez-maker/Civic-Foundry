@@ -101,6 +101,13 @@ pub struct SavedLine {
     pub headway_ticks: f64,
     pub fare: f64,
     pub enabled: bool,
+    /// Extra wait allowed for an actual connecting metro rider; zero is legacy.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub connection_hold_ticks: u64,
+}
+
+fn zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -320,6 +327,9 @@ pub struct LineSchedule {
     pub arrival_lateness_ticks: f64,
     pub bunched_arrivals: u64,
     pub hold_ticks: u64,
+    /// The part of hold_ticks allocated to timed metro connections.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub connection_hold_ticks: u64,
     pub left_behind_weight: f64,
     pub unit_shortfall: u64,
 }

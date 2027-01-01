@@ -36,6 +36,13 @@ pub fn status(city: &City) -> String {
     if month.set_aside > 0.0 {
         text += &format!(" The budget puts {} into the fund.", money(month.set_aside));
     }
+    let as_debt = pensions.as_debt();
+    if as_debt > 0.0 {
+        text += &format!(
+            " Lenders count {} of what is missing in the fund as debt, so the city can borrow that much less, and new bonds cost more.",
+            money(as_debt)
+        );
+    }
     text
 }
 
@@ -59,5 +66,6 @@ mod tests {
         assert!(text.starts_with("Wages are $"), "{text}");
         assert!(text.contains("which is 50% of it."), "{text}");
         assert!(text.contains(" into the fund."), "{text}");
+        assert!(text.contains("Lenders count $"), "{text}");
     }
 }

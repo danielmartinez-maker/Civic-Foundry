@@ -12,7 +12,7 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
-Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
+Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction; severely damaged private properties may elect two or three consecutive bills. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
@@ -76,7 +76,7 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 ## Water charges
 
-Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md). For both, firms can pay half or twice the price of homes.
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. A base fee asks the same of everyone with running water. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md). For both, firms can pay half or twice the price of homes.
 
 ## Breakdowns
 
@@ -182,11 +182,11 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Risks: **building code** — new buildings can be required to withstand floods and earthquakes better, but they cost more to build. See [Building code](docs/RSK03_BUILDING_CODE.md).
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
-- Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
+- Economy: **profit tax** — take a share of what firms earn, and spare new ones or let losses lower later tax if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
 - Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
 - Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
 - Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
-- Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
+- Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. Lenders count part of what is missing in the fund as debt. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
 - Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
@@ -194,7 +194,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
-- History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
+- History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
@@ -225,6 +225,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
 - Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
 - Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).
+- Work: **graduates who leave** — where no jobs need what they know, graduates move to other cities. The city can pay them to stay. See [Graduates who leave](docs/EDU04_GRADUATES_LEAVE.md).
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
@@ -237,6 +238,8 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
 - Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
+- Money: a **budget for renewals** — each month, the city overhauls worn buildings and replaces worn vehicles of its services by itself, as far as this money goes. See [Budget for renewals](docs/CIV02_RENEWAL_BUDGET.md).
+- Parks: **wear** — weather and visitors wear parks down, and floods and storms damage them. A worn park is worth less to the homes near it, and the city can renew it in the Inspector or from the budget for renewals. See [Parks that wear](docs/PUB01_PARK_WEAR.md).
 - Money: a **reserve fund** — the city sets money aside, which pays bills in bad months. See [Reserve fund](docs/FIN02_RESERVE_FUND.md).
 - Health: **medicines** — the city pays for them, so that more of the ill can work. See [Medicines](docs/HLT04_MEDICINES.md).
 - Leisure: **opening hours** — shops and bars can stay open late, with more visitors, noise and crime. See [Opening hours](docs/LIF01_OPENING_HOURS.md).
@@ -260,8 +263,9 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
+- Housing: **how the city would age** — see how many children, workers and seniors would live here in 5, 10 and 20 years if nobody moved. See [How the city would age](docs/HOU05_POPULATION_OUTLOOK.md).
 - Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
-- Business: **banks** — see what people, firms and owners have saved and owe, and in which sectors loans cost more because firms did not repay them. See [Banks](docs/FIN01_BANKS.md).
+- Business: **banks** — see what people, firms and owners have saved and owe, and in which sectors loans cost more because firms did not repay them. What banks lose in one sector makes loans dearer for all, and the panel warns of loans at risk. See [Banks](docs/FIN01_BANKS.md).
 - Business: **firms that move** — a firm that loses its building moves to an empty one nearby with its workers, if there is one and it can pay. See [Firms that lose their building](docs/URB05_FIRM_MOVES.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
@@ -312,7 +316,7 @@ Map layers can go from orange to blue instead of from red to green, with stripes
 
 ### City sounds
 
-Choose a volume under Sound in Map layers to hear traffic, trams, building sites, people, rain and storms on the part of the map that you look at. Sound is off at first. Under Kinds of sound, traffic, building sites, people and weather each have a volume of their own. See [City sounds](docs/AUD01_CITY_SOUNDS.md).
+Choose a volume under Sound in Map layers to hear traffic, trams, building sites, people, rain and storms on the part of the map that you look at. Sound is off at first. Under Kinds of sound, traffic, building sites, people and weather each have a volume of their own. Sound captions say in words what can be heard, also without sound. See [City sounds](docs/AUD01_CITY_SOUNDS.md).
 
 ### Previews of edits
 
@@ -446,3 +450,7 @@ In Transit, toggle **Integrated transfer fares** to offer half-price onward
 boarding within 30 ticks of a completed ride. The estimate reflects expected
 waits; actual boarding determines eligibility and payment. [Integrated fare
 policy](docs/MOB10_INTEGRATED_FARES.md).
+
+In Transit, choose a receiving metro line and apply a **Timed metro connection**
+limit to keep its doors open for a real in-flight transfer when spare seats and
+the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).

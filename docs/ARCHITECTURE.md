@@ -93,6 +93,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+| How the population would age | `Demography` reads `Households`. Nothing reads it but panels | [How the city would age](HOU05_POPULATION_OUTLOOK.md) |
 | What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
@@ -101,6 +102,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
 | Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
 | What everyone has in the bank and owes it, and what loans cost firms | nobody: `City::banks` adds it up from the accounts of others, and `city/src/economy/banks.rs` follows from `SectorBooks` | [Banks](FIN01_BANKS.md) |
+| What the city spends on renewals by itself each month | `RenewalBudget`; prices and conditions stay with `Services`, and `Treasury` pays | [Budget for renewals](CIV02_RENEWAL_BUDGET.md) |
+| How worn parks are | `Parks`; `ParkAccess` counts the visitors, and `Treasury` pays | [Parks that wear](PUB01_PARK_WEAR.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
@@ -143,7 +146,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
 | Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
-| The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
+| The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md), [who leaves](EDU04_GRADUATES_LEAVE.md) |
 | Who is at school, meals, buses and catch-up lessons | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [catch-up teaching](EDU06_CATCH_UP.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
 | Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing fees; the existing monthly research update and factory boost remain authoritative. |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
@@ -184,7 +187,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | The city's money | `Treasury` in `city/src/treasury.rs` | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md) |
 | Road construction spending authority | Optional integer-cent allowance follows the 50-tick accounting month in the existing Treasury. Only a paid road or bridge build counts; land-edit rollback restores it together with the cash journal. | [Road construction budget](GOV01_ROAD_APPROPRIATION.md) |
 | A month of income and bills | nobody: `budget::settle` in `city/src/budget.rs` | [Audit](GOV05_RECENT_CASH_AUDIT.md) |
-| Property assessment corrections | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
+| Property assessment corrections | Buildings keeps the approved percentage and remaining bill count on the taxable lot. The tax projection and monthly settlement read that same assessment, and the ordinary monthly collection consumes one approved bill. Demolition or replacement clears it; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
 | Tax rates | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them | [Other towns](REG04_NEIGHBORS.md) |
 | Tax on profits, subsidies | `ProfitTax`, `Subsidies` | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md) |
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
@@ -327,3 +330,21 @@ Board/Alight loop can reduce a fare. Actual boarding evaluates elapsed ticks and
 stores the amount actually paid, independently of the route estimate. Normal
 ride completion renews a connection right; forced removal/retry does not.
 No extra simulation phase or fiscal ledger is introduced.
+
+### Timed metro connections (MOB-06)
+
+Transit owns the receiving line's optional extra-dwell limit, the actual
+in-flight vehicle duty and riders, and the existing timetable counter.
+After the existing all-vehicles alighting pass and before any vehicle moves,
+a tick-local, ordered snapshot records only compatible onward riders already
+in a metro tunnel approaching an opted-in receiver's actual station and
+direction. Ordinary FIFO boarding and shared platform capacity run first;
+spare seats and an ETA within ordinary dwell plus bunching wait plus the
+selected limit allow exactly the necessary additional dwell once on arrival.
+The same platform window cannot hold two receivers. It changes existing
+`Duty::Stopped.wait` and a subset of the existing schedule hold counter,
+not fleet procurement, queues, fare eligibility, financial settlement or
+route estimates. A disabled/failing feeder is not a qualifying approach;
+a cancelled receiver uses the existing failure/refund path. A policy change
+affects future arrivals only. When all lines are off, the original movement
+and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).

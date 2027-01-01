@@ -43,6 +43,13 @@ pub struct SavedEvent {
     pub happening: Happening,
 }
 
+/// Something that a player wrote.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SavedNote {
+    pub tick: u64,
+    pub text: String,
+}
+
 /// How the city was at the end of a year.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,4 +74,7 @@ pub struct SavedChronicle {
     /// The oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub years: Vec<SavedYear>,
+    /// The oldest first, and those of the same tick in the order in which they were written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<SavedNote>,
 }

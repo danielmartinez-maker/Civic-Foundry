@@ -2,7 +2,7 @@
 
 [← Wiki Home](Home.md)
 
-**Assessment appeal**: a review of one privately taxable building’s recorded condition. A successful appeal lowers its assessed value for the next bill only.
+**Assessment appeal**: a review of one privately taxable building’s recorded condition. An ordinary successful appeal lowers its assessed value for the next bill only. Severe surveyed damage may qualify for a fixed two- or three-bill term; Buildings owns the remaining count.
 
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
@@ -454,3 +454,5 @@
 
 
 **Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).
+
+**Timed metro connection**: An optional receiving-line limit that allows a metro train to extend its ordinary open-door wait for actual transferring riders already in a compatible inbound metro tunnel. The limit is extra ticks per arrival, not a guaranteed connection. See [Timed metro connections](../MOB06_TIMED_METRO_CONNECTIONS.md).

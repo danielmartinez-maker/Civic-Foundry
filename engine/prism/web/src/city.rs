@@ -1,6 +1,7 @@
 //! The panel for the city: the weather to come, those on the streets and the player's
 //! own ground.
 
+use prism_city::chronicle::NoteRefusal;
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
@@ -221,7 +222,7 @@ impl App {
         page::write_html("[data-justice]", &justice::html(&self.city));
         page::write("[data-court-status]", &justice::court_status(&self.city));
         page::write("[data-sentence-status]", &justice::status(&self.city));
-        page::write_html("[data-chronicle]", &chronicle::html(&self.city));
+        page::refresh_html("[data-chronicle]", &chronicle::html(&self.city));
         page::write("[data-hearings-status]", &hearings::status(&self.city));
         page::write("[data-deadlines-status]", &deadlines::status(&self.city));
         page::write(
@@ -458,6 +459,28 @@ impl App {
         self.show_panel();
     }
 
+    fn write_note(&mut self) {
+        const NOTE: &str = "[data-note]";
+        let result = self.city.write_note(&page::value(NOTE));
+        if result.is_ok() {
+            page::set_value(NOTE, "");
+        }
+        self.after_note(result, "Your note is in the chronicle.");
+    }
+
+    pub fn remove_note(&mut self, number: &str) {
+        let Ok(number) = number.parse() else { return };
+        let result = self.city.remove_note(number).map(drop);
+        self.after_note(result, "The note is gone.");
+    }
+
+    fn after_note(&mut self, result: Result<(), NoteRefusal>, good: &str) {
+        let result = result.map(|()| good.to_owned());
+        self.tell(result.map_err(chronicle::why_not));
+        self.edited();
+        self.show_mood();
+    }
+
     fn answer_petition(&mut self, is_promise: bool) {
         let result = if is_promise {
             let result = self.city.promise_petition();
@@ -637,6 +660,7 @@ impl App {
                     self.show_mood();
                 }
             }
+            "write-note" => self.write_note(),
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),

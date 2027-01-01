@@ -248,6 +248,7 @@ impl City {
             utility_board: self.utility_board.saved(),
             social_tariff: self.social_tariff,
             opening_hours: self.opening_hours,
+            renewal_budget: self.renewal_budget.saved(),
             reserve_fund: self.reserve_fund.saved(),
             air: self.air.saved(),
             soil: self.soil.saved(self.world.terrain().grid),

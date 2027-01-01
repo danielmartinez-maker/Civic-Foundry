@@ -1,5 +1,6 @@
 //! What players read about a place, and the forms with which they change it there.
 
+use prism_city::city::assessment::{MultiBillQuote, Refusal as AssessmentRefusal};
 use prism_city::city::streets::ResurfaceRefusal;
 use prism_city::economy::equipment::EquipmentReview;
 use prism_city::economy::names::StopNumber;
@@ -15,7 +16,7 @@ use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::rental_covenant;
 use prism_game::inspect::{
     self, Inspection, area, college, controls, equipment, festival, fleet, heritage, household,
-    journey, land, library, parcel, property, public_homes, shelter, source, stadium,
+    journey, land, library, parcel, park, property, public_homes, shelter, source, stadium,
     station_interior,
 };
 use prism_game::panels::escape;
@@ -43,6 +44,7 @@ const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CREW_FIT: &str = r#"[data-testid="candidate-crew-fit"]"#;
 const CARE: &str = "#utility-care-heading";
+const PARK_CARE: &str = "#park-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const FLEET: &str = "#fleet-heading";
 const TICKETS: &str = "#stadium-heading";
@@ -67,11 +69,15 @@ pub struct Offers {
     renewals: Vec<RenewalQuote>,
     /// What overhauling a power station or water plant costs.
     overhaul: Option<f64>,
+    /// What renewing a park costs.
+    park_renewal: Option<f64>,
     resurfacing: Option<u32>,
     site_order: Option<SiteOrder>,
     equipment: Option<EquipmentReview>,
     rental_covenant: Option<CovenantQuote>,
     rental_covenant_until: Option<u64>,
+    assessment_multi: Option<MultiBillQuote>,
+    assessment_bill: Option<u64>,
     /// Last rendered patent form; only the selected college needs an update.
     patents: Option<String>,
     works: Vec<WorkSite>,
@@ -224,7 +230,10 @@ impl App {
         }
         html += &station_interior::controls(&self.city, at);
         html += &controls::stop_journey(&self.city, at);
-        html += &controls::assessment(&self.city, at);
+        let assessment = self.assessment_html(at);
+        if !assessment.is_empty() {
+            html += &format!(r#"<div data-assessment-review>{assessment}</div>"#);
+        }
         html += &controls::renewals(&self.city, at);
         html += &fleet::size(&self.city, at);
         html += &festival::festival(&self.city, at);
@@ -262,6 +271,11 @@ impl App {
         html += &editors::signals(&self.city, at);
         html += &editors::curb(&self.city, at);
         html += &controls::left_turns(&self.city, at);
+        if inspection.kind == "park" {
+            html += &park::renewal(&self.city, at);
+            let worn = self.city.parks().worn_at(at);
+            self.offers.park_renewal = worn.map(|it| it.cost);
+        }
         if inspection.kind == "utility" {
             html += &controls::utility_care(&self.city, at);
             let care = self.city.utility_care(at);
@@ -356,6 +370,40 @@ impl App {
                 focus_inspector();
             } else {
                 focus_first(&["#firm-equipment-heading"]);
+            }
+        }
+    }
+
+    fn assessment_html(&mut self, at: usize) -> String {
+        self.offers.assessment_multi = self.city.multi_bill_assessment_quote(at).ok();
+        self.offers.assessment_bill = self.city.granted_assessment(at).map(|it| it.bill_tick);
+        controls::assessment(&self.city, at)
+    }
+
+    /// Only an approved assessment's next actual bill changes this open region.
+    pub fn follow_assessment(&mut self) {
+        if !self
+            .offers
+            .assessment_bill
+            .is_some_and(|bill| self.city.tick >= bill)
+        {
+            return;
+        }
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let html = self.assessment_html(at);
+        if let Some(host) = page::find::<Element>("[data-assessment-review]") {
+            let focused = page::document()
+                .active_element()
+                .is_some_and(|it| host.contains(Some(&it)));
+            host.set_inner_html(&html);
+            if focused {
+                if html.is_empty() {
+                    focus_inspector();
+                } else {
+                    focus_first(&["#assessment-heading"]);
+                }
             }
         }
     }
@@ -503,6 +551,33 @@ impl App {
         focus_first(focus);
     }
 
+    fn approve_assessment_term(&mut self, at: usize) {
+        let Some(quote) = self.offers.assessment_multi else {
+            return;
+        };
+        let Ok(bills) = page::value("#assessment-term").parse::<u8>() else {
+            return;
+        };
+        let result = self
+            .city
+            .review_assessment_multiple(at, quote.identity, quote.discount_percent, quote.bill_tick, bills)
+            .map(|terms| format!("Assessment corrected by {}% for {} bills, through tick {}.", terms.discount_percent, terms.bills_remaining, terms.last_bill_tick))
+            .map_err(|reason| match reason {
+                AssessmentRefusal::AlreadyGranted => "This property already has an approved assessment appeal.",
+                AssessmentRefusal::InvalidTerm => "Choose two or three consecutive bills.",
+                AssessmentRefusal::CalendarEnded => "The selected term does not fit the billing calendar.",
+                AssessmentRefusal::NotSevere => "Only surveyed condition of 50% or less qualifies for an extended term.",
+                AssessmentRefusal::NotTaxable | AssessmentRefusal::NoSurvey | AssessmentRefusal::NoGrounds | AssessmentRefusal::TermsChanged => "The property or its quoted assessment changed. Check the current assessment before approving.",
+            }.to_owned());
+        if result.is_ok() {
+            self.after_edit(result, &["#assessment-heading"]);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(&["#assessment-heading"]);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -520,6 +595,8 @@ impl App {
                 self.show_inspector();
                 focus_first(&["#assessment-heading"]);
             }
+        } else if name == "review-assessment-multiple" {
+            self.approve_assessment_term(at);
         } else if name.starts_with("service-renewal-") {
             self.renew(&name);
         } else if name == "firm-equipment-purchase" {
@@ -604,6 +681,12 @@ impl App {
             };
             let result = self.city.overhaul_utility(at, price);
             self.after_edit(controls::cared("Overhauled", result), &[CARE]);
+        } else if name == "park-renew" {
+            let Some(price) = self.offers.park_renewal else {
+                return;
+            };
+            let result = self.city.renew_park(at, price);
+            self.after_edit(controls::cared("Park renewed", result), &[PARK_CARE]);
         } else if name == "festival-plan" {
             let chosen = |name: &str| page::value(&format!(r#"[data-testid="{name}"]"#));
             let date = chosen("festival-date").parse();

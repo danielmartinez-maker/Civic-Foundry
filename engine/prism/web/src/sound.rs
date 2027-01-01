@@ -2,6 +2,7 @@
 
 use js_sys::Float32Array;
 use prism_game::scene::camera::Point;
+use prism_game::sound::captions::captions;
 use prism_game::sound::synth::{LENGTH, RATE, round_of};
 use prism_game::sound::{GROUPS, Group, LAYERS, Levels, Mix, Volume, mix, sources};
 use wasm_bindgen::JsValue;
@@ -14,6 +15,9 @@ use crate::{menu, page, storage};
 const PACE_MS: f64 = 200.0;
 /// How long changes take, about, so that nothing clicks.
 const FADE_SECONDS: f64 = 0.25;
+/// How long captions stay at least, so that players can read them.
+const CAPTION_MS: f64 = 1_500.0;
+const CAPTION: &str = ".sound-caption";
 
 struct Channel {
     gain: GainNode,
@@ -70,15 +74,19 @@ pub struct Sound {
     volume: Volume,
     levels: Levels,
     speaker: Option<Speaker>,
+    /// What can be heard, or could be if the sound was on.
     mix: Mix,
     next_ms: f64,
+    has_captions: bool,
+    next_caption_ms: f64,
 }
 
 impl Sound {
-    pub fn new(volume: Volume, levels: Levels) -> Self {
+    pub fn new(volume: Volume, levels: Levels, has_captions: bool) -> Self {
         Self {
             volume,
             levels,
+            has_captions,
             ..Self::default()
         }
     }
@@ -89,6 +97,9 @@ impl Sound {
 
     pub fn show_choices(&self) {
         page::set_value("#volume", self.volume.id());
+        if self.has_captions {
+            page::set_value("#sound-captions", storage::SHOWN);
+        }
         for group in GROUPS {
             let list = format!(r#"[data-sound-group="{}"]"#, group.id());
             page::set_value(&list, self.levels.of(group).id());
@@ -165,6 +176,16 @@ impl App {
         storage::keep_volume(volume);
     }
 
+    pub fn show_sound_captions(&mut self, is_shown: bool) {
+        self.sound.has_captions = is_shown;
+        self.sound.next_ms = 0.0;
+        self.sound.next_caption_ms = 0.0;
+        if !is_shown {
+            page::set_hidden(CAPTION, true);
+        }
+        storage::keep_sound_captions(is_shown);
+    }
+
     /// How loud one kind of sound is.
     pub fn choose_sound_level(&mut self, group: Group, id: &str) {
         let volume = Volume::of_id(id).unwrap_or(Volume::Loud);
@@ -175,7 +196,8 @@ impl App {
 
     /// Lets sounds follow what is on the screen. It is quiet while the city stands still.
     pub fn play_sounds(&mut self, time: f64) {
-        if self.sound.speaker.is_none() || time < self.sound.next_ms {
+        let is_wanted = self.sound.speaker.is_some() || self.sound.has_captions;
+        if !is_wanted || time < self.sound.next_ms {
             return;
         }
         self.sound.next_ms = time + PACE_MS;
@@ -186,6 +208,11 @@ impl App {
             self.sound.levels.apply(self.listen())
         };
         self.sound.mix = mix;
+        if self.sound.has_captions && time >= self.sound.next_caption_ms {
+            self.sound.next_caption_ms = time + CAPTION_MS;
+            page::write(CAPTION, &captions(&mix));
+            page::set_hidden(CAPTION, false);
+        }
         let gain = self.sound.volume.gain();
         let followed = self.sound.speaker.as_ref().map(|it| it.follow(&mix, gain));
         if let Some(Err(error)) = followed {

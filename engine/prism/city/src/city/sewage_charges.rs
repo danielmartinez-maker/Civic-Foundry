@@ -67,7 +67,7 @@ impl City {
             })
             .collect();
         let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
-        let homes = self.pay_from_homes(price_at);
+        let homes = self.pay_from_homes(price_at, |_| 0.0);
         let share = self.sewage_charges.firm_share().value();
         let firms = self.economy.pay_for_sewage(|cell| price_at(cell) * share) as f64 / 100.0;
         self.sewage_charges.collect(homes + firms);

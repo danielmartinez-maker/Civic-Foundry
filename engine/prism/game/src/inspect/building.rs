@@ -143,7 +143,15 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
 /// Nothing if water is free.
 fn water_bill(city: &City, cell: usize) -> Option<String> {
     let bill = city.water_bill(cell)?;
-    (city.water_charges().price() > 0.0).then(|| {
+    let charges = city.water_charges();
+    (!charges.is_free()).then(|| {
+        if charges.price() == 0.0 {
+            return format!(
+                "Water bill: {} each month as base fees{}",
+                dollars(bill.monthly, 2),
+                spared(bill.spared)
+            );
+        }
         format!(
             "Water bill: {} each month · {} of the water is paid for{}",
             dollars(bill.monthly, 2),
@@ -274,6 +282,11 @@ mod tests {
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");
         assert!(!line.contains("low incomes"), "{line}");
+        city.set_water_price(0.0).unwrap();
+        city.set_water_fee(5.0).unwrap();
+        let line = bill(&city).unwrap();
+        assert!(line.ends_with(" each month as base fees"), "{line}");
+        city.set_water_price(1.0).unwrap();
         city.set_social_tariff(SocialTariff::Half);
         let mut lines = homes.iter().flat_map(|it| building(&city, it.cell).lines);
         let line = lines.find(|it| it.contains(" less, as low incomes pay less"));

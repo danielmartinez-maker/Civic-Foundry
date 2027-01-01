@@ -1,7 +1,8 @@
 //! Parks that players build, and what they are worth to those who live near them.
 //!
 //! People walk to a park along the streets. Those who live near more than one spread over
-//! them, and a park with more visitors than it has room for is worth less to each.
+//! them, and a park with more visitors than it has room for is worth less to each. Weather and
+//! visitors wear it down, and a worn park is worth less, too.
 
 use crate::Invalid;
 use std::collections::{BTreeMap, VecDeque};
@@ -20,6 +21,19 @@ pub const PARKS: [ParkKind; 3] = [
     ParkKind::Playground,
     ParkKind::SportsCourt,
 ];
+
+/// How much weather wears down each park in a month.
+const WEAR_BY_WEATHER: f64 = 0.01;
+/// What as many visitors as it has room for add. More of them add more.
+const WEAR_BY_VISITORS: f64 = 0.02;
+/// However crowded it is, it gets no more visitors than so many times its room.
+const MOST_CROWDED: f64 = 2.0;
+/// The share of its worth that a park loses by the time it is worn out.
+const LOST_TO_WEAR: f64 = 0.6;
+/// From here on, the city can renew it.
+const WORN: f64 = 0.2;
+/// What it costs to renew a park that is worn out, as a share of a new one.
+const RENEWAL_SHARE: f64 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,10 +109,27 @@ impl From<ParkKind> for SavedParkKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Park {
+    kind: ParkKind,
+    /// From 0 to 1.
+    wear: f64,
+}
+
+/// A park that is worn enough to be renewed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WornPark {
+    pub cell: usize,
+    pub kind: ParkKind,
+    /// In percent.
+    pub condition: f64,
+    pub cost: f64,
+}
+
 /// All parks, by cell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parks {
-    by_cell: BTreeMap<usize, ParkKind>,
+    by_cell: BTreeMap<usize, Park>,
 }
 
 impl Parks {
@@ -117,7 +148,12 @@ impl Parks {
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
                 .ok_or(Invalid("parks"))?;
-            if parks.by_cell.insert(cell, park.kind.into()).is_some() {
+            let wear = park.wear.unwrap_or(0.0);
+            if !(0.0..=1.0).contains(&wear) || park.wear == Some(0.0) {
+                return Err(Invalid("parks"));
+            }
+            let kind = park.kind.into();
+            if parks.by_cell.insert(cell, Park { kind, wear }).is_some() {
                 return Err(Invalid("parks"));
             }
         }
@@ -126,30 +162,72 @@ impl Parks {
 
     /// `None` if there are no parks, so that such a save is as it was before there were any.
     pub fn saved(&self, width: usize) -> Option<Vec<SavedPark>> {
-        let park = |(&cell, &kind): (&usize, &ParkKind)| SavedPark {
+        let park = |(&cell, park): (&usize, &Park)| SavedPark {
             x: (cell % width) as f64,
             y: (cell / width) as f64,
-            kind: kind.into(),
+            kind: park.kind.into(),
+            wear: (park.wear > 0.0).then_some(park.wear),
         };
         (!self.by_cell.is_empty()).then(|| self.by_cell.iter().map(park).collect())
     }
 
     /// Whether the cell is free is for the caller to check.
     pub fn add(&mut self, kind: ParkKind, cell: usize) {
-        self.by_cell.insert(cell, kind);
+        self.by_cell.insert(cell, Park { kind, wear: 0.0 });
     }
 
     pub fn remove(&mut self, cell: usize) -> Option<ParkKind> {
-        self.by_cell.remove(&cell)
+        self.by_cell.remove(&cell).map(|it| it.kind)
     }
 
     pub fn at(&self, cell: usize) -> Option<ParkKind> {
-        self.by_cell.get(&cell).copied()
+        self.by_cell.get(&cell).map(|it| it.kind)
+    }
+
+    /// From 0 to 1, and 0 where no park is.
+    pub fn wear(&self, cell: usize) -> f64 {
+        self.by_cell.get(&cell).map_or(0.0, |it| it.wear)
+    }
+
+    /// The park in a cell, if it is worn enough to be renewed.
+    pub fn worn_at(&self, cell: usize) -> Option<WornPark> {
+        let park = self.by_cell.get(&cell).filter(|it| it.wear >= WORN)?;
+        let price = park.kind.definition().construction_cost * RENEWAL_SHARE;
+        Some(WornPark {
+            cell,
+            kind: park.kind,
+            condition: (1.0 - park.wear) * 100.0,
+            cost: (price * park.wear).round(),
+        })
+    }
+
+    pub(crate) fn renew(&mut self, cell: usize) {
+        if let Some(park) = self.by_cell.get_mut(&cell) {
+            park.wear = 0.0;
+        }
+    }
+
+    /// Wears down a park at once, if there is one.
+    pub(crate) fn damage(&mut self, cell: usize, more: f64) {
+        if let Some(park) = self.by_cell.get_mut(&cell) {
+            park.wear = clamp01(park.wear + more);
+        }
+    }
+
+    /// What a month does to all parks.
+    pub(crate) fn wear_down(&mut self, uses: &[ParkUse]) {
+        for it in uses {
+            if let Some(park) = self.by_cell.get_mut(&it.cell) {
+                let crowd = it.visitors / park.kind.definition().capacity;
+                let more = WEAR_BY_WEATHER + WEAR_BY_VISITORS * crowd.min(MOST_CROWDED);
+                park.wear = clamp01(park.wear + more);
+            }
+        }
     }
 
     /// In the order of the cells.
     pub fn list(&self) -> impl Iterator<Item = (usize, ParkKind)> {
-        self.by_cell.iter().map(|(&cell, &kind)| (cell, kind))
+        self.by_cell.iter().map(|(&cell, park)| (cell, park.kind))
     }
 
     /// What all parks cost each month.
@@ -218,7 +296,8 @@ impl ParkAccess {
             } else {
                 1.0
             };
-            park.worth = definition.worth * room * clamp01(upkeep);
+            let left = 1.0 - LOST_TO_WEAR * parks.wear(park.cell);
+            park.worth = definition.worth * room * clamp01(upkeep) * left;
         }
         let (all, pleased) = residents.iter().fold((0.0, 0.0), |sums, &(home, count)| {
             let worth = access.worth_at(streets, home);
@@ -389,6 +468,32 @@ mod tests {
     }
 
     #[test]
+    fn a_worn_park_is_worth_less_and_visitors_wear_it_faster() {
+        let city = plain();
+        let mut parks = Parks::default();
+        parks.add(ParkKind::PocketPark, cell(10, 13));
+        parks.add(ParkKind::PocketPark, cell(30, 13));
+        let homes = [(cell(9, 11), 60.0)];
+        let month = |parks: &mut Parks| {
+            let access = ParkAccess::of(parks, city.streets(), &homes, 1.0);
+            parks.wear_down(access.list());
+        };
+        month(&mut parks);
+        assert_eq!(parks.wear(cell(10, 13)), 0.02, "half full");
+        assert_eq!(parks.wear(cell(30, 13)), 0.01, "nobody comes");
+        assert_eq!(parks.worn_at(cell(10, 13)), None);
+        for _ in 0..200 {
+            month(&mut parks);
+        }
+        let worn = parks.worn_at(cell(10, 13)).unwrap();
+        assert_eq!((worn.condition, worn.cost), (0.0, 2_400.0));
+        let left = worth(&parks, &city, &homes, cell(9, 11));
+        assert!((left - 0.4 * 0.4).abs() < 1e-9, "{left}");
+        parks.renew(cell(10, 13));
+        assert_eq!(worth(&parks, &city, &homes, cell(9, 11)), 0.4);
+    }
+
+    #[test]
     fn a_park_that_is_refused_changes_nothing() {
         let mut city = plain();
         city.paint_zone(&[(5.0, 11.0)], Zoning::Residential)
@@ -519,6 +624,9 @@ mod tests {
             serde_json::json!([park(99.0, 13.0)]),
             serde_json::json!([park(10.5, 13.0)]),
             serde_json::json!([{ "x": 10, "y": 13, "kind": "zoo" }]),
+            serde_json::json!([{ "x": 10, "y": 13, "kind": "playground", "wear": 0 }]),
+            serde_json::json!([{ "x": 10, "y": 13, "kind": "playground", "wear": 1.1 }]),
+            serde_json::json!([{ "x": 10, "y": 13, "kind": "playground", "wear": null }]),
             serde_json::json!({}),
         ] {
             assert!(load(parks.clone()).is_err(), "{parks}");

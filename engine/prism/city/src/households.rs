@@ -620,6 +620,17 @@ impl Households {
         low.fold(0.0, |sum, it| sum + it.people.count())
     }
 
+    /// How many households live in a cell, and how many of them have low incomes.
+    pub(crate) fn homes_at(&self, cell: usize) -> (f64, f64) {
+        let here = self.at_home().filter(|(home, _)| home.address.cell == cell);
+        here.fold((0.0, 0.0), |(all, low), (home, _)| {
+            (
+                all + 1.0,
+                low + f64::from(u8::from(home.band == Band::Lower)),
+            )
+        })
+    }
+
     /// How many people live in each building.
     pub(crate) fn people_by_cell(&self) -> &BTreeMap<usize, f64> {
         &self.residences().by_cell
@@ -1064,12 +1075,14 @@ impl Households {
     }
 
     /// Lets households pay for water or sewage from their savings, at a price for each
-    /// person in a cell with this income, and borrow what they lack. Returns what all paid.
-    pub(crate) fn pay_for_each(&mut self, price: impl Fn(usize, Band) -> f64) -> f64 {
+    /// person and another for each household in a cell with this income, and borrow what they
+    /// lack. Returns what all paid.
+    pub(crate) fn pay_for_each(&mut self, prices: impl Fn(usize, Band) -> (f64, f64)) -> f64 {
         let (mut paid, mut lost) = (0, 0);
         for household in self.money() {
             if let Some(home) = household.home() {
-                let due = cents(price(home.address.cell, home.band) * household.size());
+                let (person, fee) = prices(home.address.cell, home.band);
+                let due = cents(person * household.size() + fee);
                 let before = household.savings - household.debt;
                 pay(household, due);
                 paid += due;
@@ -1468,7 +1481,7 @@ mod tests {
         let it = *households.find(number).unwrap();
         assert_eq!(it.savings, 0);
         assert_eq!(it.debt, cents(1e4 - working * 0.5) - cents(spare));
-        assert_eq!(households.pay_for_each(|_, _| 2.0), 2.0);
+        assert_eq!(households.pay_for_each(|_, _| (2.0, 0.0)), 2.0);
         assert_eq!(households.find(number).unwrap().debt, it.debt + 200);
     }
 

@@ -15,9 +15,11 @@ from rust_action_history_smoke import check as check_action_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
+from rust_history_chronicle_smoke import check as check_history_chronicle
 from rust_history_fares_covenant_smoke import check as check_history_fares_covenant
 from rust_history_patent_smoke import check as check_history_patent
 from rust_history_weather_smoke import check as check_history_weather
+from rust_timed_metro_connection_smoke import run as check_timed_metro_connection
 from rust_game import ROOT, open_game
 from rust_appeal_continuance_smoke import check as check_appeal_continuance
 from rust_service_reach_smoke import main as check_service_reach
@@ -1036,6 +1038,31 @@ def check_sounds() -> None:
         assert "sound" not in game.save()
 
 
+def check_sound_captions() -> None:
+    """Players read what could be heard, also without sound, and the browser keeps the choice."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        line, choice = page.get_by_test_id("sound-caption"), page.get_by_test_id("sound-captions")
+        assert page.get_by_test_id("volume").input_value() == "off"
+        expect(line).to_be_hidden()
+        game.call("setSpeed", 0)
+        game.step(100)
+        choice.select_option("on")
+        expect(line).to_have_text("Quiet")
+        game.call("setSpeed", 1)
+        expect(line).to_contain_text("Traffic")
+        assert not game.state()["sound"]["isPlaying"], "captions play sounds"
+        # What players turned off is not in the captions.
+        page.get_by_test_id("sound-groups").click()
+        page.get_by_test_id("volume-traffic").select_option("off")
+        expect(line).not_to_contain_text("Traffic")
+        page.reload()
+        page.wait_for_function("() => window.__civicApp")
+        assert choice.input_value() == "on", "the choice was forgotten"
+        choice.select_option("off")
+        expect(line).to_be_hidden()
+
+
 def check_hotels() -> None:
     """Visitors come to a hotel, and players see them and what they pay."""
     with open_game(start="play-living") as game:
@@ -1294,6 +1321,7 @@ def check_banks() -> None:
         for name in ("Households", "Buyers of homes", "Owners and developers", "Firms"):
             expect(banks).to_contain_text(name)
         expect(banks).to_contain_text("of what they owe as interest")
+        expect(banks).to_contain_text("Loans at risk")
 
 
 def check_wind_and_sun() -> None:
@@ -2825,6 +2853,14 @@ def check_profit_tax(game) -> None:
     expect(share).to_have_value("0.2")
     expect(page.get_by_test_id("profit-relief")).to_have_value("spared")
     page.get_by_test_id("profit-relief").select_option("none")
+    losses = page.get_by_test_id("profit-losses")
+    losses.select_option("count")
+    expect(page.locator("#notification")).to_contain_text("once their losses are made up for")
+    save = game.save()
+    assert save["profitTax"] == {"rate": 0.2, "sparesNew": False, "offsetsLosses": True, "collected": 0}
+    game.load(save)
+    expect(losses).to_have_value("count")
+    losses.select_option("ignored")
     share.select_option("0")
     expect(page.locator("#notification")).to_contain_text("Firms pay no tax on profits.")
     assert "profitTax" not in game.save()
@@ -2845,6 +2881,21 @@ def check_chronicle() -> None:
         assert save["chronicle"]["years"][0]["tick"] == 600
         game.load(save)
         expect(chronicle).to_contain_text("100 people live here")
+        # Players add notes of their own.
+        write = game.page.get_by_test_id("write-note")
+        write.click()
+        expect(game.page.locator("#notification")).to_contain_text("Write something first")
+        game.page.get_by_test_id("note").fill("We built <this> town.")
+        write.click()
+        expect(chronicle.locator("q")).to_have_text("We built <this> town.")
+        expect(game.page.get_by_test_id("note")).to_have_value("")
+        save = game.save()
+        assert save["chronicle"]["notes"] == [{"tick": 600, "text": "We built <this> town."}]
+        chronicle.get_by_text("Take out").click()
+        expect(chronicle.locator("q")).to_have_count(0)
+        assert "notes" not in game.save()["chronicle"]
+        game.load(save)
+        expect(chronicle.locator("q")).to_have_count(1)
 
 
 def check_hearings() -> None:
@@ -3031,6 +3082,27 @@ def check_deadlines() -> None:
         assert "deadlines" not in game.save()
 
 
+def check_stay_grants() -> None:
+    """Graduates without a fitting job leave, unless the city pays them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        status = page.get_by_test_id("stay-grants-status")
+        # By then, the first firms closed.
+        game.step(1_300 - game.save()["clock"]["tick"])
+        save = game.save()
+        save["training"] = {"graduates": [0, 8]}
+        game.load(save)
+        game.step(50)
+        expect(status).to_contain_text("find no job that needs what they know")
+        expect(status).to_contain_text("If the city paid them")
+        page.get_by_test_id("stay-grants").select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("pays graduates without a fitting job")
+        expect(status).to_contain_text("The city pays them $")
+        assert game.save()["training"]["stayGrants"] is True
+
+
 def check_recruiting() -> None:
     """The city helps skilled people to move in, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -3083,6 +3155,38 @@ def check_park_lights() -> None:
         expect(lights).to_have_value("lit")
         lights.select_option("none")
         assert "parkLights" not in game.save()
+
+
+def check_park_wear() -> None:
+    """Players renew a worn park in the Inspector."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        save = game.save()
+        assert "parks" not in save
+        x, y = 50, 40
+        save["parks"] = [{"x": x, "y": y, "kind": "pocket-park", "wear": 0.5}]
+        game.load(save)
+        page.get_by_test_id("tab-budget").click()
+        expect(page.get_by_test_id("renewal-budget-status")).to_contain_text("1 park is worn")
+        game.call("inspect", x, y)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Condition: 50%")
+        page.get_by_test_id("park-renew").click()
+        expect(page.locator("#notification")).to_contain_text("Park renewed for $1,200.")
+        expect(inspector).to_contain_text("Condition: 100%")
+        assert "wear" not in game.save()["parks"][0]
+
+
+def check_population_outlook() -> None:
+    """The Housing panel says how the city would age."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-housing").click()
+        outlook = game.page.get_by_test_id("population-outlook")
+        expect(outlook).to_contain_text("If nobody moved in or out")
+        expect(outlook).to_contain_text("In 20 years")
+        expect(outlook).to_contain_text("for each 100 of working age")
 
 
 def check_wells() -> None:
@@ -3199,6 +3303,33 @@ def check_street_trees() -> None:
         expect(trees).to_have_value("planted")
         trees.select_option("none")
         assert "streetTrees" not in game.save()
+
+
+def check_renewal_budget() -> None:
+    """The city renews worn services by itself, as far as its budget goes."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        budget = page.get_by_test_id("renewal-budget")
+        status = page.get_by_test_id("renewal-budget-status")
+        expect(status).to_contain_text("renews nothing by itself")
+        assert "renewalBudget" not in game.save()
+        budget.select_option("50000")
+        expect(page.locator("#notification")).to_contain_text("up to $50,000 a month")
+        save = game.save()
+        assert save["renewalBudget"] == {"monthly": 50_000, "spent": 0, "renewed": 0}, save["renewalBudget"]
+        worn = save["civicInstitutions"]["facilities"][0]
+        worn["condition"] = 60
+        game.load(save)
+        expect(budget).to_have_value("50000")
+        game.step(51 - save["clock"]["tick"] % 50)
+        expect(status).to_contain_text("Last month, $")
+        save = game.save()
+        now = save["civicInstitutions"]["facilities"][0]
+        assert now["condition"] > 90, now
+        budget.select_option("0")
+        assert "renewalBudget" not in game.save()
 
 
 def check_reserve_fund() -> None:
@@ -3487,6 +3618,10 @@ def check_pensions() -> None:
         assert save["pensions"]["owed"] > 0
         game.load(save)
         expect(page.get_by_test_id("pension-fund")).to_have_value("all")
+        assert "Lenders count" not in status.inner_text()
+        save["pensions"]["fund"] = 0
+        game.load(save)
+        expect(status).to_contain_text("of what is missing in the fund as debt")
         page.get_by_test_id("pensions").select_option("none")
         expect(page.locator("#notification")).to_contain_text("What they earned stays theirs")
 
@@ -3535,8 +3670,14 @@ def check_water_charges(game) -> None:
     firms.select_option("1")
     assert "firmShare" not in game.save()["waterCharges"]
     expect(status).to_contain_text("Last settlement: $")
+    fee = page.get_by_test_id("water-fee")
+    fee.select_option("5")
+    expect(page.locator("#notification")).to_contain_text("now pays $5 a month")
+    assert game.save()["waterCharges"]["baseFee"] == 5
+    expect(status).to_contain_text("do not like the base fee")
     game.load(save)
     expect(price).to_have_value("0.25")
+    expect(fee).to_have_value("0")
     price.select_option("1")
     expect(status).to_contain_text("too expensive")
     price.select_option("0")
@@ -3736,6 +3877,7 @@ def main() -> None:
     check_social_tariff()
     check_neighbors()
     check_medicines()
+    check_renewal_budget()
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
@@ -3746,8 +3888,11 @@ def main() -> None:
     check_service_reach()
     for size in ((1600, 1000), (1024, 650)):
         check_service_appeal_independence(*size)
+    check_population_outlook()
     check_wells()
     check_park_lights()
+    check_park_wear()
+    check_stay_grants()
     check_recruiting()
     check_deadlines()
     check_crowds()
@@ -3765,6 +3910,7 @@ def main() -> None:
     check_reading()
     check_inspector_reading()
     check_sounds()
+    check_sound_captions()
     check_hotels()
     check_festivals()
     check_stadium()
@@ -3784,6 +3930,9 @@ def main() -> None:
         check_history_weather(*size)
         check_history_fares_covenant(*size)
         check_history_patent(*size)
+        check_history_chronicle(*size)
+        with open_game(*size) as game:
+            check_timed_metro_connection(game)
         check_road_appropriation(*size)
     check_heritage()
     check_rescue()

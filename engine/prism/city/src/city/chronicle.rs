@@ -1,7 +1,7 @@
 //! What the chronicle of a city writes down.
 
 use super::City;
-use crate::chronicle::{Chronicle, Happening, TICKS_PER_YEAR, Year};
+use crate::chronicle::{Chronicle, Happening, Note, NoteRefusal, TICKS_PER_YEAR, Year};
 use crate::elections::is_won;
 use crate::referendums::{day_of, has_passed};
 use crate::rescue::EMERGENCY_MONTHS;
@@ -11,6 +11,15 @@ const TICKS_PER_MONTH: u64 = 50;
 impl City {
     pub fn chronicle(&self) -> &Chronicle {
         &self.chronicle
+    }
+
+    /// Keeps a note of the player, with the date of now.
+    pub(super) fn do_write_note(&mut self, text: &str) -> Result<(), NoteRefusal> {
+        self.chronicle.write(self.tick, text)
+    }
+
+    pub(super) fn do_remove_note(&mut self, number: usize) -> Result<Note, NoteRefusal> {
+        self.chronicle.remove(number)
     }
 
     /// Writes down what happened in a round, after all of it did.
@@ -149,6 +158,7 @@ mod tests {
     fn a_loaded_city_goes_on_in_the_same_way() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 700);
+        city.write_note("We found a town.").unwrap();
         let save = |city: &City| serde_json::to_vec(&city.saved()).unwrap();
         let mut loaded = City::load(&save(&city)).unwrap();
         assert_eq!(loaded.chronicle(), city.chronicle());

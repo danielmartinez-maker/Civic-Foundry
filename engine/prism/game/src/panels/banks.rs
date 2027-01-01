@@ -2,7 +2,7 @@
 
 use prism_city::banks::Customers;
 use prism_city::city::City;
-use prism_city::economy::banks::{INTEREST, loss};
+use prism_city::economy::banks::{INTEREST, loss, loss_everywhere};
 
 use super::economy::sector_name;
 use super::rows::{Row, money, rows_html};
@@ -27,6 +27,23 @@ fn customers(name: &str, it: &Customers) -> Row {
     )
 }
 
+/// What banks could lose at once, and what that would cost everyone.
+fn at_risk(city: &City) -> Row {
+    let exposure = city.economy().exposure();
+    let text = if exposure.at_risk == 0 {
+        "No firm is close to what banks let it owe".to_owned()
+    } else {
+        let debtors = exposure.debtors;
+        let firms = exposure.at_risk;
+        format!(
+            "{firms} of {debtors} firms with debts are close to what banks let them owe. If they closed, banks would lose up to {}, and every firm would pay at least {} for loans",
+            dollars(exposure.uncovered),
+            percent(exposure.interest_then)
+        )
+    };
+    Row::new("Loans at risk", text)
+}
+
 /// The books of all banks, and what they ask of each sector with debts.
 pub fn html(city: &City) -> String {
     let banks = city.banks();
@@ -43,6 +60,7 @@ pub fn html(city: &City) -> String {
     } else {
         Row::new("Kept outside the city", dollars(-outside))
     });
+    rows.push(at_risk(city));
     let mut risks: Vec<_> = city
         .economy()
         .sectors()
@@ -66,13 +84,16 @@ pub fn html(city: &City) -> String {
         })
         .collect();
     let usual = percent(INTEREST);
+    let everywhere = loss_everywhere(city.economy().sectors());
+    let everyone = percent(INTEREST * (1.0 + everywhere));
     let note = if risks.is_empty() {
         format!(
             "Every 5 months, firms pay {usual} of what they owe as interest. Banks ask more in sectors where firms closed and did not repay their loans."
         )
     } else {
         format!(
-            "Every 5 months, firms pay {usual} of what they owe as interest, and more in these sectors, as firms closed there lately and did not repay their loans."
+            "Every 5 months, firms pay {usual} of what they owe as interest, and more in these sectors, as firms closed there lately and did not repay their loans. Banks lost {} of all loans to firms, so firms in all other sectors pay {everyone}, too.",
+            percent(everywhere)
         )
     };
     format!(
@@ -85,6 +106,18 @@ pub fn html(city: &City) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn players_read_which_loans_are_at_risk() {
+        let mut city = City::living().ok().unwrap();
+        assert!(html(&city).contains("No firm is close to"));
+        while city.economy().exposure().at_risk == 0 {
+            city.step().unwrap();
+            assert!(city.tick < 3_000, "no firm was ever at risk");
+        }
+        let text = html(&city);
+        assert!(text.contains("If they closed, banks would lose"), "{text}");
+    }
 
     #[test]
     fn players_read_who_owes_what_and_where_loans_cost_more() {
@@ -103,6 +136,7 @@ mod tests {
             }
         };
         assert!(text.contains("and more in these sectors"), "{text}");
+        assert!(text.contains("so firms in all other sectors pay"), "{text}");
         let owed = city.banks().households.loans;
         assert!(text.contains(&format!("{} owed", dollars(owed))), "{text}");
     }

@@ -2,9 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use prism_city::chronicle::{Happening, TICKS_PER_YEAR, Year};
+use prism_city::chronicle::{
+    Happening, LONGEST_NOTE, MOST_NOTES, NoteRefusal, TICKS_PER_YEAR, Year,
+};
 use prism_city::city::City;
 
+use super::escape;
 use super::rows::{integer, money, percent};
 
 const TICKS_PER_MONTH: u64 = 50;
@@ -13,7 +16,8 @@ const TICKS_PER_MONTH: u64 = 50;
 #[derive(Default)]
 struct Entry<'a> {
     end: Option<&'a Year>,
-    events: Vec<(u64, Happening)>,
+    /// Each with what it says, as HTML.
+    events: Vec<(u64, String)>,
 }
 
 /// A new city starts in the first year and month.
@@ -54,6 +58,18 @@ fn text(happening: Happening) -> String {
     text.to_owned()
 }
 
+/// Why the player's note is not there.
+pub fn why_not(refusal: NoteRefusal) -> String {
+    match refusal {
+        NoteRefusal::Empty => "Write something first.".to_owned(),
+        NoteRefusal::TooLong => format!("A note has {LONGEST_NOTE} characters at most."),
+        NoteRefusal::Full => {
+            format!("The chronicle has {MOST_NOTES} notes. Take one out first.")
+        }
+        NoteRefusal::Unknown => "This note is not there any more.".to_owned(),
+    }
+}
+
 /// How a year ended.
 fn ended(year: &Year) -> String {
     let count = |value: u32| integer(f64::from(value));
@@ -75,7 +91,21 @@ pub fn html(city: &City) -> String {
     }
     for (tick, happening) in chronicle.events() {
         let year = years.entry(year_of(tick)).or_default();
-        year.events.push((tick, happening));
+        year.events.push((tick, text(happening)));
+    }
+    for (number, note) in chronicle.notes().iter().enumerate() {
+        let year = years.entry(year_of(note.tick)).or_default();
+        let text = escape(&note.text);
+        year.events.push((
+            note.tick,
+            format!(
+                r#"<q>{text}</q> <button type="button" data-remove-note="{number}" aria-label="Take out the note: {text}">Take out</button>"#
+            ),
+        ));
+    }
+    for year in years.values_mut() {
+        // Notes come after what happened in the same tick.
+        year.events.sort_by_key(|it| it.0);
     }
     if years.is_empty() {
         return r#"<p class="legend">Nothing has happened yet.</p>"#.to_owned();
@@ -86,7 +116,7 @@ pub fn html(city: &City) -> String {
         });
         let events: String = events
             .iter()
-            .map(|&(tick, it)| format!("<li>Month {}: {}</li>", month_of(tick), text(it)))
+            .map(|(tick, it)| format!("<li>Month {}: {it}</li>", month_of(*tick)))
             .collect();
         let events = if events.is_empty() {
             events
@@ -107,6 +137,25 @@ mod tests {
         let date = |tick| (year_of(tick), month_of(tick));
         assert_eq!([date(0), date(50), date(51)], [(1, 1), (1, 1), (1, 2)]);
         assert_eq!([date(600), date(601)], [(1, 12), (2, 1)]);
+    }
+
+    #[test]
+    fn notes_stand_among_what_happened_and_cannot_change_the_page() {
+        let mut city = City::living().ok().unwrap();
+        city.write_note("<b>Hello</b> & \"welcome\"").unwrap();
+        let text = html(&city);
+        assert!(!text.contains("<b>"), "{text}");
+        assert!(text.contains("<q>&lt;b&gt;Hello"), "{text}");
+        assert!(text.contains(r#"data-remove-note="0""#));
+        for _ in 0..600 {
+            city.step().unwrap();
+        }
+        city.write_note("Second").unwrap();
+        let text = html(&city);
+        assert!(text.find("Second").unwrap() < text.find("Hello").unwrap());
+        city.remove_note(0).unwrap();
+        assert!(!html(&city).contains("Hello"));
+        assert_eq!(why_not(NoteRefusal::Empty), "Write something first.");
     }
 
     #[test]

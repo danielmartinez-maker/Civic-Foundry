@@ -1,5 +1,7 @@
 //! Finds and changes elements of the page.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Document, Element, FocusOptions, HtmlElement, HtmlInputElement, HtmlSelectElement, NodeList,
@@ -59,6 +61,22 @@ pub fn write_to(element: &Element, text: &str) {
 pub fn write_html(selector: &str, html: &str) {
     if let Some(element) = find::<Element>(selector) {
         element.set_inner_html(html);
+    }
+}
+
+/// The same, but leaves what is there if it would not change, so that buttons in it keep the
+/// focus and clicks.
+pub fn refresh_html(selector: &str, html: &str) {
+    const STAMP: &str = "data-stamp";
+    let Some(element) = find::<Element>(selector) else {
+        return;
+    };
+    let mut hasher = DefaultHasher::new();
+    html.hash(&mut hasher);
+    let stamp = hasher.finish().to_string();
+    if element.get_attribute(STAMP).as_ref() != Some(&stamp) {
+        element.set_inner_html(html);
+        set_attribute(&element, STAMP, &stamp);
     }
 }
 

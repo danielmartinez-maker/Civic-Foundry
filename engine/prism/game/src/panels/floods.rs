@@ -31,7 +31,7 @@ pub fn news(city: &City) -> Option<String> {
             "Severe flood"
         };
         return Some(format!(
-            "{what} for another {}. Deep water closes streets, stops power stations and water plants, and wears down buildings.",
+            "{what} for another {}. Deep water closes streets, stops power stations and water plants, and wears down buildings and parks.",
             ticks(flood.end - city.tick)
         ));
     }

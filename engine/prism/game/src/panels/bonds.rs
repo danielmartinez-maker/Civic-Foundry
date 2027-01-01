@@ -82,8 +82,13 @@ pub fn why_not(city: &City, refusal: BondRefusal) -> String {
         }
         BondRefusal::Term => "No lender offers this term.".to_owned(),
         BondRefusal::Limit => format!(
-            "Lenders offer {} more at most. More income raises the limit.",
-            money(room(city).floor())
+            "Lenders offer {} more at most. More income raises the limit{}.",
+            money(room(city).floor()),
+            if city.pensions().as_debt() > 0.0 {
+                ", and so does money for the pensions of staff"
+            } else {
+                ""
+            }
         ),
         BondRefusal::MissedPayments => {
             "Nobody lends to a city that did not pay all its bills last month.".to_owned()
