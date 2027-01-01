@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn construction_closure_blocks_both_directions_and_reopens_after_reload() {
-        let mut city = City::starter().expect("starter");
+        let mut city = City::starter().ok().expect("starter");
         let width = city.world.terrain().grid.width;
         let cells = [31 * width + 48, 31 * width + 49];
         let way = city.network.way_through(cells).expect("loop link");
@@ -328,6 +328,19 @@ mod tests {
             assert!(effects[direction].is_closed());
             assert!(city.street_costs[direction].is_infinite());
             assert!(city.car_costs()[direction].is_infinite());
+        }
+        for direction in directions {
+            let street = city.network.carriageways()[direction];
+            let route = city
+                .network
+                .cheapest_route(street.from, street.to, |way| city.street_costs[way])
+                .expect("physical alternate remains routable");
+            assert!(
+                !route
+                    .carriageways
+                    .iter()
+                    .any(|way| directions.contains(way))
+            );
         }
         let saved = serde_json::to_vec(&city.saved()).unwrap();
         let mut loaded = City::load(&saved).expect("valid construction closure save");
@@ -349,10 +362,41 @@ mod tests {
 
     #[test]
     fn construction_closure_refuses_a_gateway_link_without_an_alternate() {
-        let mut city = City::starter().expect("starter");
+        let mut city = City::starter().ok().expect("starter");
         let width = city.world.terrain().grid.width;
         let cells = [56, width + 56];
         assert_eq!(city.detours(cells), Some([Detour::NoAlternate; 2]));
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(!city.redo(&construction_order(cells, 10.0)));
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
+    #[test]
+    fn construction_closure_refuses_an_actual_road_transit_vehicle_route() {
+        let mut city = City::living().ok().expect("living city");
+        let mut selected = None;
+        for _ in 0..100 {
+            selected = city.transit.vehicles().values().find_map(|vehicle| {
+                let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                    return None;
+                };
+                route.get(*step..)?.windows(2).find_map(|link| {
+                    let cells = [link[0], link[1]];
+                    city.detours(cells)
+                        .filter(|directions| {
+                            directions
+                                .iter()
+                                .all(|it| matches!(it, Detour::Alternate(_)))
+                        })
+                        .map(|_| cells)
+                })
+            });
+            if selected.is_some() {
+                break;
+            }
+            city.step().unwrap();
+        }
+        let cells = selected.expect("a moving bus with a possible physical detour");
         let before = serde_json::to_vec(&city.saved()).unwrap();
         assert!(!city.redo(&construction_order(cells, 10.0)));
         assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
