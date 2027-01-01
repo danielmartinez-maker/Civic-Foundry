@@ -388,7 +388,7 @@ impl App {
     fn show_board(&self) {
         let has_board = self.city.utility_board().is_there();
         for it in SETTINGS {
-            if let "water-price" | "sewage-price" = it.field {
+            if let "water-price" | "water-fee" | "sewage-price" = it.field {
                 let field = format!("[{}]", it.attribute());
                 page::set_disabled(&field, has_board);
                 page::set_value(&field, (it.now)(&self.city));

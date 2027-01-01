@@ -8,6 +8,8 @@ The city can charge for water. The panel **Budget → Water charges** has one pr
 
 **What firms pay.** Players choose whether firms pay half the price of homes, the same or twice as much. The panel says what homes and firms pay each month, and what firms would pay with the other choices. If firms pay more, homes can pay less for the same income of the city. But firms with little profit can go bankrupt.
 
+**Base fee.** Plants and pipes cost money even if nobody opens a tap. Players can also ask each home and firm with running water for a base fee of $2, $5 or $10 a month, whatever it uses, with or without a price for each unit. They pay a fifth of it at each reading. Homes without water in a reading pay nothing for it. Firms pay half or twice as much if they do for water, and [low incomes](UTL09_SOCIAL_TARIFF.md) get the same help. The fee brings in steady money also if people use little water. But it weighs more on small homes, and nobody likes it: the city becomes less attractive by up to 5%. A [board of experts](INS01_UTILITY_BOARD.md) covers the costs with prices alone, so the fee ends when it starts, and there is none as long as it stays.
+
 **Low incomes.** Households with low incomes can pay half or nothing. See [Help with water bills](UTL09_SOCIAL_TARIFF.md).
 
 **From what money.** Everyone pays in whole cents from their own accounts:
@@ -33,8 +35,8 @@ So the city always gets the whole bill, and unpaid bills turn into private debt 
 
 **What players can read.** The panel compares the income to what water plants cost. The Inspector shows the monthly bill of a building and how much of its water is paid for, and what a firm paid in its last cycle.
 
-**Who owns it.** `WaterCharges` in `engine/prism/city/src/water_charges.rs` owns the price and the money that the treasury has not got yet. `city/src/city/water_charges.rs` reads the meters and asks `Households` and the `Ledger` of firms to pay. Cash of the city only moves through `Treasury`.
+**Who owns it.** `WaterCharges` in `engine/prism/city/src/water_charges.rs` owns the price, the base fee and the money that the treasury has not got yet. `city/src/city/water_charges.rs` reads the meters and asks `Households` and the `Ledger` of firms to pay. Cash of the city only moves through `Treasury`.
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#water-charges).
 
-**Not there yet.** Different prices by district, a base fee, and cutting off those who do not pay. Charges for sewage are in [Sewage charges](UTL09_SEWAGE_CHARGES.md).
+**Not there yet.** Different prices by district, and cutting off those who do not pay. Charges for sewage are in [Sewage charges](UTL09_SEWAGE_CHARGES.md).

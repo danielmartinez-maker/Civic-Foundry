@@ -23,8 +23,8 @@ pub fn chosen(share: f64, what: &str) -> String {
 
 const NOBODY_PAYS: &str = "Nobody pays yet, so this makes no difference.";
 
-fn status(price: f64, share: f64, tariff: SocialTariff, bills: Bills) -> String {
-    if price == 0.0 {
+fn status(is_free: bool, share: f64, tariff: SocialTariff, bills: Bills) -> String {
+    if is_free {
         return NOBODY_PAYS.to_owned();
     }
     let money = |value| dollars(value, 2);
@@ -43,7 +43,7 @@ pub fn of_water(city: &City) -> String {
     let charges = city.water_charges();
     let share = charges.firm_share().value();
     status(
-        charges.price(),
+        charges.is_free(),
         share,
         city.social_tariff(),
         city.water_bills(),
@@ -54,7 +54,7 @@ pub fn of_sewage(city: &City) -> String {
     let charges = city.sewage_charges();
     let share = charges.firm_share().value();
     status(
-        charges.price(),
+        charges.price() == 0.0,
         share,
         city.social_tariff(),
         city.sewage_bills(),
@@ -64,7 +64,7 @@ pub fn of_sewage(city: &City) -> String {
 /// What households with low incomes pay for water and sewage together, and what the city
 /// gives up for that.
 pub fn of_low_incomes(city: &City) -> String {
-    if city.water_charges().price() == 0.0 && city.sewage_charges().price() == 0.0 {
+    if city.water_charges().is_free() && city.sewage_charges().price() == 0.0 {
         return NOBODY_PAYS.to_owned();
     }
     let (water, sewage) = (city.water_bills(), city.sewage_bills());
@@ -100,11 +100,11 @@ mod tests {
             firms: 10.0,
         };
         assert_eq!(
-            status(0.25, 2.0, SocialTariff::Full, bills),
+            status(false, 2.0, SocialTariff::Full, bills),
             "Homes pay $30.00 each month and firms $20.00. Firms would pay $5.00 at half the \
              price of homes, or $10.00 at the same price as homes."
         );
-        let text = status(0.25, 1.0, SocialTariff::Half, bills);
+        let text = status(false, 1.0, SocialTariff::Half, bills);
         assert!(text.starts_with("Homes pay $24.00 each month and firms $10.00."));
         let mut city = City::living().ok().unwrap();
         assert!(of_water(&city).starts_with("Nobody pays yet"));

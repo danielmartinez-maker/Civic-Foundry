@@ -75,7 +75,7 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
-`cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
+`cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser. `cargo test -p prism-city --lib water_charges` checks the base fee: each home and firm with water pays it, a board ends it, and a loaded city goes on with it.
 
 ## Who wants which home
 

@@ -3648,8 +3648,14 @@ def check_water_charges(game) -> None:
     firms.select_option("1")
     assert "firmShare" not in game.save()["waterCharges"]
     expect(status).to_contain_text("Last settlement: $")
+    fee = page.get_by_test_id("water-fee")
+    fee.select_option("5")
+    expect(page.locator("#notification")).to_contain_text("now pays $5 a month")
+    assert game.save()["waterCharges"]["baseFee"] == 5
+    expect(status).to_contain_text("do not like the base fee")
     game.load(save)
     expect(price).to_have_value("0.25")
+    expect(fee).to_have_value("0")
     price.select_option("1")
     expect(status).to_contain_text("too expensive")
     price.select_option("0")

@@ -95,6 +95,7 @@ use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
 use crate::utilities::UtilityKind;
 use crate::utility_board::{PriceRefusal, TooEarly};
+use crate::water_charges::FeeRefusal;
 use crate::zones::Zoning;
 
 /// Whether an edit did anything that has to be noted.
@@ -352,6 +353,7 @@ edits! {
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
+    SetWaterFee set_water_fee do_set_water_fee(fee: f64) -> Result<(), FeeRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
     AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;

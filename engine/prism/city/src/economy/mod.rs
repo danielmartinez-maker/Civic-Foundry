@@ -716,10 +716,14 @@ impl Economy {
 
     /// Lets firms pay the city for water, at a price for each job that is filled in a
     /// cell. Returns the cents.
-    pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> i64 {
+    pub(crate) fn pay_for_water(
+        &mut self,
+        price: impl Fn(usize) -> f64,
+        fee: impl Fn(usize) -> f64,
+    ) -> i64 {
         let mut total = 0;
         for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
-            let due = price(firm.cell) * f64::from(firm.filled_jobs);
+            let due = price(firm.cell) * f64::from(firm.filled_jobs) + fee(firm.cell);
             let owed = firm.account.map_or(0, |it| it.debt);
             let paid = self.ledger.pay_for_water(firm, due);
             count_bill(&mut self.books, firm, owed, paid);

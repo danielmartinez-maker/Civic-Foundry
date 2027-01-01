@@ -11,14 +11,27 @@ use crate::tariffs::FirmShare;
 /// At this price, a water plant that runs full earns what it costs.
 pub const FAIR_PRICE: f64 = 0.25;
 pub const MOST_PRICE: f64 = 1.0;
+/// What the city can ask of each home and firm in a month, whatever they use.
+pub const BASE_FEES: [f64; 4] = [0.0, 2.0, 5.0, 10.0];
 /// Water flows this often in a month.
 pub const READINGS_PER_MONTH: f64 = 5.0;
 /// How much less attractive the highest price makes a city.
 const WORST_COMPLAINT: f64 = 0.15;
+/// The same for the highest base fee.
+const WORST_FEE_COMPLAINT: f64 = 0.05;
 
 /// A price that is not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidWaterPrice;
+
+/// Why a base fee stays as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeeRefusal {
+    /// Not one of `BASE_FEES`.
+    Fee,
+    /// A board sets the prices, and it asks for no fee.
+    Board,
+}
 
 /// One price for all homes and one for all firms, and the money that the treasury has not got yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -26,6 +39,7 @@ pub struct WaterCharges {
     price: f64,
     collected: f64,
     firm_share: FirmShare,
+    base_fee: f64,
 }
 
 /// What a building pays if every reading is like the last.
@@ -46,6 +60,7 @@ impl WaterCharges {
             price,
             collected,
             firm_share,
+            base_fee,
         }) = saved
         else {
             return Ok(charges);
@@ -59,6 +74,12 @@ impl WaterCharges {
         charges.collected = collected;
         let firm_share = FirmShare::load(firm_share);
         charges.firm_share = firm_share.map_err(|_| Invalid("water charges"))?;
+        if let Some(fee) = base_fee {
+            // Saves say nothing about a fee that there is not, and must not say so.
+            if fee == 0.0 || charges.set_base_fee(fee).is_err() {
+                return Err(Invalid("water charges"));
+            }
+        }
         Ok(charges)
     }
 
@@ -68,17 +89,41 @@ impl WaterCharges {
             price,
             collected,
             firm_share,
+            base_fee,
         } = *self;
         (*self != Self::default()).then_some(SavedWaterCharges {
             price,
             collected,
             firm_share: firm_share.saved(),
+            base_fee: (base_fee > 0.0).then_some(base_fee),
         })
     }
 
     /// For each unit of water.
     pub fn price(&self) -> f64 {
         self.price
+    }
+
+    /// What each home with running water pays in a month, whatever it uses.
+    pub fn base_fee(&self) -> f64 {
+        self.base_fee
+    }
+
+    pub(crate) fn set_base_fee(&mut self, fee: f64) -> Result<(), FeeRefusal> {
+        if !BASE_FEES.contains(&fee) {
+            return Err(FeeRefusal::Fee);
+        }
+        self.base_fee = fee;
+        Ok(())
+    }
+
+    pub(crate) fn end_base_fee(&mut self) {
+        self.base_fee = 0.0;
+    }
+
+    /// Whether nobody pays for water.
+    pub fn is_free(&self) -> bool {
+        self.price == 0.0 && self.base_fee == 0.0
     }
 
     /// What firms pay for each dollar that homes pay.
@@ -112,10 +157,13 @@ impl WaterCharges {
         std::mem::take(&mut self.collected)
     }
 
-    /// How people see the price, from 1. They accept what covers the costs.
+    /// How people see the price and the fee, from 1. They accept a price that covers the
+    /// costs, but nobody likes to pay a fee.
     pub fn appeal(&self) -> f64 {
         let excess = f64::max(0.0, self.price - FAIR_PRICE);
+        let most_fee = BASE_FEES[BASE_FEES.len() - 1];
         1.0 - WORST_COMPLAINT * excess / (MOST_PRICE - FAIR_PRICE)
+            - WORST_FEE_COMPLAINT * self.base_fee / most_fee
     }
 }
 
@@ -168,6 +216,7 @@ mod tests {
                 price,
                 collected,
                 firm_share: None,
+                base_fee: None,
             }))
         };
         let charges = load(0.25, 4.5).unwrap();
@@ -186,6 +235,102 @@ mod tests {
         for (price, collected) in wrong {
             assert_eq!(load(price, collected), Err(Invalid("water charges")));
         }
+    }
+
+    #[test]
+    fn only_some_fees_exist_and_nobody_likes_them() {
+        let mut charges = WaterCharges::default();
+        for fee in [-2.0, 1.0, 11.0, f64::NAN] {
+            assert_eq!(charges.set_base_fee(fee), Err(FeeRefusal::Fee));
+        }
+        assert_eq!(charges, WaterCharges::default());
+        let mut appeal = 1.1;
+        for fee in BASE_FEES {
+            charges.set_base_fee(fee).unwrap();
+            assert!(charges.appeal() < appeal);
+            appeal = charges.appeal();
+            assert_eq!(charges.is_free(), fee == 0.0);
+            assert_eq!(WaterCharges::load(charges.saved()), Ok(charges));
+        }
+        for fee in [0.0, 3.0, f64::NAN] {
+            let saved = charges.saved().map(|it| SavedWaterCharges {
+                base_fee: Some(fee),
+                ..it
+            });
+            assert_eq!(WaterCharges::load(saved), Err(Invalid("water charges")));
+        }
+    }
+
+    /// What homes and firms paid in the next reading, in cents.
+    fn paid_next(city: &mut City) -> (i64, i64) {
+        let firms = |city: &City| city.economy().ledger().balances.municipal;
+        while city.tick % 50 != 9 {
+            city.step().unwrap();
+        }
+        let before = (city.water_charges().collected(), firms(city));
+        city.step().unwrap();
+        let all = (city.water_charges().collected() - before.0) * 100.0;
+        let firms = firms(city) - before.1;
+        (all.round() as i64 - firms, firms)
+    }
+
+    #[test]
+    fn each_home_and_firm_with_water_pays_the_fee() {
+        let mut city = living(0.0);
+        for _ in 0..200 {
+            city.step().unwrap();
+        }
+        assert_eq!(paid_next(&mut city), (0, 0));
+        city.set_water_fee(5.0).unwrap();
+        city.set_water_share(2.0).unwrap();
+        let (homes, firms) = paid_next(&mut city);
+        // A fifth of the fee in each of the five readings of a month.
+        assert!(homes > 0 && homes % 100 == 0, "{homes}");
+        assert!(homes as usize <= 100 * city.households().at_home().count());
+        assert!(firms > 0 && firms % 200 == 0, "{firms}");
+        let bills = city.water_bills();
+        assert_eq!(bills.homes, homes as f64 * 5.0 / 100.0);
+        assert_eq!(2.0 * bills.firms, firms as f64 * 5.0 / 100.0);
+        let sites = city.sites();
+        let monthly = sites.iter().filter_map(|it| city.water_bill(it.cell));
+        let monthly: f64 = monthly.map(|it| it.monthly).sum();
+        assert!((monthly - bills.homes - 2.0 * bills.firms).abs() < 1e-6);
+        city.set_social_tariff(crate::tariffs::SocialTariff::Free);
+        let sites = city.sites();
+        let spared = sites.iter().filter_map(|it| city.water_bill(it.cell));
+        let spared: f64 = spared.map(|it| it.spared).sum();
+        assert!(spared > 0.0);
+        let less = paid_next(&mut city).0;
+        assert_eq!(homes - less, (spared * 100.0 / 5.0).round() as i64);
+    }
+
+    #[test]
+    fn a_board_asks_for_no_fee() {
+        let mut city = living(0.25);
+        city.set_water_fee(10.0).unwrap();
+        city.use_utility_board(true).unwrap();
+        assert_eq!(city.water_charges().base_fee(), 0.0);
+        assert_eq!(city.set_water_fee(2.0), Err(FeeRefusal::Board));
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        assert!(City::load(save.to_string().as_bytes()).is_ok());
+        save["waterCharges"]["baseFee"] = serde_json::json!(2.0);
+        assert!(City::load(save.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn a_loaded_city_asks_for_the_same_fee() {
+        let mut city = living(0.1);
+        city.set_water_fee(2.0).unwrap();
+        for _ in 0..125 {
+            city.step().unwrap();
+        }
+        let saved = |city: &City| serde_json::to_string(&city.saved()).unwrap();
+        let mut again = City::load(saved(&city).as_bytes()).ok().unwrap();
+        for _ in 0..200 {
+            city.step().unwrap();
+            again.step().unwrap();
+        }
+        assert_eq!(saved(&again), saved(&city));
     }
 
     #[test]

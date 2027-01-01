@@ -1,6 +1,9 @@
 //! What firms pay for water and sewage, compared to homes.
 
+use std::collections::BTreeSet;
+
 use super::City;
+use crate::homes::Band;
 use crate::tariffs::{Bills, FirmShare, NoSuchShare};
 use crate::water_charges::{READINGS_PER_MONTH, units_each};
 
@@ -21,7 +24,27 @@ impl City {
     pub fn water_bills(&self) -> Bills {
         let readings = self.water_readings().iter();
         let readings = readings.map(|it| (it.cell, it.delivered_units));
-        self.bills(readings, self.water_charges.price())
+        let mut bills = self.bills(readings, self.water_charges.price());
+        let fee = self.water_charges.base_fee();
+        if fee == 0.0 {
+            return bills;
+        }
+        let readings = self.water_readings().iter();
+        let with_water: BTreeSet<_> = readings
+            .filter(|it| it.delivered_units > 0)
+            .map(|it| it.cell)
+            .collect();
+        for (home, _) in self.households.at_home() {
+            if with_water.contains(&home.address.cell) {
+                bills.homes += fee;
+                if home.band == Band::Lower {
+                    bills.low_incomes += fee;
+                }
+            }
+        }
+        let firms = self.economy.firms().filter(|it| it.is_open());
+        bills.firms += fee * firms.filter(|it| with_water.contains(&it.cell)).count() as f64;
+        bills
     }
 
     /// What everyone pays for sewage, if all pay the price of homes.

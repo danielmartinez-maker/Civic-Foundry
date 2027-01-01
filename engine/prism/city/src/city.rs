@@ -849,6 +849,9 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        if saved.utility_board.is_some() && water_charges.base_fee() > 0.0 {
+            return Err(Invalid("utility board").into());
+        }
         let sewage_charges = SewageCharges::load(saved.sewage_charges)?;
         let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;

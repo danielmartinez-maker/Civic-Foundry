@@ -184,6 +184,13 @@ pub const SETTINGS: &[Setting] = &[
         |city, price| or(city.set_water_price(price), "Water price rejected"),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.25" = 0.25; "0.5" = 0.5; "1" = 1.0;
         says |city| price(city.water_charges().price(), "Water")),
+    setting!("water-fee", "Base fee for water", |city| city.water_charges().base_fee(),
+        |city, fee| or(city.set_water_fee(fee), "Base fee rejected"),
+        "0" = 0.0; "2" = 2.0; "5" = 5.0; "10" = 10.0;
+        says |city| match city.water_charges().base_fee() {
+            0.0 => "Nobody pays a base fee for water now.".to_owned(),
+            fee => format!("Each home with running water now pays ${fee} a month."),
+        }),
     setting!("sewage-price", "Sewage price", |city| city.sewage_charges().price(),
         |city, price| or(city.set_sewage_price(price), "Sewage price rejected"),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.25" = 0.25; "0.5" = 0.5; "1" = 1.0;

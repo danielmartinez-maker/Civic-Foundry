@@ -14,13 +14,17 @@ impl City {
         self.social_tariff = tariff;
     }
 
-    /// Lets all households pay for water or sewage at a price for each person in a cell, or
-    /// less if their income is low. Returns what they paid.
-    pub(super) fn pay_from_homes(&mut self, price: impl Fn(usize) -> f64) -> f64 {
-        let share = self.social_tariff.share();
-        self.households.pay_for_each(|cell, band| match band {
-            Band::Lower => price(cell) * share,
-            Band::Middle | Band::Upper => price(cell),
+    /// Lets all households pay for water or sewage at a price for each person in a cell and
+    /// a fee for each household there, or less if their income is low. Returns what they paid.
+    pub(super) fn pay_from_homes(
+        &mut self,
+        price: impl Fn(usize) -> f64,
+        fee: impl Fn(usize) -> f64,
+    ) -> f64 {
+        let low = self.social_tariff.share();
+        self.households.pay_for_each(|cell, band| {
+            let share = if band == Band::Lower { low } else { 1.0 };
+            (price(cell) * share, fee(cell) * share)
         })
     }
 }

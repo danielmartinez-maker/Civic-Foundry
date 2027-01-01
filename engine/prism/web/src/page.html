@@ -1283,6 +1283,16 @@
           </select>
         </label>
         <label class="field-row">
+          <span>Base fee each month</span>
+          <select data-water-fee data-testid="water-fee" aria-describedby="water-fee-help">
+            <option value="0" selected>None</option>
+            <option value="2">$2</option>
+            <option value="5">$5</option>
+            <option value="10">$10</option>
+          </select>
+        </label>
+        <p class="legend" id="water-fee-help">Each home and firm with running water pays it, whatever it uses.</p>
+        <label class="field-row">
           <span>Firms</span>
           <select data-water-share data-testid="water-share">
             <option value="0.5">Half the price of homes</option>
