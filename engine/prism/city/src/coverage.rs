@@ -7,6 +7,7 @@ use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
+use crate::areas::{Areas, MOST_AREAS};
 use crate::ecs::Workers;
 use crate::matching::match_all;
 use crate::network::Network;
@@ -522,6 +523,135 @@ pub struct Enrollment {
     pub(crate) work: Vec<(usize, Work)>,
 }
 
+/// All callers take both rules from the city: bus time and opt-in policy districts.
+pub(crate) struct SchoolAccess<'a> {
+    to_school: f64,
+    areas: &'a Areas,
+}
+
+impl<'a> SchoolAccess<'a> {
+    pub(crate) fn new(to_school: f64, areas: &'a Areas) -> Self {
+        Self { to_school, areas }
+    }
+}
+
+/// Separate possible pairs, not separate road networks: a trip may use any open street.
+struct SchoolDistricts {
+    homes: Vec<u32>,
+    schools: Vec<u32>,
+}
+
+struct SchoolDoors {
+    junctions: Vec<Vec<usize>>,
+    districts: Option<SchoolDistricts>,
+}
+
+impl SchoolDoors {
+    fn groups(&self) -> impl Iterator<Item = u32> + use<> {
+        // Only visit groups that have a school with road frontage.
+        let occupied = self
+            .junctions
+            .iter()
+            .enumerate()
+            .filter(|(_, at)| !at.is_empty())
+            .fold(0u16, |mask, (school, _)| {
+                let group = self.districts.as_ref().map_or(0, |it| it.schools[school]);
+                mask | (1 << group)
+            });
+        (0..=MOST_AREAS).filter(move |group| occupied & (1 << group) != 0)
+    }
+
+    fn school_in(&self, school: usize, group: u32) -> bool {
+        self.districts
+            .as_ref()
+            .is_none_or(|districts| districts.schools[school] == group)
+    }
+
+    fn home_in(&self, home: usize, group: u32) -> bool {
+        self.districts
+            .as_ref()
+            .is_none_or(|districts| districts.homes[home] == group)
+    }
+
+    /// Which sites can reach any eligible school, regardless of funded capacity.
+    fn known_sites(&self, streets: &Streets, doors: &Doors) -> Vec<(usize, f64)> {
+        let mut searcher = Searcher::default();
+        if self.districts.is_none() {
+            let all: Vec<_> = self.junctions.iter().flatten().copied().collect();
+            return doors
+                .within(streets, &mut searcher, (&all, true), f64::INFINITY)
+                .0;
+        }
+        let mut known = Vec::new();
+        for group in self.groups() {
+            let starts: Vec<_> = self
+                .junctions
+                .iter()
+                .enumerate()
+                .filter(|&(school, _)| self.school_in(school, group))
+                .flat_map(|(_, starts)| starts.iter().copied())
+                .collect();
+            if starts.is_empty() {
+                continue;
+            }
+            let (found, _) = doors.within(streets, &mut searcher, (&starts, true), f64::INFINITY);
+            known.extend(
+                found
+                    .into_iter()
+                    .filter(|&(home, _)| self.home_in(home, group)),
+            );
+        }
+        known
+    }
+
+    /// Capacity at schools with a route from at least one eligible pupil.
+    fn reachable_seats(
+        &self,
+        streets: &Streets,
+        sites: &[Site],
+        wants: &[f64],
+        seats: &[f64],
+    ) -> f64 {
+        let mut in_reach = vec![false; seats.len()];
+        let mut board = Board::default();
+        let mut reached = HashSet::new();
+        let network = streets.network;
+        let cost = |way: usize| streets.costs[way];
+        for group in self.groups() {
+            let schools = self
+                .junctions
+                .iter()
+                .enumerate()
+                .filter(|&(school, _)| self.school_in(school, group));
+            let ends = network.ends(schools.clone().flat_map(|(_, at)| at.iter().copied()));
+            let homes: Vec<_> = (0..sites.len())
+                .filter(|&home| wants[home] > 0.0 && self.home_in(home, group))
+                .flat_map(|home| streets.doors(sites[home].cell))
+                .collect();
+            if homes.is_empty() {
+                continue;
+            }
+            reached.clear();
+            network.near(
+                &mut board,
+                (&homes, false),
+                &ends,
+                f64::INFINITY,
+                cost,
+                |at, _| reached.insert(at),
+            );
+            for (school, at) in schools {
+                in_reach[school] = at.iter().any(|it| reached.contains(it));
+            }
+        }
+        seats
+            .iter()
+            .zip(in_reach)
+            .filter(|&(_, reached)| reached)
+            .fold(0.0, |sum, (seats, _)| sum + seats)
+    }
+}
+
 struct Seating {
     /// The nearest school of each site is always among them.
     near: Near,
@@ -539,16 +669,14 @@ fn seat_all(
     workers: &Workers,
     streets: &Streets,
     doors: &Doors,
-    schools: &[Vec<usize>],
+    doors_of_schools: &SchoolDoors,
     wants: &[f64],
     seats: &[f64],
     to_school: f64,
 ) -> Seating {
     let sites = wants.len();
-    let everywhere: Vec<_> = schools.iter().flatten().copied().collect();
-    let to_any = (&everywhere[..], true);
-    let mut searcher = Searcher::default();
-    let (known, _) = doors.within(streets, &mut searcher, to_any, f64::INFINITY);
+    let schools = &doors_of_schools.junctions;
+    let known = doors_of_schools.known_sites(streets, doors);
     let same = vec![0.0; schools.len()];
     let mut limit = FIRST_WAY_TO_SCHOOL;
     // There are fewer schools than homes, so ways are looked for from the schools. Those that
@@ -557,8 +685,12 @@ fn seat_all(
     let mut reached = vec![(Vec::new(), true); schools.len()];
     loop {
         let found = workers.map(wider.len(), Searcher::default, |searcher, at| {
-            let to = (&schools[wider[at]][..], true);
+            let school = wider[at];
+            let to = (&schools[school][..], true);
             let (mut found, is_cut) = doors.within(streets, searcher, to, limit);
+            if let Some(districts) = &doors_of_schools.districts {
+                found.retain(|&(home, _)| districts.homes[home] == districts.schools[school]);
+            }
             for (_, ticks) in &mut found {
                 *ticks *= to_school;
             }
@@ -584,15 +716,15 @@ fn seat_all(
 }
 
 /// Sends pupils to schools of a kind that have seats, the shortest ways first. `wants` is how
-/// many pupils live at each site, and `to_school` how long they travel, of the usual.
-pub fn schooling(
+/// many pupils live at each site. Access follows school districts and actual travel.
+pub(crate) fn schooling(
     workers: &Workers,
     streets: Streets,
     services: &Services,
     kind: ServiceKind,
     sites: &[Site],
     wants: &[f64],
-    to_school: f64,
+    policy: SchoolAccess<'_>,
 ) -> Enrollment {
     let pupils = wants.iter().fold(0.0, |sum, pupils| sum + pupils);
     let mut result = Schooling {
@@ -607,7 +739,22 @@ pub fn schooling(
     let schools = services.of_kind(kind);
     let seats: Vec<_> = schools.iter().map(|school| room(school, 0.0)).collect();
     let doors = Doors::of(&streets, sites);
-    let schools_at: Vec<_> = schools.iter().map(|it| streets.doors(it.cell)).collect();
+    let schools_at = SchoolDoors {
+        junctions: schools.iter().map(|it| streets.doors(it.cell)).collect(),
+        districts: policy
+            .areas
+            .has_school_districts()
+            .then(|| SchoolDistricts {
+                homes: sites
+                    .iter()
+                    .map(|it| policy.areas.school_district(it.cell))
+                    .collect(),
+                schools: schools
+                    .iter()
+                    .map(|it| policy.areas.school_district(it.cell))
+                    .collect(),
+            }),
+    };
     let Seating { near, shares, free } = seat_all(
         workers,
         &streets,
@@ -615,7 +762,7 @@ pub fn schooling(
         &schools_at,
         wants,
         &seats,
-        to_school,
+        policy.to_school,
     );
 
     let work = schools.iter().zip(seats.iter().zip(&free));
@@ -657,27 +804,7 @@ pub fn schooling(
         };
     }
 
-    let homes = (0..sites.len()).filter(|&site| wants[site] > 0.0);
-    let homes: Vec<_> = homes
-        .flat_map(|site| streets.doors(sites[site].cell))
-        .collect();
-    let ends = streets.network.ends(schools_at.iter().flatten().copied());
-    let cost = |way: usize| streets.costs[way];
-    let from_homes = (&homes[..], false);
-    let mut in_reach = HashSet::new();
-    let mut board = Board::default();
-    let network = streets.network;
-    network.near(
-        &mut board,
-        from_homes,
-        &ends,
-        f64::INFINITY,
-        cost,
-        |at, _| in_reach.insert(at),
-    );
-    let in_reach = |&(at, _): &(usize, &f64)| schools_at[at].iter().any(|it| in_reach.contains(it));
-    let in_reach = seats.iter().enumerate().filter(in_reach);
-    result.effective_seats = in_reach.fold(0.0, |sum, (_, seats)| sum + seats);
+    result.effective_seats = schools_at.reachable_seats(&streets, sites, wants, &seats);
     result.without_seat = f64::max(0.0, result.reachable - result.enrolled);
     let mut share_near = 0.0;
     if result.reachable > 0.0 {
@@ -935,10 +1062,20 @@ mod tests {
             let expected = one_by_one(&wants, &mut free, &[0.0; 6], travel);
 
             let doors = Doors::new(&network, &homes);
+            let mut school_doors = SchoolDoors {
+                junctions: schools,
+                districts: None,
+            };
             for workers in [1, 3] {
                 let workers = Workers::threads(workers);
                 let found = seat_all(
-                    &workers, &streets, &doors, &schools, &wants, &seats, to_school,
+                    &workers,
+                    &streets,
+                    &doors,
+                    &school_doors,
+                    &wants,
+                    &seats,
+                    to_school,
                 );
                 assert_eq!(found.shares, expected);
                 assert_eq!(found.free, free);
@@ -947,6 +1084,46 @@ mod tests {
                     let nearest = found.near.to(home).first().map(|it| it.1);
                     assert_eq!(nearest, ways.min_by(f64::total_cmp));
                     unreached += usize::from(nearest.is_none());
+                }
+            }
+            // Run the same exact oracle with three distinct enrollment groups,
+            // including open schools. Roads themselves are still unrestricted.
+            let districts = SchoolDistricts {
+                homes: (0..80).map(|home| home % 3).collect(),
+                schools: (0..6).map(|school| school % 3).collect(),
+            };
+            let district_travel = |school: usize, home: usize| {
+                if districts.schools[school] == districts.homes[home] {
+                    travel(school, home)
+                } else {
+                    None
+                }
+            };
+            let mut district_free = seats.clone();
+            let district_expected =
+                one_by_one(&wants, &mut district_free, &[0.0; 6], district_travel);
+            let district_nearest: Vec<_> = (0..homes.len())
+                .map(|home| {
+                    (0..6)
+                        .filter_map(|school| district_travel(school, home))
+                        .min_by(f64::total_cmp)
+                })
+                .collect();
+            school_doors.districts = Some(districts);
+            for workers in [1, 3] {
+                let found = seat_all(
+                    &Workers::threads(workers),
+                    &streets,
+                    &doors,
+                    &school_doors,
+                    &wants,
+                    &seats,
+                    to_school,
+                );
+                assert_eq!(found.shares, district_expected);
+                assert_eq!(found.free, district_free);
+                for (home, nearest) in district_nearest.iter().enumerate() {
+                    assert_eq!(found.near.to(home).first().map(|it| it.1), *nearest);
                 }
             }
             let ways = expected.iter().flatten().map(|it| it.travel);
