@@ -2655,7 +2655,7 @@ def check_public_rent(game) -> None:
     assert save["publicHomes"]["rent"] == "half"
     game.load(save)
     expect(rent).to_have_value("half")
-    rent.select_option("usual")
+    rent.select_option("full")
     assert "publicHomes" not in game.save()
     page.get_by_test_id("tab-housing").click()
 

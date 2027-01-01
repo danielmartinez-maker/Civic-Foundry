@@ -320,7 +320,7 @@ pub const SETTINGS: &[Setting] = &[
         "half" = Help::Half, "Renters with low incomes get half of what their rent is too high.";
         "full" = Help::Full, "Renters with low incomes get all that their rent is too high, up to $400.";),
     setting!("public-rent", "Rent of city homes", |city| city.public_homes().rent(), City::set_public_rent,
-        "half" = PublicRent::Half; "reduced" = PublicRent::Reduced; "usual" = PublicRent::Usual;
+        "half" = PublicRent::Half; "reduced" = PublicRent::Reduced; "full" = PublicRent::Usual;
         says |city| format!("Households in city homes pay ${} a month at most, from the next month on.",
             public_homes::most(city.public_homes().rent()))),
     setting!("rent-limit", "Limit on rents", |city| city.rent_limit().rise(), City::limit_rents,
