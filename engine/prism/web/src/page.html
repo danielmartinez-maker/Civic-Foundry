@@ -1052,6 +1052,16 @@
           <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-label="Voluntary stress relocation">
+            <h3>Voluntary stress relocation</h3>
+            <label class="field-row"><span>Move priority</span>
+              <select data-stress-relocation data-testid="stress-relocation" aria-describedby="stress-relocation-help">
+                <option value="none">Ordinary priority (default)</option>
+                <option value="priority">Prefer chronically stressed homes</option>
+              </select>
+            </label>
+            <p class="legend" id="stress-relocation-help">Uses the existing voluntary move allowance. A household may move first only to a better, affordable home of the same tenure with room for everyone, where measured building stress is at least 10 percentage points lower. Empty or unmeasured destinations do not receive priority. Forced moves and people without homes retain their existing precedence. No additional city spending.</p>
+          </section>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
           <details data-testid="contractor-dispatch" data-crew-dispatch class="economy-summary">
             <summary>Contractor dispatch calendar</summary>

@@ -57,8 +57,14 @@ pub struct SavedLeaving {
     /// In the last year, the oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<SavedLeft>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stress_relocation: bool,
 }
 
 fn is_nobody(people: &f64) -> bool {
     *people == 0.0
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

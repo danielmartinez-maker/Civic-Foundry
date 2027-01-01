@@ -303,7 +303,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="leaving"></a>
 
-**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. See [Household stress](SOC04_STRESS.md).
+**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. Optional boolean `stressRelocation` is present only when enabled; false/missing preserves ordinary move priorities. A true choice alone is a valid Leaving state. See [Household stress](SOC04_STRESS.md).
 
 <a id="appeals"></a>
 

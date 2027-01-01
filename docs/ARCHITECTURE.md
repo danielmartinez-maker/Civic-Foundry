@@ -113,7 +113,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
-| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
+| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it and owns optional voluntary relocation priority; `Residents` performs actual moves in the existing allowance | [Stress](SOC04_STRESS.md) |
 | Groups of neighbors, ramps and lifts, service reach audit | `Community`, `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
