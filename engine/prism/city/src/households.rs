@@ -671,6 +671,12 @@ impl Households {
         self.all.iter().map(|it| it.savings - it.debt).sum()
     }
 
+    /// What everyone has, and what everyone owes, in cents.
+    pub(crate) fn money_and_debts(&self) -> (i64, i64) {
+        let all = self.all.iter();
+        all.fold((0, 0), |sum, it| (sum.0 + it.savings, sum.1 + it.debt))
+    }
+
     /// Money that comes from nowhere.
     #[cfg(test)]
     pub(crate) fn plant_savings(&mut self, cents: i64) {

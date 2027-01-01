@@ -172,6 +172,7 @@ pub mod apprentices;
 mod areas;
 pub mod assessment;
 mod attendance;
+mod banks;
 mod batteries;
 mod breakdowns;
 pub mod building;
