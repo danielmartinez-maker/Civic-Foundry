@@ -29,15 +29,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_paid: bool) -> &'static str {
-    if are_paid {
-        "The city pays firms that take apprentices."
-    } else {
-        "The city no longer pays for apprentices."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +53,5 @@ mod tests {
         city.pay_for_apprentices(true);
         let text = status(&city);
         assert!(text.contains(" learn a trade in firms, for $"), "{text}");
-        assert_ne!(chosen(true), chosen(false));
     }
 }

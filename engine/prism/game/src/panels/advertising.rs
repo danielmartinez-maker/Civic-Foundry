@@ -1,23 +1,10 @@
 //! Where the city advertises, and who has heard of it.
 
-use prism_city::advertising::{REACHES, Reach, in_the_end, price};
+use prism_city::advertising::{Reach, in_the_end, price};
 use prism_city::city::City;
 
 use super::economy::sector_name;
 use super::rows::{money, percent};
-
-/// The value of a choice in the page.
-pub fn name(reach: Reach) -> &'static str {
-    match reach {
-        Reach::None => "none",
-        Reach::Region => "region",
-        Reach::Country => "country",
-    }
-}
-
-pub fn choice(value: &str) -> Option<Reach> {
-    REACHES.into_iter().find(|&it| name(it) == value)
-}
 
 /// What there is to say about the city.
 fn subject(city: &City) -> String {
@@ -63,15 +50,6 @@ pub fn status(city: &City) -> String {
     )
 }
 
-/// What the player reads after a choice.
-pub fn chosen(reach: Reach) -> &'static str {
-    match reach {
-        Reach::None => "The city no longer advertises.",
-        Reach::Region => "The city advertises in the region.",
-        Reach::Country => "The city advertises in the whole country.",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,9 +71,5 @@ mod tests {
             city.step().ok().unwrap();
         }
         assert!(status(&city).contains("of the people outside have heard of it"));
-        for reach in REACHES {
-            assert_eq!(choice(name(reach)), Some(reach));
-        }
-        assert_eq!(choice("moon"), None);
     }
 }

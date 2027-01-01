@@ -325,13 +325,6 @@ impl WarehouseAdmission {
     pub fn is_limited(self) -> bool {
         self == Self::ShelfSpace
     }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Unrestricted => "unrestricted",
-            Self::ShelfSpace => "shelfSpace",
-        }
-    }
 }
 
 /// The part of each 50-tick economic month when firms take delivery.
@@ -356,14 +349,6 @@ impl ReceivingWindow {
             Self::Early if phase >= 25 => 50 - phase,
             Self::Late if phase < 25 => 25 - phase,
             _ => 0,
-        }
-    }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Anytime => "anytime",
-            Self::Early => "early",
-            Self::Late => "late",
         }
     }
 }

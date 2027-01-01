@@ -36,6 +36,7 @@ Then these lines elsewhere. The compiler or a test complains if one is missing, 
 | `domain/src/compat/city_save.rs` | An optional field, everywhere the compiler asks for it. See [Save format](SAVE_FORMAT.md) |
 | `city/src/city/saving.rs` | `name: self.features.name.saved(),` |
 | `city/src/city/edits.rs` | A line in `edits!` for the choice |
+| `game/src/settings.rs`, `web/src/page.html` | A line in `SETTINGS` if the choice is for the whole city and from a short list, and its `<select>`. Showing it, changing it, the answer and undoing it then need no more code |
 
 Loading, the bill, the month and the check then happen by themselves. A feature that does something at another time than the end of a month, such as counselors who are charged each month before the bill, also needs a line in the tick.
 

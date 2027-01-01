@@ -5,15 +5,6 @@ use prism_city::community::Support;
 
 use super::rows::{money, percent};
 
-/// The names of the choices in the page.
-pub fn name(support: Support) -> &'static str {
-    match support {
-        Support::None => "none",
-        Support::Rooms => "rooms",
-        Support::Staff => "staff",
-    }
-}
-
 pub fn status(city: &City) -> String {
     let community = city.community();
     let now = percent(community.members());
@@ -39,19 +30,9 @@ pub fn status(city: &City) -> String {
     )
 }
 
-/// What the player reads after a choice.
-pub fn chosen(support: Support) -> &'static str {
-    match support {
-        Support::None => "The city no longer helps groups of neighbors.",
-        Support::Rooms => "Groups of neighbors can use rooms of the city for free.",
-        Support::Staff => "The city pays for rooms and staff for groups of neighbors.",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prism_city::community::SUPPORTS;
 
     #[test]
     fn players_read_how_many_join_and_what_it_costs() {
@@ -69,7 +50,5 @@ mod tests {
         );
         city.support_groups(Support::None);
         assert!(status(&city).ends_with("as the city no longer helps."));
-        let texts = SUPPORTS.map(|it| (name(it), chosen(it)));
-        assert!(texts[0] != texts[1] && texts[1] != texts[2]);
     }
 }

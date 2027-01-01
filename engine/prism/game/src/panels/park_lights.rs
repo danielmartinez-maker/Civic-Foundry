@@ -35,15 +35,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_lit: bool) -> &'static str {
-    if are_lit {
-        "Parks have light at night."
-    } else {
-        "Parks are dark at night."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

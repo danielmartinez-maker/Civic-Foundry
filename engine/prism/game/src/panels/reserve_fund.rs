@@ -6,11 +6,6 @@ use prism_city::reserve_fund::INTEREST;
 use super::rows::{money, percent};
 use crate::numbers::fixed;
 
-/// How many months of costs the fund is meant to hold, as the page has it.
-pub fn choice(city: &City) -> String {
-    city.reserve_fund().months().to_string()
-}
-
 fn months(count: u32) -> String {
     match count {
         1 => "1 month".to_owned(),
@@ -93,7 +88,6 @@ mod tests {
         }
         let text = status(&city);
         assert!(text.starts_with("The fund holds $"), "{text}");
-        assert_eq!(choice(&city), "1");
         let freed = city.set_reserve_fund(0).ok().unwrap();
         assert!(chosen(&city, freed).starts_with("The city has no reserve fund"));
     }
