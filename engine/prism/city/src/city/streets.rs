@@ -240,10 +240,52 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        let effects = self.obstructions.effects(&self.network, tick);
+        self.refresh_work_effects();
+        Ok(())
+    }
+
+    /// A complete construction closure is admitted only when no road transit vehicle
+    /// has it on an already-started route and no nonprivate vehicle occupies the link.
+    /// Existing car trips retain the established diversion/drain behavior.
+    pub(super) fn do_start_construction_closure(
+        &mut self,
+        cells: [usize; 2],
+        duration: f64,
+    ) -> Result<(), WorksRefusal> {
+        let way = self
+            .network
+            .way_through(cells)
+            .ok_or(WorksRefusal::NoStreet)?;
+        let uses_transit = self.transit.vehicles().values().any(|vehicle| {
+            let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                return false;
+            };
+            route.get(*step..).is_some_and(|remaining| {
+                remaining
+                    .windows(2)
+                    .any(|link| link == cells || link == [cells[1], cells[0]])
+            })
+        });
+        if uses_transit {
+            return Err(WorksRefusal::ActiveTransitRoute);
+        }
+        let loads = self.other_loads();
+        if [way, self.network.opposite(way)]
+            .iter()
+            .any(|&direction| loads[direction] > 0.0)
+        {
+            return Err(WorksRefusal::Occupied);
+        }
+        self.obstructions
+            .start_complete_works(&self.network, way, self.tick, duration)?;
+        self.refresh_work_effects();
+        Ok(())
+    }
+
+    fn refresh_work_effects(&mut self) {
+        let effects = self.obstructions.effects(&self.network, self.tick);
         self.price_streets(&effects);
         self.look_at_streets(&effects);
-        Ok(())
     }
 
     /// When the next road works end.

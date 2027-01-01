@@ -132,7 +132,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
 | Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
-| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
+| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs`; complete construction works use the same capacity-zero record and finite expiry, with existing road transit and fleet occupancy checks in `City`. | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md), [complete closures](BLD02_CONSTRUCTION_CLOSURES.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
 | Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |

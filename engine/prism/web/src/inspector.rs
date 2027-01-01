@@ -330,7 +330,10 @@ impl App {
         let duration = page::value(&format!("{WORKS} select"));
         let active = page::document().active_element();
         let street = active.filter(|it| old.contains(Some(it)));
-        let street = street.and_then(|it| it.get_attribute("data-work-zone-segment"));
+        let street = street.and_then(|it| {
+            it.get_attribute("data-work-zone-segment")
+                .or_else(|| it.get_attribute("data-construction-closure-segment"))
+        });
         old.set_outer_html(&html);
         page::set_value(&format!("{WORKS} select"), &duration);
         for button in page::all::<HtmlElement>("[data-work-zone-segment]") {
@@ -934,7 +937,8 @@ impl App {
             return;
         };
         let cells = [at, self.index((site.x, site.y))];
-        if !button.has_attribute("data-work-zone-segment") {
+        let complete = button.has_attribute("data-construction-closure-segment");
+        if !complete && !button.has_attribute("data-work-zone-segment") {
             let status = row.and_then(|it| page::find_in::<Element>(&it, r#"[role="status"]"#));
             if let Some(status) = status {
                 page::write_to(&status, &controls::closure(&self.city, cells));
@@ -944,13 +948,24 @@ impl App {
         let is_start = site.end_tick.is_none();
         let duration = page::value(&format!("{WORKS} select"));
         let duration = duration.parse().ok().filter(|_| is_start);
-        let result = self.city.set_road_works(cells, duration);
-        let done = if is_start {
+        let result = if complete {
+            match duration {
+                Some(ticks) => self.city.start_construction_closure(cells, ticks),
+                None => Err(prism_city::obstructions::WorksRefusal::Duration),
+            }
+        } else {
+            self.city.set_road_works(cells, duration)
+        };
+        let done = if complete {
+            "Complete construction closure started."
+        } else if is_start {
             "Temporary work zone started."
         } else {
             "Temporary work zone cleared."
         };
-        self.edited();
+        if result.is_ok() {
+            self.edited();
+        }
         self.tell(
             result
                 .map(|()| done.to_owned())

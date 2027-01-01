@@ -16,7 +16,7 @@ Inspect an occupied private building to review its property assessment. Worn bui
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
-Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md).
+Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md). Inspect an existing road to start a finite, complete construction closure when both directions have an alternate, or continue to use partial road works. See [Complete construction closures](docs/BLD02_CONSTRUCTION_CLOSURES.md).
 
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
