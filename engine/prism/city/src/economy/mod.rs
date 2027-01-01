@@ -30,11 +30,11 @@ use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::definitions::Definitions;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
-use crate::economy::clusters::Cluster;
+use crate::economy::clusters::{Cluster, Trades};
 use crate::economy::directory::Directory;
 use crate::economy::firms::{
-    Climate, FailureReason, Firm, JobGaps, OPENING_SCORE, Premises, Trade, is_manufacturer,
-    kind_for, opening_score, opportunity, trade_for, zone_of,
+    Climate, FailureReason, Firm, JobGaps, OPENING_SCORE, OpenJobs, Premises, Trade,
+    is_manufacturer, kind_for, opening_score, opportunity, trade_for, zone_of,
 };
 use crate::economy::labor::{
     BySkill, Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
@@ -582,22 +582,19 @@ impl Economy {
     }
 
     /// Open firms whose trade can form clusters.
-    fn places(&self) -> Vec<clusters::Place> {
+    fn trades(&self) -> Trades {
         let open = self.firms.iter().filter(|it| it.is_open());
-        let places = open.map(|it| self.place(it));
-        places
-            .filter(|it| clusters::can_cluster(it.sector))
-            .collect()
+        Trades::of(open.map(|it| self.place(it)))
     }
 
     /// Firms of one trade that are near each other, the largest cluster first.
     pub fn clusters(&self) -> Vec<Cluster> {
-        clusters::clusters(&self.places())
+        clusters::clusters(&self.trades())
     }
 
     /// How good the cluster around an open firm is, from 0 to 1.
     pub fn cluster_strength(&self, firm: &Firm) -> f64 {
-        clusters::strength(&self.place(firm), self.places().iter())
+        self.trades().strength(&self.place(firm))
     }
 
     /// Lets firms pay the city for water, at a price for each job that is filled in a
@@ -940,7 +937,8 @@ impl Economy {
         // Who is without work, until another firm opens.
         let mut without_work = None;
         let mut openings = None;
-        let mut places = self.places();
+        let mut trades = self.trades();
+        let mut open = OpenJobs::of(self.firms.iter());
         for number in founders {
             let firm = &self.firms[number];
             let groups = around.groups.beside(firm.cell);
@@ -959,17 +957,16 @@ impl Economy {
                 });
                 openings.idle()
             });
-            let firms = self.firms.iter();
             let cluster = |sector| {
                 let us = clusters::Place {
                     sector,
                     ..self.place(firm)
                 };
-                let cluster = clusters::strength(&us, places.iter());
+                let cluster = trades.strength(&us);
                 // A trade can be known without any firm nearby.
                 f64::max(cluster, around.specialties.of(sector))
             };
-            let (sector, chance) = opportunity(firm, firms, idle_now, around.population, cluster);
+            let (sector, chance) = opportunity(firm, &open, idle_now, around.population, cluster);
             let climate = Climate {
                 utility_ratio: locality.utility_ratio,
                 accessibility: locality.accessibility,
@@ -994,11 +991,9 @@ impl Economy {
             firm.financials = Some(Financials::default());
             firm.account = Some(Account::open(sector));
             self.totals.formations += 1;
-            let place = self.place(&self.firms[number]);
-            if clusters::can_cluster(place.sector) {
-                let at = places.partition_point(|it| it.number < number);
-                places.insert(at, place);
-            }
+            let firm = &self.firms[number];
+            open.add(firm);
+            trades.add(self.place(firm));
         }
     }
 
@@ -1178,7 +1173,7 @@ impl Economy {
             know_how: self.know_how(),
             cluster: 1.0,
         };
-        let clusters = clusters::strengths(&self.places());
+        let clusters = self.trades().strengths();
         let goods = self.markets.goods;
         let totals = &mut self.totals;
         for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {

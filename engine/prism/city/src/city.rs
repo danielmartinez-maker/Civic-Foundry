@@ -27,7 +27,7 @@ use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
 use crate::advertising::{Advertising, InvalidAdvertising};
-use crate::air::Air;
+use crate::air::{Air, InvalidAir};
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::areas::{Areas, InvalidAreas};
 use crate::attendance::{Attendance, InvalidAttendance};
@@ -44,7 +44,9 @@ use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
-use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
+use crate::coverage::{
+    Access, Classes, Enrollment, Reach, Streets, Unserved, Work, access, schooling,
+};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::definitions::{Definitions, ModError};
@@ -495,6 +497,8 @@ pub enum CityError {
     SchoolRuns = 95,
     /// Prices of homes that are not there, or that are no prices.
     HomePrices = 96,
+    /// Dirt in the air off the map, or that cannot be.
+    Air = 97,
 }
 
 impl From<P2AError> for CityError {
@@ -929,6 +933,12 @@ impl From<InvalidPromise> for CityError {
     }
 }
 
+impl From<InvalidAir> for CityError {
+    fn from(_: InvalidAir) -> Self {
+        Self::Air
+    }
+}
+
 impl From<InvalidSoil> for CityError {
     fn from(_: InvalidSoil) -> Self {
         Self::Soil
@@ -1284,6 +1294,7 @@ pub struct City {
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
+    air: Air,
     soil: Soil,
     areas: Areas,
     /// What can be in the city.
@@ -1355,6 +1366,8 @@ pub struct City {
     high_schooling: Option<Schooling>,
     /// What facilities do for how much need, by cell. Unknown until it is measured.
     work: HashMap<usize, Work>,
+    /// What each department but schools did not get done, as last measured.
+    unserved: Vec<(Department, Unserved)>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
     supply: Shared<Supply>,
@@ -1708,6 +1721,7 @@ impl City {
             school_runs,
             high_schooling: None,
             work: HashMap::new(),
+            unserved: Vec::new(),
             generated_waste: saved.generated_waste,
             passes: Passes::default().into(),
             supply: Shared::from(Supply {
@@ -1783,6 +1797,7 @@ impl City {
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
+            air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,
             areas: Areas::load(saved.areas, grid.len())?,
             definitions,
@@ -1862,6 +1877,19 @@ impl City {
         Ok(city)
     }
 
+    /// Actual spending authority for new roads and bridges in the current accounting month.
+    pub fn road_appropriation(&self) -> Option<crate::treasury::RoadAppropriation> {
+        self.treasury.road_appropriation(self.tick)
+    }
+
+    /// Adopts or removes the optional monthly construction limit before spending begins.
+    fn do_set_road_appropriation(
+        &mut self,
+        limit_cents: Option<u64>,
+    ) -> Result<(), crate::treasury::AppropriationRefusal> {
+        self.treasury.set_road_appropriation(self.tick, limit_cents)
+    }
+
     /// Builds a road along a path and returns its cost. Zones under it go, and
     /// the parcels are surveyed again.
     fn do_build_road(
@@ -1880,7 +1908,7 @@ impl City {
         self.edit_land(|city| {
             let cost = city
                 .roads
-                .place(path, kind, &city.world, &mut city.treasury)
+                .place(path, kind, &city.world, &mut city.treasury, city.tick)
                 .map_err(BuildRoadRefusal::Road)?;
             for cell in cells {
                 city.zones.clear(cell);
@@ -2217,8 +2245,8 @@ impl City {
     }
 
     /// How much bad air, dirty ground and cold harm those who live in a cell, from 0 to 1.
-    pub(super) fn harm_at(&self, cell: usize, air: &Air) -> f64 {
-        harm(&self.soil, &self.heating, air, cell)
+    pub(super) fn harm_at(&self, cell: usize) -> f64 {
+        harm(&self.soil, &self.heating, &self.air, cell)
     }
 
     /// The end of a month for dirty ground.
@@ -2410,7 +2438,11 @@ impl City {
         );
         let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
-        let (access, mut work) = access(
+        let Reach {
+            access,
+            mut work,
+            unserved,
+        } = access(
             &self.cores,
             streets,
             &self.services,
@@ -2429,6 +2461,7 @@ impl City {
         work.extend(enrollment.work);
         work.extend(high_schools.work);
         self.work = work;
+        self.unserved = unserved;
         self.high_schooling = Some(high_schools.report);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
@@ -2449,7 +2482,6 @@ impl City {
         let collection = &self.field_services.collection;
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
-        let air = self.air();
         let residents = self.households.needy();
         let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
         self.find_needs(sites, &input.people, |cell| Situation {
@@ -2460,7 +2492,7 @@ impl City {
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
             sick: self.flu.at(cell).sick,
-            bad_air: self.harm_at(cell, &air),
+            bad_air: self.harm_at(cell),
         })
     }
 
@@ -2860,7 +2892,7 @@ impl City {
                 Influence::Heritage,
                 self.heritage_worth(lot, &leisure.heritage),
             ),
-            (Influence::Air, self.harm_at(lot.cell, &leisure.air)),
+            (Influence::Air, self.harm_at(lot.cell)),
             (Influence::Name, self.reputation_at(lot.cell)),
             (Influence::Noise, noise),
             (Influence::Blight, around.blight(lot.cell)),
@@ -3170,15 +3202,14 @@ impl City {
         }
         let room = |address: Address, tenure| free.get(&(address, tenure)).copied().unwrap_or(0.0);
         let access = &self.access;
-        let air = self.air();
-        let (soil, heating) = (&self.soil, &self.heating);
+        let (soil, heating, air) = (&self.soil, &self.heating, &self.air);
         let waiting = self.funerals.waiting_by_cell();
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
             care: access
                 .get(&home.address.cell)
                 .map_or(0.0, |it| it.healthcare),
-            bad_air: harm(soil, heating, &air, home.address.cell),
+            bad_air: harm(soil, heating, air, home.address.cell),
             unburied: crate::funerals::harm(waiting.get(&home.address.cell).copied().unwrap_or(0)),
         };
         let sites = self.sites();
@@ -3381,6 +3412,12 @@ impl City {
     /// measured.
     pub fn work_at(&self, cell: usize) -> Option<Work> {
         self.work.get(&cell).copied()
+    }
+
+    /// What each department but schools did not get done and why, as last measured. Empty in a
+    /// city that was just loaded.
+    pub fn unserved(&self) -> &[(Department, Unserved)] {
+        &self.unserved
     }
 
     fn do_set_funding(&mut self, department: Department, percent: f64) -> f64 {

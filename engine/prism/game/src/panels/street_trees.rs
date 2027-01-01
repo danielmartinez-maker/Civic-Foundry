@@ -7,7 +7,7 @@ use crate::numbers::fixed;
 
 /// How much cleaner the air is with trees that far, and how much cooler.
 fn effect(city: &City, grown: f64) -> String {
-    let index = |grown| city.breathing(&city.air_with_trees(grown)).mean;
+    let index = |grown| city.air_with_trees(grown);
     format!(
         "pollution of {} instead of {} in the air at home, and {} °C less heat",
         fixed(index(grown), 1),

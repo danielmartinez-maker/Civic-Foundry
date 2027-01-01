@@ -1,7 +1,10 @@
 //! The city's money.
 
 use crate::ecs::Column;
-use prism_domain::compat::city_save::{SavedPosting, SavedTreasury};
+use prism_domain::compat::city_save::{
+    MAX_ROAD_APPROPRIATION_CENTS, MUNICIPAL_MONTH_TICKS, SavedPosting, SavedRoadAppropriation,
+    SavedTreasury,
+};
 
 /// One payment in or out. Money out is negative.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,11 +69,37 @@ impl CashAudit<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InsufficientFunds;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppropriationRefusal {
+    InvalidLimit,
+    CurrentMonthLocked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RoadDebitRefusal {
+    Cash,
+    Appropriation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoadAppropriation {
+    pub limit_cents: u64,
+    pub spent_cents: u64,
+    pub renews_at: u64,
+}
+
+impl RoadAppropriation {
+    pub fn remaining_cents(self) -> u64 {
+        self.limit_cents - self.spent_cents
+    }
+}
+
 /// The balance only changes together with a posting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Treasury {
     balance: f64,
     postings: Column<Posting>,
+    road_appropriation: Option<SavedRoadAppropriation>,
 }
 
 impl Treasury {
@@ -83,6 +112,80 @@ impl Treasury {
         self.balance -= amount;
         self.post(-amount, reason);
         Ok(())
+    }
+
+    /// Pays a new-road or bridge bill and charges its optional allowance.
+    pub(crate) fn try_road_debit(
+        &mut self,
+        tick: u64,
+        cost: f64,
+        reason: String,
+    ) -> Result<(), RoadDebitRefusal> {
+        if !is_payable(cost) || cost > self.balance {
+            return Err(RoadDebitRefusal::Cash);
+        }
+        let paid = if let Some(cap) = self.road_appropriation(tick) {
+            // Roads have already rounded their bill to currency precision. Check against
+            // the bounded allowance before converting the rounded total to integer cents.
+            let cents = (cost * 100.0).round();
+            if cents > cap.remaining_cents() as f64 {
+                return Err(RoadDebitRefusal::Appropriation);
+            }
+            Some(SavedRoadAppropriation {
+                limit_cents: cap.limit_cents,
+                spent_cents: cap.spent_cents + cents as u64,
+                period: tick / MUNICIPAL_MONTH_TICKS,
+            })
+        } else {
+            None
+        };
+        self.try_debit(cost, reason)
+            .map_err(|_| RoadDebitRefusal::Cash)?;
+        self.road_appropriation = paid;
+        Ok(())
+    }
+
+    pub(crate) fn set_road_appropriation(
+        &mut self,
+        tick: u64,
+        limit_cents: Option<u64>,
+    ) -> Result<(), AppropriationRefusal> {
+        if limit_cents.is_some_and(|limit| limit > MAX_ROAD_APPROPRIATION_CENTS) {
+            return Err(AppropriationRefusal::InvalidLimit);
+        }
+        if self.road_appropriation.map(|cap| cap.limit_cents) == limit_cents {
+            return Ok(());
+        }
+        if self
+            .road_appropriation(tick)
+            .is_some_and(|cap| cap.spent_cents > 0)
+        {
+            return Err(AppropriationRefusal::CurrentMonthLocked);
+        }
+        self.road_appropriation = limit_cents.map(|limit_cents| SavedRoadAppropriation {
+            limit_cents,
+            spent_cents: 0,
+            period: tick / MUNICIPAL_MONTH_TICKS,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn road_appropriation(&self, tick: u64) -> Option<RoadAppropriation> {
+        let cap = self.road_appropriation?;
+        let period = tick / MUNICIPAL_MONTH_TICKS;
+        Some(RoadAppropriation {
+            limit_cents: cap.limit_cents,
+            spent_cents: if cap.period == period {
+                cap.spent_cents
+            } else {
+                0
+            },
+            renews_at: (tick - tick % MUNICIPAL_MONTH_TICKS).saturating_add(MUNICIPAL_MONTH_TICKS),
+        })
+    }
+
+    pub(crate) fn saved_road_appropriation(&self) -> Option<SavedRoadAppropriation> {
+        self.road_appropriation
     }
 
     /// Takes in an amount that is zero or more.
@@ -158,6 +261,7 @@ impl From<SavedTreasury> for Treasury {
         Self {
             balance: saved.balance,
             postings: postings.collect(),
+            road_appropriation: saved.road_appropriation,
         }
     }
 }
@@ -175,6 +279,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 100.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         assert_eq!(
             treasury.try_debit(100.01, "Too much".into()),
@@ -198,6 +303,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 100.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let empty = treasury.audit();
         assert_eq!((empty.opening, empty.closing()), (100.0, None));
@@ -225,6 +331,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 0.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         for _ in 0..=AUDITED {
             treasury.credit(1.0, "Fare".into());

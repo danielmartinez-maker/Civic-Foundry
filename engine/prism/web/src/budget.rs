@@ -21,8 +21,9 @@ use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
     groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
-    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
-    specialties, step_free, street_trees, subsidies, tariffs, utility_board, water,
+    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, road_appropriation,
+    room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies, tariffs,
+    utility_board, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -60,6 +61,8 @@ const STATUS: &str = "[data-tax-scenario-status]";
 const BOARD: &str = "board";
 const SUMMARY: &str = "[data-tax-scenario-summary]";
 const ISSUE: &str = r#"[data-action="issue-bond"]"#;
+const ROAD_APPROPRIATION: &str = "[data-road-appropriation]";
+const ROAD_APPROPRIATION_FEEDBACK: &str = "[data-road-appropriation-feedback]";
 const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
 
 fn department(name: &str) -> Option<Department> {
@@ -268,6 +271,8 @@ impl App {
             if are_planted { "planted" } else { "none" },
         );
         page::set_value("[data-reserve-fund]", &reserve_fund::choice(&self.city));
+        page::set_value(ROAD_APPROPRIATION, &road_appropriation::choice(&self.city));
+        page::write(ROAD_APPROPRIATION_FEEDBACK, "");
         let are_paid = self.city.long_illness().has_medicines();
         page::set_value("[data-medicines]", if are_paid { "paid" } else { "none" });
         let hours = nightlife::name(self.city.opening_hours());
@@ -386,6 +391,7 @@ impl App {
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
+        self.show_road_appropriation();
         page::write("[data-utility-board-status]", &utility_board::status(city));
         self.show_board();
         page::write("[data-neighbors]", &neighbors::status(city));
@@ -508,6 +514,7 @@ impl App {
         match action {
             "refresh-depot-reserve" => self.show_reserve(),
             "refresh-cash-audit" => self.show_books(),
+            "apply-road-appropriation" => self.apply_road_appropriation(),
             "reset-tax-scenario" => self.reset_taxes(""),
             "apply-tax-scenario" => {
                 let result = self.city.set_taxes(draft());
@@ -977,6 +984,32 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(street_trees::chosen(are_planted), Mood::Good);
+    }
+
+    fn show_road_appropriation(&self) {
+        page::write(
+            "[data-road-appropriation-status]",
+            &road_appropriation::status(&self.city),
+        );
+    }
+
+    fn apply_road_appropriation(&mut self) {
+        let result =
+            road_appropriation::parse_limit(&page::value(ROAD_APPROPRIATION)).and_then(|limit| {
+                self.city
+                    .set_road_appropriation(limit)
+                    .map_err(road_appropriation::why_not)
+            });
+        let message = match result {
+            Ok(()) => {
+                self.edited();
+                page::set_value(ROAD_APPROPRIATION, &road_appropriation::choice(&self.city));
+                self.show_road_appropriation();
+                "Road construction limit saved."
+            }
+            Err(why) => why,
+        };
+        page::write(ROAD_APPROPRIATION_FEEDBACK, message);
     }
 
     fn set_reserve_fund(&mut self, field: &Element) {

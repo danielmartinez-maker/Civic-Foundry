@@ -1,7 +1,6 @@
 //! How well services reach buildings.
 
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use prism_domain::compat::city_save::{SavedAccess, Schooling};
 use prism_world::drainage::Grid;
@@ -9,6 +8,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::ecs::Workers;
+use crate::matching::match_all;
 use crate::network::Network;
 use crate::routes::{Board, Ends};
 use crate::school_runs::SchoolRun;
@@ -151,32 +151,6 @@ struct Share {
     amount: f64,
     /// How long the way takes.
     travel: f64,
-}
-
-/// A facility that a site turns to next.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Choice {
-    cost: f64,
-    facility: usize,
-    site: usize,
-}
-
-impl Eq for Choice {}
-
-impl Ord for Choice {
-    /// The nearest is the greatest, for a heap. Among equal ones, the first facility comes
-    /// first, then the first site.
-    fn cmp(&self, other: &Self) -> Ordering {
-        let places = |it: &Self| (it.facility, it.site);
-        let by_cost = other.cost.total_cmp(&self.cost);
-        by_cost.then_with(|| places(other).cmp(&places(self)))
-    }
-}
-
-impl PartialOrd for Choice {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// The facilities that reach each site, with how long the way takes. There are far too many
@@ -331,6 +305,19 @@ impl Doors {
     }
 }
 
+/// What `assign` knows so far.
+struct Assigning<'a> {
+    room: &'a mut [f64],
+    /// What each site still needs.
+    left: Vec<f64>,
+    /// How many in the list of each site were asked. Those that are full by now have nothing
+    /// to give later either.
+    asked: Vec<usize>,
+    /// How far it is to the one that was asked last.
+    travels: Vec<f64>,
+    shares: Vec<Vec<Share>>,
+}
+
 /// Shares out what facilities can do, the shortest ways first, until nothing is left or nobody
 /// needs more. `room` is what is left at each, and `preparation` how long each facility needs
 /// before the way. Also returns whether someone still needs something.
@@ -340,52 +327,43 @@ fn assign(
     preparation: &[f64],
     near: &Near,
 ) -> (Vec<Vec<Share>>, bool) {
-    // How many in the list of each site were asked. Those that are full by now have nothing
-    // to give later either.
-    let mut asked = vec![0; wants.len()];
-    let mut next = |site: usize, room: &[f64]| {
-        let left = &near.to(site)[asked[site]..];
-        let skipped = left.iter().position(|&(it, _)| room[it] > TOLERANCE)?;
-        asked[site] += skipped + 1;
-        let (facility, travel) = left[skipped];
-        let cost = travel + preparation[facility];
-        let choice = Choice {
-            cost,
-            facility,
-            site,
-        };
-        Some((choice, travel))
+    let mut state = Assigning {
+        room,
+        left: wants.to_vec(),
+        asked: vec![0; wants.len()],
+        travels: vec![0.0; wants.len()],
+        shares: vec![Vec::new(); wants.len()],
     };
-    let mut travels = vec![0.0; wants.len()];
-    let mut shares = vec![Vec::new(); wants.len()];
-    let mut left = wants.to_vec();
-    let mut choices = BinaryHeap::new();
-    for site in (0..wants.len()).filter(|&site| wants[site] > 0.0) {
-        if let Some((choice, travel)) = next(site, room) {
-            travels[site] = travel;
-            choices.push(choice);
-        }
-    }
-    while let Some(Choice { facility, site, .. }) = choices.pop() {
-        let amount = f64::min(left[site], room[facility]);
-        if amount > TOLERANCE {
-            room[facility] -= amount;
-            left[site] -= amount;
-            shares[site].push(Share {
-                facility,
-                amount,
-                travel: travels[site],
-            });
-        }
-        if left[site] > TOLERANCE
-            && let Some((choice, travel)) = next(site, room)
-        {
-            travels[site] = travel;
-            choices.push(choice);
-        }
-    }
-    let is_short = left.iter().any(|&left| left > TOLERANCE);
-    (shares, is_short)
+    match_all(
+        &mut state,
+        (0..wants.len()).filter(|&site| wants[site] > 0.0),
+        |it, site| {
+            let is_new = it.asked[site] == 0;
+            if !is_new && it.left[site] <= TOLERANCE {
+                return None;
+            }
+            let left = &near.to(site)[it.asked[site]..];
+            let skipped = left.iter().position(|&(at, _)| it.room[at] > TOLERANCE)?;
+            it.asked[site] += skipped + 1;
+            let (facility, travel) = left[skipped];
+            it.travels[site] = travel;
+            Some((travel + preparation[facility], facility))
+        },
+        |it, site, facility| {
+            let amount = f64::min(it.left[site], it.room[facility]);
+            if amount > TOLERANCE {
+                it.room[facility] -= amount;
+                it.left[site] -= amount;
+                it.shares[site].push(Share {
+                    facility,
+                    amount,
+                    travel: it.travels[site],
+                });
+            }
+        },
+    );
+    let is_short = state.left.iter().any(|&left| left > TOLERANCE);
+    (state.shares, is_short)
 }
 
 /// How well a department serves a site, from 0 to 1: the share of its need that someone takes
@@ -395,6 +373,44 @@ fn served(want: f64, shares: &[Share], nearness: impl Fn(f64) -> f64) -> f64 {
         .iter()
         .fold(0.0, |sum, it| sum + it.amount * nearness(it.travel));
     clamp01(sum / want)
+}
+
+/// Why some of what is needed from a department is not done, in units of need.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Unserved {
+    /// All that is needed.
+    pub needed: f64,
+    /// Where no facility is near enough.
+    pub too_far: f64,
+    /// Where all that are near enough have too much to do.
+    pub too_busy: f64,
+}
+
+impl Unserved {
+    fn of(wants: &[f64], shares: &[Vec<Share>], near: &Near) -> Self {
+        let mut sums = Self::default();
+        for (site, &want) in wants.iter().enumerate().filter(|it| *it.1 > 0.0) {
+            sums.needed += want;
+            let got = shares[site].iter().fold(0.0, |sum, it| sum + it.amount);
+            let left = f64::max(0.0, want - got);
+            if near.to(site).is_empty() {
+                sums.too_far += left;
+            } else if left > TOLERANCE {
+                sums.too_busy += left;
+            }
+        }
+        sums
+    }
+}
+
+/// What `access` found.
+pub struct Reach {
+    /// By site.
+    pub access: Vec<Access>,
+    /// By the cell of the facility.
+    pub work: HashMap<usize, Work>,
+    /// All departments but schools.
+    pub unserved: Vec<(Department, Unserved)>,
 }
 
 /// How well services other than schools reach each site. `busy` is the number of open calls of
@@ -407,7 +423,7 @@ pub fn access(
     needs: &[Needs],
     busy: &[f64],
     schools: &[f64],
-) -> (Vec<Access>, HashMap<usize, Work>) {
+) -> Reach {
     let mut work = HashMap::new();
     let doors = Doors::of(&streets, sites);
     let mut all = vec![Access::default(); sites.len()];
@@ -471,16 +487,24 @@ pub fn access(
                     ways.fold(0.0, f64::max)
                 }
             });
-            (work.collect::<Vec<_>>(), access.collect::<Vec<_>>())
+            let access = access.collect::<Vec<_>>();
+            let unserved = Unserved::of(&wants, &shares, &near);
+            (work.collect::<Vec<_>>(), access, unserved)
         },
     );
-    for (&department, (done, found)) in others.iter().zip(found) {
+    let mut unserved = Vec::new();
+    for (&department, (done, found, not_done)) in others.iter().zip(found) {
         work.extend(done);
+        unserved.push((department, not_done));
         for (access, found) in all.iter_mut().zip(found) {
             *access.of_mut(department) = found;
         }
     }
-    (all, work)
+    Reach {
+        access: all,
+        work,
+        unserved,
+    }
 }
 
 /// Pupils by the cell of their school. Those without any may be missing.
@@ -691,6 +715,34 @@ pub fn schooling(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
+    use std::collections::BinaryHeap;
+
+    /// A facility that a site turns to next.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Choice {
+        cost: f64,
+        facility: usize,
+        site: usize,
+    }
+
+    impl Eq for Choice {}
+
+    impl Ord for Choice {
+        /// The nearest is the greatest, for a heap. Among equal ones, the first facility comes
+        /// first, then the first site.
+        fn cmp(&self, other: &Self) -> Ordering {
+            let places = |it: &Self| (it.facility, it.site);
+            let by_cost = other.cost.total_cmp(&self.cost);
+            by_cost.then_with(|| places(other).cmp(&places(self)))
+        }
+    }
+
+    impl PartialOrd for Choice {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
 
     fn near(
         sites: usize,
