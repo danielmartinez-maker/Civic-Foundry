@@ -1877,6 +1877,19 @@ impl City {
         Ok(city)
     }
 
+    /// Actual spending authority for new roads and bridges in the current accounting month.
+    pub fn road_appropriation(&self) -> Option<crate::treasury::RoadAppropriation> {
+        self.treasury.road_appropriation(self.tick)
+    }
+
+    /// Adopts or removes the optional monthly construction limit before spending begins.
+    fn do_set_road_appropriation(
+        &mut self,
+        limit_cents: Option<u64>,
+    ) -> Result<(), crate::treasury::AppropriationRefusal> {
+        self.treasury.set_road_appropriation(self.tick, limit_cents)
+    }
+
     /// Builds a road along a path and returns its cost. Zones under it go, and
     /// the parcels are surveyed again.
     fn do_build_road(
@@ -1895,7 +1908,7 @@ impl City {
         self.edit_land(|city| {
             let cost = city
                 .roads
-                .place(path, kind, &city.world, &mut city.treasury)
+                .place(path, kind, &city.world, &mut city.treasury, city.tick)
                 .map_err(BuildRoadRefusal::Road)?;
             for cell in cells {
                 city.zones.clear(cell);

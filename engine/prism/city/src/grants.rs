@@ -454,6 +454,7 @@ mod tests {
         Treasury::from(SavedTreasury {
             balance: dollars,
             transactions: Vec::new(),
+            road_appropriation: None,
         })
     }
 
