@@ -84,6 +84,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib park` checks how weather and visitors [wear parks down](PUB01_PARK_WEAR.md), what a worn park is worth, and that a renewal costs what was agreed or changes nothing. `check_park_wear` of the play smoke renews one in the Inspector.
 
+`cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.
+
 `cargo test -p prism-city --lib banks` checks that the [balance sheet of the banks](FIN01_BANKS.md) matches the ledger of firms, the households and the owners, that sectors that did not repay pay more, and saves.
 
 `cargo test -p prism-city --lib -- firm_moves moving::` checks that [firms without a building](URB05_FIRM_MOVES.md) move with all they have, that no money appears, when they close instead, and saves. `check_firm_moves` in the play smoke reads what players are told.

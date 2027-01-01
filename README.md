@@ -180,7 +180,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Risks: **building code** — new buildings can be required to withstand floods and earthquakes better, but they cost more to build. See [Building code](docs/RSK03_BUILDING_CODE.md).
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
-- Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
+- Economy: **profit tax** — take a share of what firms earn, and spare new ones or let losses lower later tax if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
 - Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
 - Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
 - Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).

@@ -122,7 +122,8 @@ fn support_firms(city: &mut City, share: f64, trade: Trade) -> Result<(), String
 
 fn tax_profits(city: &mut City, share: f64, spares_new: bool) -> Result<(), String> {
     let rate = ProfitRate::new(share, spares_new).map_err(|_| "Profit tax rejected")?;
-    city.set_profit_tax(rate);
+    let offsets_losses = city.profit_tax().rate().offsets_losses();
+    city.set_profit_tax(rate.with_losses(offsets_losses));
     Ok(())
 }
 
@@ -242,6 +243,10 @@ pub const SETTINGS: &[Setting] = &[
             true => "New firms pay no profit tax at first.",
             false => "New firms pay profit tax like all others.",
         }.to_owned()),
+    setting!("profit-losses", "Losses and profit tax", |city| city.profit_tax().rate().offsets_losses(),
+        |city, offsets| city.set_profit_tax(city.profit_tax().rate().with_losses(offsets)),
+        "ignored" = false, "Losses do not change what firms pay later.";
+        "count" = true, "Firms pay for profits only once their losses are made up for.";),
     setting!("cooling-centers", "Cooling centers", |city| city.cooling_centers().is_open(), City::open_cooling_centers,
         "closed" = false, "Cooling centers stay closed.";
         "open" = true, "Public buildings open as cooling centers in heat waves.";),

@@ -11,6 +11,9 @@ pub struct SavedProfitTax {
     pub rate: f64,
     /// Whether new firms pay nothing at first.
     pub spares_new: bool,
+    /// Whether losses lower the tax on later profits. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offsets_losses: bool,
     /// What the treasury has not got yet.
     pub collected: f64,
 }

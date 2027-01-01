@@ -64,7 +64,7 @@ use crate::neighbors::Neighbors;
 use crate::network::Network;
 use crate::people::Job;
 use crate::planner::Planner;
-use crate::profit_tax::{Forecast, ProfitRate};
+use crate::profit_tax::{Assessment, Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
 use crate::routes::{Board, Ends, Reach, Route};
 use crate::service_demand::Site;
@@ -827,10 +827,12 @@ impl Economy {
         for account in settled {
             let mut lines = account.last;
             lines.profit_tax = 0;
-            let due = rate.due(&lines, account.settlements);
+            let Assessment { due, losses } =
+                rate.assess(&lines, account.settlements, account.losses);
             forecast.firms += 1;
             forecast.payers += usize::from(due > 0);
             forecast.amount += due as f64 / 100.0;
+            forecast.losses += losses as f64 / 100.0;
         }
         forecast
     }

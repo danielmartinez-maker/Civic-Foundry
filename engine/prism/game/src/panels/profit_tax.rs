@@ -24,6 +24,7 @@ pub fn status(city: &City) -> String {
     let rate = city.profit_tax().rate();
     let has_tax = rate.share() > 0.0;
     let example = ProfitRate::new(EXAMPLE, rate.spares_new()).unwrap_or_default();
+    let example = example.with_losses(rate.offsets_losses());
     let forecast = city.forecast_profit_tax(if has_tax { rate } else { example });
     let ticks = Economy::ticks_to_settlement(city.tick);
     let paid = city.economy().ledger().flows.profit_tax as f64 / 100.0;
@@ -54,12 +55,34 @@ pub fn status(city: &City) -> String {
     if has_tax && rate.spares_new() {
         text += &format!(" New firms pay nothing for {} months.", spared_months());
     }
+    if has_tax && rate.offsets_losses() {
+        text += &if forecast.losses > 0.0 {
+            format!(
+                " After that, losses of {} could still lower later tax.",
+                dollars(forecast.losses, 2)
+            )
+        } else {
+            " Losses lower the tax on later profits.".to_owned()
+        };
+    }
     text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn players_see_which_losses_are_left() {
+        let mut city = City::living().ok().unwrap();
+        city.set_profit_tax(ProfitRate::new(0.2, false).unwrap().with_losses(true));
+        assert!(!status(&city).contains("losses of"));
+        for _ in 0..1_100 {
+            city.step().unwrap();
+        }
+        let text = status(&city);
+        assert!(text.contains(" After that, losses of $"), "{text}");
+    }
 
     #[test]
     fn players_see_who_pays_and_how_much() {

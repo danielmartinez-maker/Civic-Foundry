@@ -471,6 +471,9 @@ pub struct SavedAccount {
     /// What its equipment is worth. Absent if nothing is worn out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipment: Option<i64>,
+    /// Losses that can still lower the tax on its profits. Absent if there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub losses: Option<i64>,
 }
 
 /// What everyone but the firms has. Below zero, they have paid more than they got.
