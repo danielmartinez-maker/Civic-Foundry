@@ -8,6 +8,7 @@ use prism_game::panels::mods::EXAMPLE_NAME;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::Group;
+use prism_game::tables::Table;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
@@ -226,6 +227,8 @@ fn click(app: &Shared, event: &MouseEvent) {
         "download-city" => return save_files::download(app),
         "backup-quicksave" => return crate::quicksave_backup::download(),
         "download-recording" => return save_files::download_recording(app),
+        "download-months" => return save_files::download_table(app, Table::Months),
+        "download-cash" => return save_files::download_table(app, Table::Cash),
         "choose-city-file" => return save_files::choose(save_files::CITY_FIELD),
         "choose-mod-file" => return save_files::choose(save_files::MOD_FIELD),
         "download-example-mod" => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import re
@@ -1796,6 +1797,13 @@ def check_save_files() -> None:
 
         # An opened city has no recording until something is changed.
         open_menu()
+        name, cash = download('[data-action="download-cash"]')
+        assert name == f"civic-foundry-cash-tick-{tick}.csv", name
+        rows = list(csv.reader(cash.decode().splitlines()))
+        assert rows[0] == ["number", "reason", "amount", "balance"], rows[0]
+        assert float(rows[-1][3]) == first["treasury"]["balance"], rows[-1]
+        page.locator('[data-action="download-months"]').click()
+        expect(note).to_contain_text("There are no numbers yet.")
         page.locator('[data-action="download-recording"]').click()
         expect(note).to_have_text("Nothing was changed yet, so there is nothing to record.")
 
@@ -2352,6 +2360,10 @@ def check_mods() -> None:
             file = {"name": "mod.json", "mimeType": "application/json"}
             chooser.value.set_files({**file, "buffer": content.encode()})
 
+        needy = {"format": 1, "id": "needy", "name": "Needy", "version": "1"}
+        needy["needs"] = [{"id": "garden_city", "version": "99"}]
+        add(json.dumps(needy))
+        expect(message).to_contain_text("needs the mod “garden_city” from version 99 on")
         add(json.dumps(broken))
         expect(message).to_contain_text("“price” of “garden_city_flowers” must be: 1 to 1000")
         assert "mods" not in game.save()
@@ -2359,6 +2371,8 @@ def check_mods() -> None:
         expect(message).to_contain_text("The city has the mod “Garden city”")
         expect(mods).to_contain_text("1 building, 1 good, 2 trades, 1 set of rules")
         assert game.save()["mods"] == [json.loads(text)]
+        add(json.dumps(needy))
+        expect(message).to_contain_text("but the city has version")
         expect(page.locator('[data-do="undo"]')).to_have_attribute("aria-label", re.compile("Mod"))
 
         game.use("policy-area", (3, 3), (6, 5))

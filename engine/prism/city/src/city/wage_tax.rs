@@ -142,8 +142,8 @@ mod tests {
         city.tax_wages(WageRate::Low);
         pass(&mut city, 100);
         assert!(city.last_settlement().wage_tax_revenue > 0.0);
-        let entries = city.treasury().entries();
-        assert!(entries.iter().any(|it| it.reason == WAGE_TAX));
+        let mut postings = city.treasury.postings().iter();
+        assert!(postings.any(|it| it.reason == WAGE_TAX));
     }
 
     #[test]

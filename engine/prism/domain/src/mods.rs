@@ -21,6 +21,12 @@ pub struct ModFile {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// Mods that the city must have before it can get this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<NeededMod>,
+    /// The ids of mods that the city must not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buildings: Vec<BuildingFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -29,6 +35,16 @@ pub struct ModFile {
     pub trades: Vec<TradeFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub policies: Vec<PolicyFile>,
+}
+
+/// A mod that another one needs.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NeededMod {
+    pub id: String,
+    /// The oldest version that will do, such as `1.2`. Absent if any will.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// The game's own things. Mods cannot have sectors.

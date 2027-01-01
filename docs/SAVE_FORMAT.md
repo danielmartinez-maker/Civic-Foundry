@@ -461,7 +461,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 **Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, `localSchools` and `strongBuildings` (omitted when false), and `limit` (`small` or `medium`). It is absent without areas. Saved school trips must obey any resident-only boundaries; see [School districts](EDU01_SCHOOL_DISTRICTS.md). See [Policy areas](GAM02_POLICY_AREAS.md).
 
-**Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
+**Mods.** `mods` has the whole file of each mod, in the order in which the city got them, and a mod that comes before one that it `needs`, or with one in its `conflicts`, makes a save invalid. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
 
 <a id="utility-condition"></a>
 

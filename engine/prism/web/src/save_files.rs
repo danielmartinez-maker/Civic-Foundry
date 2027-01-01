@@ -10,6 +10,7 @@ use prism_game::panels::mods::{self, LARGEST_MOD};
 use prism_game::save_files::{
     LARGEST_CITY, LARGEST_FILE, Source, TOO_LARGE, is_packed, name, question,
 };
+use prism_game::tables::{NOTHING, Table};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -132,6 +133,25 @@ pub fn download_recording(app: &Shared) {
             Err(_) => tell(&mut state, "The recording could not be downloaded."),
         }
     });
+}
+
+/// Makes a file of numbers of the city for other programs.
+pub fn download_table(app: &Shared, table: Table) {
+    let Ok(mut state) = app.try_borrow_mut() else {
+        return;
+    };
+    if state.slots.is_busy {
+        return;
+    }
+    state.reset_slots();
+    let Some(text) = table.of(&state.city) else {
+        return tell(&mut state, NOTHING);
+    };
+    let file = table.file(state.city.tick);
+    match hand_over(&file, text.as_bytes()) {
+        Ok(()) => tell(&mut state, &format!("Downloaded as {file}.")),
+        Err(_) => tell(&mut state, "The table could not be downloaded."),
+    }
 }
 
 /// Lets the player choose a file.
