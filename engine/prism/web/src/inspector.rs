@@ -659,6 +659,41 @@ impl App {
         }
     }
 
+    fn relocate_corridor(&mut self, at: usize, button: &Element) {
+        const TARGET: &str = r#"[data-testid="utility-corridor-relocation-target"]"#;
+        let Some(source) = button.get_attribute("data-parcel") else {
+            return;
+        };
+        let selected = page::value(TARGET);
+        let Some((target, parcel)) = selected.split_once(':') else {
+            self.tell(Err("Choose a replacement municipal parcel.".to_owned()));
+            focus_first(&[TARGET]);
+            return;
+        };
+        let Ok(target) = target.parse::<usize>() else {
+            self.tell(Err(
+                "The replacement parcel is no longer available.".to_owned()
+            ));
+            focus_first(&[TARGET]);
+            return;
+        };
+        let result = self
+            .city
+            .relocate_utility_corridor(at, &source, target, parcel)
+            .map(|()| {
+                "Municipal utility corridor relocated. The replacement remains reserved.".to_owned()
+            })
+            .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
+        let focus = ["#utility-corridor-heading"];
+        if result.is_ok() {
+            self.after_edit(result, &focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(&focus);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -666,7 +701,9 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
+        if name == "relocate-utility-corridor" {
+            self.relocate_corridor(at, button);
+        } else if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
             let Some(expected) = button.get_attribute("data-parcel") else {
                 return;
             };

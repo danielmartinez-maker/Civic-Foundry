@@ -8,7 +8,7 @@ The Inspector explains refusals on private or occupied land, existing easements 
 
 The cadastral graph owns the right. Its existing utility-easement identifier has a reserved municipal namespace, distinct from older utility easements. Two points within a selected cadastral tile anchor it; the legal restriction covers the identified whole parcel. Creation validates the actual parcel, land-title ledger, zoning, occupancy, and other easements, then atomically replaces the survey and derived Plots cache together. The default city has no extra corridor cache allocation. The development auction and public-home plans use the same parcel-derived restriction; roads, zoning, clearing and subdivision consult the existing protected parcel authority.
 
-The original `urbanFabric.easements` save field represents the right. The loader validates identifier, kind, exact anchor, known sole parcel, title, zoning and occupancy. No save schema or version is changed. The two administrative edits are journalled, with normal undo and redo.
+The original `urbanFabric.easements` save field represents the right. The loader validates identifier, kind, exact anchor, known sole parcel, title, zoning and occupancy. No save schema or version is changed. The two administrative edits are journalled, with normal undo and redo. [BLD-03](BLD03_CORRIDOR_RELOCATION.md) adds a separate atomic relocation edit for construction conflicts, still using this same right and cache.
 
 ## Verification
 

@@ -68,7 +68,7 @@ Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut,
 
 ## Municipal utility corridors
 
-Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md).
+Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md). For a construction conflict on a reserved site, use the nearby replacement list to [relocate the legal reserve atomically](docs/BLD03_CORRIDOR_RELOCATION.md); no physical utility is moved.
 
 ## Road tolls
 

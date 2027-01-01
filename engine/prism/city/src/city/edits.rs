@@ -278,6 +278,7 @@ edits! {
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     ReserveUtilityCorridor reserve_utility_corridor do_reserve_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     ReleaseUtilityCorridor release_utility_corridor do_release_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
+    RelocateUtilityCorridor relocate_utility_corridor do_relocate_utility_corridor(source_cell: usize, source_parcel: &str => String, target_cell: usize, target_parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();

@@ -6,6 +6,7 @@ import re
 
 from playwright.sync_api import expect
 
+from rust_corridor_relocation_smoke import check as check_corridor_relocation
 from rust_crew_dispatch_smoke import check as check_crew_dispatch
 from rust_game import open_game
 from rust_subdivision_smoke import check_subdivision
@@ -285,6 +286,7 @@ def main() -> None:
     for size in [(1600, 1000), (1024, 650)]:
         check_crew_dispatch(*size)
         check_utility_corridor(*size)
+        check_corridor_relocation(*size)
     print("RUST_HOUSING_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 
 

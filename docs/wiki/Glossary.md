@@ -38,7 +38,7 @@
 
 **Easement** — legal access/use constraint crossing or affecting parcel land.
 
-**Municipal utility corridor** — a whole vacant surveyed parcel reserved exclusively for future utilities, with development and land edits protected until administrative release.
+**Municipal utility corridor** — a whole vacant surveyed parcel reserved exclusively for future utilities, with development and land edits protected until administrative release. The legal reserve can be relocated atomically to another eligible parcel without moving physical infrastructure.
 
 **Dimensional zoning** — zoning expressed through constraints such as allowed use, FAR, height, coverage, setbacks, and frontage.
 

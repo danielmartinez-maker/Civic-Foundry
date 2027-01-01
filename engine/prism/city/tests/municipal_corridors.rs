@@ -170,6 +170,11 @@ fn atomic_corridor_relocation_moves_one_exclusive_right_and_round_trips() {
     let cash = city.treasury.balance();
     let old_id = city.utility_corridor_at(source).unwrap().id.clone();
     let journal_count = city.journal().entries().len();
+    let candidates = city.corridor_relocation_candidates(source, &from);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].cell, target);
+    assert_eq!(candidates[0].parcel, to);
+    assert_eq!(city.save_file().unwrap(), before);
     let edit = relocate(source, &from, target, &to);
     assert!(city.redo(&edit));
     assert_eq!(city.journal().entries().len(), journal_count + 1);
@@ -214,6 +219,10 @@ fn atomic_corridor_relocation_refuses_stale_same_and_occupied_targets_without_re
     city.build_public_homes(target, plan[0].definition.id)
         .unwrap();
     let occupied = city.save_file().unwrap();
+    assert!(
+        city.corridor_relocation_candidates(source, &from)
+            .is_empty()
+    );
     assert!(!city.redo(&relocate(source, &from, target, &to)));
     assert_eq!(city.save_file().unwrap(), occupied);
     assert!(city.utility_corridor_at(source).is_some());
