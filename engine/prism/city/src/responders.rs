@@ -8,6 +8,7 @@ use prism_domain::js_math::round;
 
 use crate::calls::{Call, Calls};
 use crate::coverage::Streets;
+use crate::ecs::Workers;
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
@@ -481,6 +482,7 @@ impl Responders {
         calls: &Calls,
         effects: &[Effect],
         tick: u64,
+        cores: &Workers,
     ) -> Vec<Event> {
         let mut events = Vec::new();
         for vehicle in &mut self.0 {
@@ -494,7 +496,7 @@ impl Responders {
                 junctions.remove(&vehicle.name);
             }
         }
-        self.pass_junctions(streets.network, junctions, effects, tick);
+        self.pass_junctions(streets.network, junctions, effects, tick, cores);
 
         for vehicle in &mut self.0 {
             match vehicle.duty {
@@ -532,23 +534,19 @@ impl Responders {
         junctions: &mut Junctions,
         effects: &[Effect],
         tick: u64,
+        cores: &Workers,
     ) {
-        for junction in junctions.busy(network) {
-            let open_share = |way: usize| effects[way].open_share;
-            let released = junctions.step(network, junction, tick, open_share);
-            let released: Vec<_> = released.into_iter().map(String::from).collect();
-            for name in released {
-                // Cars are not known here.
-                let Some(at) = self.position(&name) else {
-                    continue;
-                };
-                let vehicle = &mut self.0[at];
-                if let (true, Some([_, cell])) = (vehicle.is_queued, vehicle.step()) {
-                    vehicle.move_on();
-                    vehicle.place = Some(cell);
-                    vehicle.is_queued = false;
-                    junctions.remove(&name);
-                }
+        let open_share = |way: usize| effects[way].open_share;
+        junctions.step_all(network, tick, open_share, cores);
+        for vehicle in &mut self.0 {
+            if vehicle.is_queued
+                && let Some([_, cell]) = vehicle.step()
+                && junctions.lets_go(&vehicle.name)
+            {
+                vehicle.move_on();
+                vehicle.place = Some(cell);
+                vehicle.is_queued = false;
+                junctions.remove(&vehicle.name);
             }
         }
     }

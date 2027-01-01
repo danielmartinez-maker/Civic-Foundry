@@ -15,6 +15,7 @@ use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
 use crate::ecs::Shared;
+use crate::ecs::Workers;
 use crate::emergencies::{Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
@@ -207,6 +208,7 @@ impl FieldServices {
         used: impl Fn(usize) -> bool,
         obstructions: &mut Obstructions,
         tick: u64,
+        cores: &Workers,
     ) {
         self.responders.sync(services);
         for call in std::mem::take(&mut self.lost_calls) {
@@ -216,7 +218,7 @@ impl FieldServices {
         let calls = &self.calls;
         let events = self
             .responders
-            .step(streets, junctions, services, calls, &effects, tick);
+            .step(streets, junctions, services, calls, &effects, tick, cores);
         for event in &events {
             self.calls.apply(event, tick);
         }

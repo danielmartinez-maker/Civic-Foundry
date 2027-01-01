@@ -2567,6 +2567,7 @@ impl City {
             |cell| self.buildings.in_use(cell),
             &mut self.obstructions,
             tick,
+            &self.cores,
         );
         let solved = self.field_services.emergencies.take_solved();
         self.justice.judge(solved);

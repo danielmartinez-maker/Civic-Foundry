@@ -89,6 +89,12 @@ impl Facility {
     }
 }
 
+/// The facilities of a building, in the order of their names.
+struct Places {
+    curbs: [Option<(Spot, Facility)>; 4],
+    off_street: Option<(Spot, Facility)>,
+}
+
 /// Copies share what stays the same between surveys.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Facilities {
@@ -141,13 +147,14 @@ impl Facilities {
 
 /// With how many places are taken in each. No two are in the same spot.
 impl From<Vec<(Spot, Facility, u64)>> for Facilities {
-    fn from(all: Vec<(Spot, Facility, u64)>) -> Self {
-        let mut order: Vec<_> = (0..).zip(&all).map(|(at, it)| (it.0.rank(), at)).collect();
-        order.sort_unstable();
-        let sorted = || order.iter().map(|&(_, at): &(_, usize)| &all[at]);
+    fn from(mut all: Vec<(Spot, Facility, u64)>) -> Self {
+        // Nearly always they are already.
+        if !all.is_sorted_by_key(|it| it.0.rank()) {
+            all.sort_by_key(|it| it.0.rank());
+        }
         Self {
-            occupied: sorted().map(|it| it.2).collect(),
-            all: Arc::new(sorted().map(|it| (it.0, it.1)).collect()),
+            occupied: all.iter().map(|it| it.2).collect(),
+            all: Arc::new(all.into_iter().map(|it| (it.0, it.1)).collect()),
         }
     }
 }
@@ -466,17 +473,39 @@ impl Parking {
     /// Makes the places to park those of these buildings. Where some have parked, they
     /// may stay.
     pub fn survey(&mut self, workers: &Workers, destinations: &[Destination], width: usize) {
-        let mut held = self.held();
+        // The order of the buildings decides that of the facilities of each kind, so only they have
+        // to be sorted.
+        let place = |at: usize| (Place::of(destinations[at].cell, width).rank(), at);
+        let mut order: Vec<_> = (0..destinations.len()).map(place).collect();
+        order.sort_unstable();
+        let places = workers.each(&order, |&(_, at)| self.places_at(&destinations[at], width));
+        let curbs = places.iter().flat_map(|it| it.curbs.iter().flatten());
+        let others = |kind: Kind| {
+            let all = places.iter().filter_map(|it| it.off_street.as_ref());
+            all.filter(move |it| it.0.kind == kind)
+        };
+        let all = curbs.chain(others(Kind::Garage)).chain(others(Kind::Lot));
+
+        let mut held: Vec<_> = self
+            .held()
+            .into_iter()
+            .map(|it| (it.0.rank(), it))
+            .collect();
+        held.sort_unstable_by_key(|it| it.0);
+        let mut held = held.into_iter().peekable();
         let mut facilities = Vec::with_capacity(self.facilities.all.len());
-        let places = workers.each(destinations, |it| self.places_at(it, width));
-        for places in places {
-            for (spot, mut facility) in places {
-                let occupied = held.remove(&spot).unwrap_or(0);
-                facility.capacity = facility.capacity.max(occupied);
-                facilities.push((spot, facility, occupied));
+        let mut gone = Vec::new();
+        for &(spot, mut facility) in all {
+            let rank = spot.rank();
+            while let Some((_, it)) = held.next_if(|it| it.0 < rank) {
+                gone.push(it);
             }
+            let here = held.next_if(|it| it.0 == rank);
+            let occupied = here.map_or(0, |(_, (_, count))| count);
+            facility.capacity = facility.capacity.max(occupied);
+            facilities.push((spot, facility, occupied));
         }
-        for (spot, count) in held {
+        for (spot, count) in gone.into_iter().chain(held.map(|it| it.1)) {
             // Whoever holds a place holds one of a facility that is known.
             if let Some(Found { facility, .. }) = self.facilities.get(&spot) {
                 let gone = Facility {
@@ -606,22 +635,24 @@ impl Parking {
     }
 
     /// The places that a building should have.
-    fn places_at(&self, destination: &Destination, width: usize) -> Vec<(Spot, Facility)> {
+    fn places_at(&self, destination: &Destination, width: usize) -> Places {
         let definition = destination.definition;
         let place = Place::of(destination.cell, width);
         let usual = usual_rule(definition);
-        let mut by_rule: BTreeMap<CurbRule, u64> = BTreeMap::new();
-        for cell in destination.curbs.into_iter().flatten() {
-            let chosen = self.curb_rules.get(&Place::of(cell, width));
-            *by_rule.entry(*chosen.unwrap_or(&usual)).or_default() += 1;
-        }
-        let is_mixed = by_rule.len() > 1;
-        let curbs = by_rule.into_iter().map(|(rule, cells)| {
+        let mut rules = destination.curbs.map(|cell| {
+            let chosen = self.curb_rules.get(&Place::of(cell?, width));
+            Some(*chosen.unwrap_or(&usual))
+        });
+        // Those of the same kind together, and no kerb first.
+        rules.sort_unstable();
+        let is_mixed = rules.iter().flatten().any(|it| Some(*it) != rules[3]);
+        let mut next = rules.chunk_by(|a, b| a == b).filter_map(|cells| {
+            let (rule, cells) = (cells[0]?, cells.len() as u64);
             let kind = Kind::Curb(is_mixed.then_some(rule));
             let price = curb_price(rule, definition.intensity) * self.meter_rate;
-            (Spot { place, kind }, facility(cells * 2, price, 6.0, rule))
+            Some((Spot { place, kind }, facility(cells * 2, price, 6.0, rule)))
         });
-        let mut places: Vec<_> = curbs.collect();
+        let curbs = std::array::from_fn(|_| next.next());
 
         let (kind, share, price, search_ticks) = match definition.intensity {
             Intensity::Low => (Kind::Lot, 0.6, 1.0, 1.0),
@@ -631,12 +662,12 @@ impl Parking {
         let people =
             f64::from(definition.resident_capacity) * 0.5 + f64::from(definition.job_capacity);
         let capacity = js_math::round(people * share) as u64;
-        if capacity > 0 {
+        let off_street = (capacity > 0).then(|| {
             let price = price * self.meter_rate;
-            let off_street = facility(capacity, price, search_ticks, CurbRule::None);
-            places.push((Spot { place, kind }, off_street));
-        }
-        places
+            let facility = facility(capacity, price, search_ticks, CurbRule::None);
+            (Spot { place, kind }, facility)
+        });
+        Places { curbs, off_street }
     }
 }
 

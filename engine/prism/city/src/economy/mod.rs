@@ -38,8 +38,7 @@ use crate::economy::firms::{
     is_manufacturer, kind_for, opening_score, sure_opportunity, trade_for, zone_of,
 };
 use crate::economy::labor::{
-    BySkill, Clearing, Filled, Hiring, LaborReport, Newcomer, Openings, Start, Worker, Workers,
-    clear, fill,
+    BySkill, Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
 };
 use crate::economy::markets::{Markets, Search};
 use crate::economy::names::{FirmNumber, Partner, Place, ShipmentNumber, TruckNumber};
@@ -73,8 +72,10 @@ const TICKS_PER_SETTLEMENT: u64 = 250;
 /// Shifts and settlements come shortly before a month ends, so that all is made, sold and paid
 /// when it does, and in a tick in which little else happens.
 const BEFORE_MONTH_ENDS: u64 = 8;
-/// From so many founders on, those who surely find enough people decide first.
-const MANY_FOUNDERS: usize = 500;
+/// If more firms than this are founded at once, they open in groups of so many, one group after
+/// so many ticks. Only huge cities that are new have that many.
+const FOUNDERS_AT_ONCE: usize = 2_500;
+const TICKS_PER_GROUP: u64 = 4;
 
 /// How many firms work in one part of the work.
 const FIRMS_AT_ONCE: usize = 512;
@@ -202,23 +203,6 @@ impl Sight {
         self.open.count(firm);
         self.clusters.add(place);
     }
-}
-
-/// Founders who open if there are surely enough people without work.
-#[derive(Default)]
-struct Early {
-    /// How many founders were asked.
-    asked: usize,
-    /// The most jobs that any of them offers.
-    enough: u64,
-    /// With their positions among the founders, and what they do.
-    opened: Vec<(usize, FirmNumber, Sector)>,
-    /// The same firms.
-    newcomers: Vec<Newcomer>,
-    /// The matchings if some of them open.
-    tried: Vec<(usize, Filled)>,
-    /// What others know when all of these are open.
-    sight: Option<Sight>,
 }
 
 /// What founders know of the city.
@@ -752,10 +736,16 @@ impl Economy {
             let due = self.firms.iter();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
-            clusters = self.open_firms(input, &workers, around);
+            let group = self.is_rush(tick).then_some(0);
+            clusters = self.open_firms(input, &workers, around, group);
             if self.settle_firms(due, tick, input.tax_rate, around) {
                 clusters = None;
             }
+        }
+        if let Some(group) = Self::group_due(tick)
+            && self.is_rush(tick - group * TICKS_PER_GROUP)
+        {
+            self.open_firms(input, &workers, around, Some(group as usize));
         }
         if is_shift {
             self.fill_jobs(tick, workers(), around);
@@ -985,6 +975,7 @@ impl Economy {
         input: &EconomyInput,
         workers: &impl Fn() -> &'a Workers,
         around: &Surroundings,
+        group: Option<usize>,
     ) -> Option<Field> {
         let gateways = self.gateways.iter();
         let connected: HashSet<_> = gateways
@@ -1014,7 +1005,12 @@ impl Economy {
                 && is_connected(firm.cell)
                 && locality_of(firm.cell, input, around).is_usable
         });
-        let founders: Vec<_> = founders.map(|firm| firm.number).collect();
+        let founders = founders.map(|firm| firm.number);
+        let founders: Vec<_> = match group {
+            None => founders.collect(),
+            Some(0) => founders.take(FOUNDERS_AT_ONCE).collect(),
+            Some(group) => group_of(founders.collect(), group),
+        };
         if founders.is_empty() {
             return None;
         }
@@ -1029,19 +1025,9 @@ impl Economy {
             around,
         };
         let place = |firm: &Firm| self.place_of(firm, around);
-        let newcomers = if founders.len() < MANY_FOUNDERS {
-            Vec::new()
-        } else {
-            let newcomer = |&number: &FirmNumber| {
-                let firm = &self.firms[number];
-                Newcomer::new(firm, place(firm))
-            };
-            around.cores.each(&founders, newcomer)
-        };
-        let start = Start::new(self.firms.iter(), workers, civic(around), place);
-        let early = self.choose_early(&founders, newcomers, &start, &sight, &see);
-        let (first, mut openings) = self.open_early(early, &start, &mut sight, around.cores);
-        for &number in &founders[first..] {
+        let firms = self.firms.iter();
+        let mut openings = Openings::new(firms, workers, civic(around), place, around.cores);
+        for number in founders {
             let firm = &self.firms[number];
             let mut choice = self.choice(firm, &openings.idle_between(), &sight, &see);
             if choice == Choice::Unknown {
@@ -1058,106 +1044,20 @@ impl Economy {
         Some(sight.clusters)
     }
 
-    /// As long as there are surely enough people without work for each founder, it does not
-    /// matter how many there are. So if many founders want to open, all choose as if there were,
-    /// and `open_early` lets those open for whom that is right. Nearly always all want to, so the
-    /// first matchings for that are made at the same time.
-    fn choose_early(
-        &self,
-        founders: &[FirmNumber],
-        mut newcomers: Vec<Newcomer>,
-        start: &Start,
-        sight: &Sight,
-        see: &Views,
-    ) -> Early {
-        let mut early = Early::default();
-        if founders.len() < MANY_FOUNDERS {
-            return early;
-        }
-        let jobs = founders.iter().map(|&it| self.firms[it].job_capacity);
-        early.enough = u64::from(jobs.max().unwrap_or(0).max(1));
-        early.asked = founders.len();
-        let counts = start.counts_to_try(&newcomers, early.enough);
-        let work = |(): &mut (), at: usize| match at.checked_sub(1) {
-            None => (Some(self.all_choose(founders, sight, see)), None),
-            Some(at) => {
-                let filled = start.fill(&newcomers[..counts[at]], &Cores::default());
-                (None, Some((counts[at], filled)))
-            }
-        };
-        let (chosen, tried): (Vec<_>, Vec<_>) = (see.around.cores)
-            .map(counts.len() + 1, || (), work)
-            .into_iter()
-            .unzip();
-        for (opened, sight) in chosen.into_iter().flatten() {
-            early.opened = opened;
-            early.sight = Some(sight);
-        }
-        if early.opened.len() == founders.len() {
-            early.tried = tried.into_iter().flatten().collect();
-        } else {
-            let mut opened = early.opened.iter().map(|it| it.0).peekable();
-            let mut at = 0..;
-            newcomers.retain(|_| opened.next_if(|&it| Some(it) == at.next()).is_some());
-        }
-        early.newcomers = newcomers;
-        early
+    /// Which group opens in this tick, counted from the last settlement, if there was one.
+    fn group_due(tick: u64) -> Option<u64> {
+        let since = TICKS_PER_SETTLEMENT - Self::ticks_to_settlement(tick);
+        let is_due = since > 0 && since.is_multiple_of(TICKS_PER_GROUP) && since <= tick;
+        is_due.then_some(since / TICKS_PER_GROUP)
     }
 
-    /// Tells who wants to open, with their positions, and what others know after that.
-    fn all_choose(
-        &self,
-        founders: &[FirmNumber],
-        sight: &Sight,
-        see: &Views,
-    ) -> (Vec<(usize, FirmNumber, Sector)>, Sight) {
-        let mut opened = Vec::with_capacity(founders.len());
-        let mut sight = sight.clone();
-        for (at, &number) in founders.iter().enumerate() {
-            let firm = &self.firms[number];
-            let idle = [u64::from(firm.job_capacity.max(1)); SKILLS];
-            if let Choice::Open(sector) = self.choice(firm, &[idle; 2], &sight, see) {
-                sight.see(firm, self.place_in(firm, sector));
-                opened.push((at, number, sector));
-            }
+    /// Whether so many firms were founded at this tick that they open in groups.
+    fn is_rush(&self, founded: u64) -> bool {
+        if self.firms.count() <= FOUNDERS_AT_ONCE {
+            return false;
         }
-        (opened, sight)
-    }
-
-    /// Lets those open who are sure to find enough people. Tells how many founders have chosen.
-    fn open_early(
-        &mut self,
-        early: Early,
-        start: &Start,
-        sight: &mut Sight,
-        cores: &Cores,
-    ) -> (usize, Openings) {
-        let (count, filled) = start.fill_while(&early.newcomers, early.tried, early.enough, cores);
-        let mut opened = early.opened;
-        let mut asked = early.asked;
-        // If none can, it is not known whether there are enough people even for one.
-        if count < opened.len() || count == 0 {
-            // The next one is asked again.
-            asked = count.checked_sub(1).map_or(0, |last| opened[last].0 + 1);
-            opened.truncate(count);
-        }
-        let later = early.sight.filter(|_| asked == early.asked);
-        let look = || {
-            later.unwrap_or_else(|| {
-                let mut sight = sight.clone();
-                for &(_, number, sector) in &opened {
-                    let firm = &self.firms[number];
-                    sight.see(firm, self.place_in(firm, sector));
-                }
-                sight
-            })
-        };
-        let (openings, now) = cores.both(|| start.open(filled), look);
-        *sight = now;
-        for (_, number, sector) in opened {
-            self.open(number, sector);
-        }
-        (asked, openings)
+        let new = self.firms.iter().filter(|it| it.formation_tick == founded);
+        new.count() > FOUNDERS_AT_ONCE
     }
 
     fn open(&mut self, founder: FirmNumber, sector: Sector) {
@@ -1958,6 +1858,17 @@ impl Drives {
     }
 }
 
+/// The founders who are asked together. Those who did not open are in the list again, so each
+/// group begins somewhere else.
+fn group_of(mut founders: Vec<FirmNumber>, group: usize) -> Vec<FirmNumber> {
+    if founders.len() > FOUNDERS_AT_ONCE {
+        let first = group * FOUNDERS_AT_ONCE % founders.len();
+        founders.rotate_left(first);
+        founders.truncate(FOUNDERS_AT_ONCE);
+    }
+    founders
+}
+
 /// Where a firm would be of use to others if it was in a sector.
 fn place_of(firm: &Firm, sector: Sector, width: usize) -> clusters::Place {
     clusters::Place {
@@ -2367,6 +2278,27 @@ impl Economy {
 }
 
 #[cfg(test)]
+mod rush_tests {
+    use super::*;
+
+    #[test]
+    fn all_founders_get_their_turn() {
+        let mut waiting: Vec<_> = (1..=9_000).map(FirmNumber::new).collect();
+        assert_eq!(group_of(waiting[..2_500].to_vec(), 7), waiting[..2_500]);
+        let (mut asked, mut groups) = (HashSet::new(), 0);
+        while asked.len() < 9_000 {
+            let group = group_of(waiting.clone(), groups);
+            assert!(group.len() <= FOUNDERS_AT_ONCE);
+            asked.extend(group.iter().copied());
+            // One in ten does not want to open yet.
+            waiting.retain(|it| it.get() % 10 == 0 || !group.contains(it));
+            groups += 1;
+        }
+        assert!(groups <= 6, "{groups}");
+    }
+}
+
+#[cfg(test)]
 mod supplier_index_tests {
     use super::*;
     use prism_domain::economy::{FirmKind, OrderStatus};
@@ -2499,6 +2431,17 @@ mod supplier_index_tests {
             values(index.offers(&firms, &one), &one),
             values(scan(&firms, &one), &one)
         );
+    }
+
+    #[test]
+    fn only_very_many_at_once_are_a_rush() {
+        with_freight_fixture(|mut economy, _| {
+            economy.firms = firms(FOUNDERS_AT_ONCE as u64);
+            assert!(!economy.is_rush(0));
+            economy.firms = firms(FOUNDERS_AT_ONCE as u64 + 1);
+            assert!(economy.is_rush(0));
+            assert!(!economy.is_rush(250), "they were there before");
+        });
     }
 
     fn with_freight_fixture(run: impl FnOnce(Economy, &Surroundings)) {
