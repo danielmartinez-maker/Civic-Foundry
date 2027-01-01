@@ -1,5 +1,6 @@
 //! What players read about a place, and the forms with which they change it there.
 
+use prism_city::city::assessment::{MultiBillQuote, Refusal as AssessmentRefusal};
 use prism_city::city::streets::ResurfaceRefusal;
 use prism_city::economy::equipment::EquipmentReview;
 use prism_city::economy::names::StopNumber;
@@ -75,6 +76,8 @@ pub struct Offers {
     equipment: Option<EquipmentReview>,
     rental_covenant: Option<CovenantQuote>,
     rental_covenant_until: Option<u64>,
+    assessment_multi: Option<MultiBillQuote>,
+    assessment_bill: Option<u64>,
     /// Last rendered patent form; only the selected college needs an update.
     patents: Option<String>,
     works: Vec<WorkSite>,
@@ -227,7 +230,10 @@ impl App {
         }
         html += &station_interior::controls(&self.city, at);
         html += &controls::stop_journey(&self.city, at);
-        html += &controls::assessment(&self.city, at);
+        let assessment = self.assessment_html(at);
+        if !assessment.is_empty() {
+            html += &format!(r#"<div data-assessment-review>{assessment}</div>"#);
+        }
         html += &controls::renewals(&self.city, at);
         html += &fleet::size(&self.city, at);
         html += &festival::festival(&self.city, at);
@@ -364,6 +370,40 @@ impl App {
                 focus_inspector();
             } else {
                 focus_first(&["#firm-equipment-heading"]);
+            }
+        }
+    }
+
+    fn assessment_html(&mut self, at: usize) -> String {
+        self.offers.assessment_multi = self.city.multi_bill_assessment_quote(at).ok();
+        self.offers.assessment_bill = self.city.granted_assessment(at).map(|it| it.bill_tick);
+        controls::assessment(&self.city, at)
+    }
+
+    /// Only an approved assessment's next actual bill changes this open region.
+    pub fn follow_assessment(&mut self) {
+        if !self
+            .offers
+            .assessment_bill
+            .is_some_and(|bill| self.city.tick >= bill)
+        {
+            return;
+        }
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let html = self.assessment_html(at);
+        if let Some(host) = page::find::<Element>("[data-assessment-review]") {
+            let focused = page::document()
+                .active_element()
+                .is_some_and(|it| host.contains(Some(&it)));
+            host.set_inner_html(&html);
+            if focused {
+                if html.is_empty() {
+                    focus_inspector();
+                } else {
+                    focus_first(&["#assessment-heading"]);
+                }
             }
         }
     }
@@ -511,6 +551,33 @@ impl App {
         focus_first(focus);
     }
 
+    fn approve_assessment_term(&mut self, at: usize) {
+        let Some(quote) = self.offers.assessment_multi else {
+            return;
+        };
+        let Ok(bills) = page::value("#assessment-term").parse::<u8>() else {
+            return;
+        };
+        let result = self
+            .city
+            .review_assessment_multiple(at, quote.identity, quote.discount_percent, quote.bill_tick, bills)
+            .map(|terms| format!("Assessment corrected by {}% for {} bills, through tick {}.", terms.discount_percent, terms.bills_remaining, terms.last_bill_tick))
+            .map_err(|reason| match reason {
+                AssessmentRefusal::AlreadyGranted => "This property already has an approved assessment appeal.",
+                AssessmentRefusal::InvalidTerm => "Choose two or three consecutive bills.",
+                AssessmentRefusal::CalendarEnded => "The selected term does not fit the billing calendar.",
+                AssessmentRefusal::NotSevere => "Only surveyed condition of 50% or less qualifies for an extended term.",
+                AssessmentRefusal::NotTaxable | AssessmentRefusal::NoSurvey | AssessmentRefusal::NoGrounds | AssessmentRefusal::TermsChanged => "The property or its quoted assessment changed. Check the current assessment before approving.",
+            }.to_owned());
+        if result.is_ok() {
+            self.after_edit(result, &["#assessment-heading"]);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(&["#assessment-heading"]);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -528,6 +595,8 @@ impl App {
                 self.show_inspector();
                 focus_first(&["#assessment-heading"]);
             }
+        } else if name == "review-assessment-multiple" {
+            self.approve_assessment_term(at);
         } else if name.starts_with("service-renewal-") {
             self.renew(&name);
         } else if name == "firm-equipment-purchase" {

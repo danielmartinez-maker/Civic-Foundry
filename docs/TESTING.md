@@ -5,7 +5,7 @@ kind of test to write.
 
 For the planning-only [parcel survey](URB03_SUBDIVISION_SURVEY.md), run `cargo test -p prism-game --test subdivision_survey` in `engine/prism` and `python tests/smoke/rust_subdivision_smoke.py` after building. The housing smoke runs the same browser checks.
 
-The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) exercise a one-bill correction, ordinary tax collection, refused requests and reload.
+The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) exercise ordinary one-bill correction, severe-condition two/three-bill appeals, actual per-bill tax settlement and expiry, stale/duplicate/refused requests, replacement, corrupt saves, exact journal replay and reload continuation. The separate multi-bill packaged smoke verifies term selection, keyboard focus, live countdown and expiry at both viewport sizes.
 
 Original quicksave regression: build the Rust web game, then run `python tests/smoke/rust_quicksave_backup_smoke.py`. The test downloads real bytes at two viewport sizes, exercises damaged and empty stores, and reopens a V9 backup through the file picker without rewriting the original.
 

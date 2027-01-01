@@ -41,7 +41,7 @@ fn position(city: &City, cell: usize) -> (usize, usize) {
     (cell % width, cell / width)
 }
 
-/// The decision on this individual bill; citywide business tax petitions are separate.
+/// The decision on the selected property bills; citywide business tax petitions are separate.
 pub fn assessment(city: &City, cell: usize) -> String {
     use prism_city::city::assessment::Refusal;
     if !city.buildings().on_lots().contains_key(&cell) {
@@ -56,19 +56,37 @@ pub fn assessment(city: &City, cell: usize) -> String {
             } else {
                 "Eligible"
             };
-            let button = if granted.is_none() {
-                r#" <button type="button" data-testid="review-assessment" aria-describedby="assessment-bill">Approve assessment appeal</button>"#
+            let buttons = if granted.is_none() {
+                let mut buttons = r#" <button type="button" data-testid="review-assessment" aria-describedby="assessment-bill">Approve assessment appeal</button>"#.to_owned();
+                if city.multi_bill_assessment_quote(cell).is_ok() {
+                    buttons += r#"<p>Severely damaged properties may keep this same percentage for 2 or 3 consecutive bills.</p><label for="assessment-term">Appeal duration</label><select id="assessment-term"><option value="2">2 bills</option><option value="3">3 bills</option></select> <button type="button" data-testid="review-assessment-multiple" aria-describedby="assessment-bill">Approve extended assessment appeal</button>"#;
+                }
+                buttons
             } else {
-                ""
+                String::new()
             };
-            format!(
-                r#"<p id="assessment-bill">{label}: {}% off the assessed value for the bill at tick {}. Base {} → {}; estimated tax relief {} at current rates. The following bill returns to the ordinary assessment.</p>{button}"#,
-                offer.discount_percent,
-                offer.bill_tick,
-                short_dollars(offer.assessed_before),
-                short_dollars(offer.assessed_after),
-                short_dollars(offer.tax_relief)
-            )
+            if granted.is_none() {
+                format!(
+                    r#"<p id="assessment-bill">{label}: {}% off the assessed value for the bill at tick {}. Base {} → {}; estimated tax relief {} at current rates. The following bill returns to the ordinary assessment.</p>{buttons}"#,
+                    offer.discount_percent,
+                    offer.bill_tick,
+                    short_dollars(offer.assessed_before),
+                    short_dollars(offer.assessed_after),
+                    short_dollars(offer.tax_relief)
+                )
+            } else {
+                let suffix = if offer.bills_remaining == 1 { "" } else { "s" };
+                format!(
+                    r#"<p id="assessment-bill">{label}: {}% off the assessed value for the next bill at tick {}. Base {} → {}; estimated tax relief {} per bill at current rates. {} bill{suffix} remaining; last bill at tick {}. The following bill returns to the ordinary assessment.</p>"#,
+                    offer.discount_percent,
+                    offer.bill_tick,
+                    short_dollars(offer.assessed_before),
+                    short_dollars(offer.assessed_after),
+                    short_dollars(offer.tax_relief),
+                    offer.bills_remaining,
+                    offer.last_bill_tick
+                )
+            }
         }
         Err(Refusal::NoGrounds) => paragraph(
             "No grounds for a reduction. A surveyed condition of 80% or less qualifies for a review.",
@@ -77,9 +95,13 @@ pub fn assessment(city: &City, cell: usize) -> String {
         Err(Refusal::NotTaxable) => {
             paragraph("Only occupied, privately taxable buildings have a property bill to appeal.")
         }
-        Err(Refusal::AlreadyGranted | Refusal::CalendarEnded) => {
-            paragraph("No new decision is available for this bill.")
-        }
+        Err(
+            Refusal::AlreadyGranted
+            | Refusal::CalendarEnded
+            | Refusal::InvalidTerm
+            | Refusal::TermsChanged
+            | Refusal::NotSevere,
+        ) => paragraph("No new decision is available for this bill."),
     };
     format!(
         r#"<section aria-labelledby="assessment-heading" data-testid="assessment-appeal"><h4 id="assessment-heading" tabindex="-1">Property assessment appeal</h4>{detail}</section>"#

@@ -43,9 +43,12 @@ pub struct SavedLotBuilding {
     /// Absent in saves from before, whose buildings get theirs in the order of the save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_id: Option<u64>,
-    /// Reduction in assessed value, for the next property tax collection only.
+    /// Reduction in assessed value for the pending property tax collection(s).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assessment_discount: Option<u8>,
+    /// Two or three approved bills remain. Absent with a discount means one bill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assessment_bills_remaining: Option<u8>,
     pub lot_id: String,
     pub x: f64,
     pub y: f64,

@@ -341,6 +341,7 @@ edits! {
     SetSocialTariff set_social_tariff do_set_social_tariff(tariff: SocialTariff) -> ();
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
+    ReviewAssessmentMultiple review_assessment_multiple do_review_assessment_multiple(cell: usize, identity: u64, discount_percent: u8, bill_tick: u64, bills: u8) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetRenewalBudget set_renewal_budget do_set_renewal_budget(monthly: u32) -> Result<(), Invalid>;
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;

@@ -949,7 +949,15 @@ impl City {
                         .is_some_and(|it| it.definition.has_homes())
             })
         })?;
-        if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
+        if buildings.assessments().any(|cell| {
+            public_homes.is_at(cell)
+                || buildings.assessment_bills(cell).is_some_and(|remaining| {
+                    remaining > 1
+                        && assessment::last_bill(saved.land.tick, remaining).is_none_or(|last| {
+                            last > prism_domain::js_math::MAX_SAFE_INTEGER as u64
+                        })
+                })
+        }) {
             return Err(Invalid("buildings").into());
         }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {

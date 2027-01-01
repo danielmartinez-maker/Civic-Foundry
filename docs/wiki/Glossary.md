@@ -2,7 +2,7 @@
 
 [← Wiki Home](Home.md)
 
-**Assessment appeal**: a review of one privately taxable building’s recorded condition. A successful appeal lowers its assessed value for the next bill only.
+**Assessment appeal**: a review of one privately taxable building’s recorded condition. An ordinary successful appeal lowers its assessed value for the next bill only. Severe surveyed damage may qualify for a fixed two- or three-bill term; Buildings owns the remaining count.
 
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
