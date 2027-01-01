@@ -48,7 +48,7 @@ use crate::economy::sector_books::{SectorBooks, count_shift};
 use crate::economy::sectors::Profile;
 use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
-use crate::ecs::Shared;
+use crate::ecs::{self, Shared};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::junctions::Junctions;
@@ -86,6 +86,8 @@ const QUANTITY_PER_WEIGHT: f64 = 10.0;
 const SMALLEST_ORDER: f64 = 0.01;
 const SMALLEST_EXPORT: f64 = 5.0;
 const LARGEST_EXPORT: f64 = 10.0;
+/// For how many orders to look for a sender at once.
+const AT_ONCE: usize = 16;
 /// Costs this close are a tie.
 const TOLERANCE: f64 = 1e-9;
 
@@ -128,6 +130,7 @@ pub struct Locality {
 
 /// The city around the firms.
 pub struct Surroundings<'a> {
+    pub(crate) cores: &'a ecs::Workers,
     /// By cell, when `Economy::asks_about_places`. Other places are like the whole city.
     pub localities: &'a HashMap<usize, Locality>,
     /// What the area of a cell makes of taxes.
@@ -589,6 +592,10 @@ impl Economy {
 
     pub fn firms(&self) -> impl Iterator<Item = &Firm> {
         self.firms.iter()
+    }
+
+    pub(crate) fn firm(&self, number: FirmNumber) -> Option<&Firm> {
+        self.firms.get(number)
     }
 
     fn place(&self, firm: &Firm) -> clusters::Place {
@@ -1352,7 +1359,7 @@ impl Economy {
             let drives: Vec<_> = self
                 .doors(firm.cell, around.network)
                 .into_iter()
-                .map(|start| Drives::from(start, &ends, around))
+                .map(|start| Drives::from(start, &ends, around.network, around.costs))
                 .collect();
             let mut best: Option<(Place, f64)> = None;
             for &gateway in &self.gateways {
@@ -1447,109 +1454,131 @@ impl Economy {
                 Some((cell, (around.import_limits)(cell, GATEWAY_CAPACITY)?))
             })
             .collect();
-        for (order, doors) in waiting.iter().zip(&doors) {
-            if !self.trucks.can_send() {
-                break;
-            }
-            if doors.is_empty() {
-                continue;
-            }
-            let offers = self.offers(order, &limits, around.surcharges, suppliers);
-            let goods = self.definitions.goods();
-            // To look how far trucks drive takes long. So those that could be the cheapest come
-            // first, and the others are left out once none of them can be cheaper.
-            let mut offers: Vec<_> = offers
-                .into_iter()
-                .enumerate()
-                .map(|(at, offer)| {
-                    let starts = frontages
-                        .entry(offer.from)
-                        .or_insert_with(|| self.doors_of(offer.from, network));
-                    let cells = starts
+        let jobs: Vec<_> = waiting
+            .iter()
+            .zip(&doors)
+            .filter(|(_, doors)| !doors.is_empty())
+            .collect();
+        let goods = self.definitions.goods();
+        // What the cheapest way could cost for each offer, the least first. To look how far
+        // trucks drive takes long, and nobody has to for those that cannot be cheaper.
+        let rank = |(order, doors): (&Order, &[usize]),
+                    offers: Vec<Offer>,
+                    times: &[Option<f64>],
+                    drives: &[Option<Drives>],
+                    frontages: &HashMap<Partner, Vec<usize>>| {
+            let ranked = offers.into_iter().enumerate().filter_map(|(at, offer)| {
+                let starts = frontages[&offer.from].iter();
+                let cells = starts.clone().flat_map(|&start| {
+                    let ends = doors.iter();
+                    ends.map(move |&end| network.distance(start, end))
+                });
+                let cells = cells.fold(f64::INFINITY, f64::min);
+                let known = starts.map(|&start| match &drives[start] {
+                    Some(drives) => doors
                         .iter()
-                        .flat_map(|&start| doors.iter().map(move |&end| (start, end)))
-                        .map(|(start, end)| {
-                            let [from, to] = [start, end].map(|it| network.position(it));
-                            from.0.abs_diff(to.0) + from.1.abs_diff(to.1)
-                        });
-                    let least = cells.min().unwrap_or(0) as f64 * fastest;
+                        .filter_map(|&end| drives.times[end])
+                        .fold(f64::INFINITY, f64::min),
+                    None => times[start].unwrap_or(f64::INFINITY),
+                });
+                // Without a time, no truck can drive from there.
+                let time = known.fold(f64::INFINITY, f64::min);
+                time.is_finite().then(|| {
+                    // Sums in another order have other last digits.
+                    let time = time * (1.0 - ROUNDING) - ROUNDING;
+                    let least = f64::max(cells * fastest, time);
                     (offer.delivered_cost(order, least, goods), at, offer)
                 })
-                .collect();
-            offers.sort_by(|a, b| a.0.total_cmp(&b.0));
-            // One look back from where the goods go tells how far it is from everywhere. If only
-            // one place is left to look from, that would not help.
-            let unknown = offers
+            });
+            let mut ranked: Vec<_> = ranked.collect();
+            ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+            ranked
+        };
+        let mut jobs = jobs.as_slice();
+        while !jobs.is_empty() && self.trucks.can_send() {
+            let (batch, later) = jobs.split_at(jobs.len().min(AT_ONCE).min(self.trucks.left()));
+            jobs = later;
+            // Goods only become fewer, so nobody else can send them later.
+            let offers: Vec<_> = batch
                 .iter()
-                .flat_map(|it| frontages[&it.2.from].iter().copied());
-            let unknown = network.ends(unknown.filter(|&start| drives[start].is_none()));
-            if unknown.count() > 1 {
-                let times = network.costs_to(
-                    &mut Board::default(),
-                    doors,
-                    &unknown,
-                    f64::INFINITY,
-                    |way| around.costs[way],
-                );
-                for (least, _, offer) in &mut offers {
-                    let starts = frontages[&offer.from].iter();
-                    let known = starts.map(|&start| match &drives[start] {
-                        Some(drives) => doors
-                            .iter()
-                            .filter_map(|&end| drives.times[end])
-                            .fold(f64::INFINITY, f64::min),
-                        None => times[start].unwrap_or(f64::INFINITY),
+                .map(|(order, _)| self.offers(order, &limits, around.surcharges, suppliers))
+                .collect();
+            for offer in offers.iter().flatten() {
+                frontages
+                    .entry(offer.from)
+                    .or_insert_with(|| self.doors_of(offer.from, network));
+            }
+            // One look back from where the goods go tells how far it is from everywhere.
+            let costs = around.costs;
+            let times = around.cores.map(batch.len(), Board::default, |board, at| {
+                let starts = offers[at].iter();
+                let starts = starts.flat_map(|it| frontages[&it.from].iter().copied());
+                let starts = network.ends(starts);
+                network.costs_to(board, batch[at].1, &starts, f64::INFINITY, |way| costs[way])
+            });
+            // Most goods come from where it seems cheapest now.
+            let mut likely: Vec<usize> = Vec::new();
+            for (((order, doors), offers), times) in batch.iter().zip(offers).zip(&times) {
+                let ranked = rank((order, doors), offers, times, &drives, &frontages);
+                if let Some((_, _, offer)) = ranked.first() {
+                    likely.extend(&frontages[&offer.from]);
+                }
+            }
+            likely.retain(|&start| drives[start].is_none());
+            likely.sort_unstable();
+            likely.dedup();
+            let found = around.cores.map(
+                likely.len(),
+                || (),
+                |(), at| Drives::from(likely[at], &ends, network, costs),
+            );
+            for (start, found) in likely.into_iter().zip(found) {
+                drives[start] = Some(found);
+            }
+            for ((order, doors), times) in batch.iter().zip(&times) {
+                let offers = self.offers(order, &limits, around.surcharges, suppliers);
+                let offers = rank((order, doors), offers, times, &drives, &frontages);
+                let mut best: Option<(Offer, Way, f64)> = None;
+                let mut best_at = 0;
+                for (least, at, offer) in offers {
+                    if best.as_ref().is_some_and(|best| least > best.2 + TOLERANCE) {
+                        break;
+                    }
+                    let starts = &frontages[&offer.from];
+                    for &start in starts.iter() {
+                        drives[start].get_or_insert_with(|| {
+                            Drives::from(start, &ends, network, around.costs)
+                        });
+                    }
+                    let Some(way) = self.best_way(starts, doors, &drives, network) else {
+                        continue;
+                    };
+                    let cost = offer.delivered_cost(order, way.time, goods);
+                    // Among equals, the first of them all.
+                    let is_better = best.as_ref().is_none_or(|(_, _, least)| {
+                        cost < *least || cost == *least && at < best_at
                     });
-                    let time = known.fold(f64::INFINITY, f64::min);
-                    if time.is_finite() {
-                        // Sums in another order have other last digits.
-                        let time = f64::max(0.0, time * (1.0 - ROUNDING) - ROUNDING);
-                        *least = f64::max(*least, offer.delivered_cost(order, time, goods));
-                    } else {
-                        // No truck can drive from there.
-                        *least = f64::INFINITY;
+                    if is_better {
+                        best = Some((offer, way, cost));
+                        best_at = at;
                     }
                 }
-                offers.retain(|it| it.0 < f64::INFINITY);
-                offers.sort_by(|a, b| a.0.total_cmp(&b.0));
-            }
-            let mut best: Option<(Offer, Way, f64)> = None;
-            let mut best_at = 0;
-            for (least, at, offer) in offers {
-                if best.as_ref().is_some_and(|best| least > best.2 + TOLERANCE) {
-                    break;
-                }
-                let starts = &frontages[&offer.from];
-                for &start in starts.iter() {
-                    drives[start].get_or_insert_with(|| Drives::from(start, &ends, around));
-                }
-                let Some(way) = self.best_way(starts, doors, &drives, network) else {
-                    continue;
-                };
-                let cost = offer.delivered_cost(order, way.time, goods);
-                // Among equals, the first of them all.
-                let is_better = best
-                    .as_ref()
-                    .is_none_or(|(_, _, least)| cost < *least || cost == *least && at < best_at);
-                if is_better {
-                    best = Some((offer, way, cost));
-                    best_at = at;
-                }
-            }
-            if let Some((offer, way, _)) = best {
-                let [start, end] = way.junctions;
-                let reach = drives[start].as_ref().map(|drives| &drives.reach);
-                let Some(route) = reach.and_then(|reach| network.route_within(reach, end)) else {
-                    continue;
-                };
-                self.send(order, &offer, &route, way.time, network, tick);
-                if let Some(seller) = offer.from.firm() {
-                    suppliers.refresh(&self.firms[seller], order.commodity);
-                }
-                if let Partner::Gateway(place) = offer.from
-                    && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
-                {
-                    *left -= order.quantity;
+                if let Some((offer, way, _)) = best {
+                    let [start, end] = way.junctions;
+                    let reach = drives[start].as_ref().map(|drives| &drives.reach);
+                    let Some(route) = reach.and_then(|reach| network.route_within(reach, end))
+                    else {
+                        continue;
+                    };
+                    self.send(order, &offer, &route, way.time, network, tick);
+                    if let Some(seller) = offer.from.firm() {
+                        suppliers.refresh(&self.firms[seller], order.commodity);
+                    }
+                    if let Partner::Gateway(place) = offer.from
+                        && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
+                    {
+                        *left -= order.quantity;
+                    }
                 }
             }
         }
@@ -1775,10 +1804,10 @@ struct Drives {
 }
 
 impl Drives {
-    fn from(start: usize, ends: &Ends, around: &Surroundings) -> Self {
-        let cost = |way: usize| around.costs[way];
-        let reach = around.network.reach(start, ends, cost);
-        let times = around.network.exact_costs(&reach, cost);
+    fn from(start: usize, ends: &Ends, network: &Network, costs: &[f64]) -> Self {
+        let cost = |way: usize| costs[way];
+        let reach = network.reach(start, ends, cost);
+        let times = network.exact_costs(&reach, cost);
         Self { reach, times }
     }
 }
@@ -2354,6 +2383,7 @@ mod supplier_index_tests {
         let buildings = Buildings::default();
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
+            cores: &ecs::Workers::default(),
             localities: &HashMap::new(),
             tax_factor: &|_| 1.0,
             specialties: &Specialties::default(),

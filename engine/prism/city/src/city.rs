@@ -2523,6 +2523,7 @@ impl City {
         let field = &mut self.field_services;
         field.collection.call_trucks(&sites, &mut field.calls, tick);
         send_waiting(
+            &self.cores,
             &mut field.calls,
             &mut field.responders,
             &self.services,
@@ -2566,6 +2567,7 @@ impl City {
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
         self.field_services.step(
+            &self.cores,
             Streets {
                 network: &self.network,
                 grid: self.world.terrain().grid,
@@ -2645,6 +2647,7 @@ impl City {
         let households = &self.households;
         let (areas, bounds) = (&self.areas, self.tax_bounds());
         let around = economy::Surroundings {
+            cores: &self.cores,
             localities: &localities,
             tax_factor: &|cell| areas.tax_factor(cell, bounds),
             network: &self.network,
@@ -3558,9 +3561,9 @@ impl City {
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
             tolls: &self.tolls.prices(network),
         };
-        let tolls = self
-            .traffic
-            .step(network, &mut self.junctions, tick, &around);
+        let tolls =
+            self.traffic
+                .step_with(&self.cores, network, &mut self.junctions, tick, &around);
         self.tolls.collect(tolls);
         let report = self.traffic.report(network);
         self.traffic_report = report;

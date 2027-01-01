@@ -14,7 +14,7 @@ use crate::buildings::Buildings;
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
-use crate::ecs::Shared;
+use crate::ecs::{Shared, Workers};
 use crate::emergencies::{Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
@@ -201,6 +201,7 @@ impl FieldServices {
     /// whether a building is in use.
     pub(crate) fn step(
         &mut self,
+        cores: &Workers,
         streets: Streets,
         junctions: &mut Junctions,
         services: &mut Services,
@@ -216,7 +217,7 @@ impl FieldServices {
         let calls = &self.calls;
         let events = self
             .responders
-            .step(streets, junctions, services, calls, &effects, tick);
+            .step(cores, streets, junctions, services, calls, &effects, tick);
         for event in &events {
             self.calls.apply(event, tick);
         }

@@ -8,6 +8,7 @@ use prism_domain::js_math::round;
 
 use crate::calls::{Call, Calls};
 use crate::coverage::Streets;
+use crate::ecs::Workers;
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
@@ -213,6 +214,18 @@ impl Responder {
         self.progress = 0.0;
     }
 
+    /// Whether nothing keeps it from going on to the end of its way. Not if it has none.
+    fn is_way_open(&self, streets: Streets) -> bool {
+        if self.duty == SavedDuty::Outbound && self.way_out.is_empty() {
+            return false;
+        }
+        let ahead = self.cells().get(self.at..).unwrap_or_default();
+        ahead.windows(2).all(|cells| {
+            let way = streets.network.way_through([cells[0], cells[1]]);
+            way.is_some_and(|way| self.department.ticks_along(streets, way).is_finite())
+        })
+    }
+
     /// Finds another way if this one is closed. Returns whether there is one.
     fn keep_way(&mut self, streets: Streets) -> bool {
         let is_outbound = self.duty == SavedDuty::Outbound;
@@ -220,12 +233,7 @@ impl Responder {
             let is_home = self.home == self.destination && self.place == self.home;
             return is_home && has_junction(streets.network, self.home);
         }
-        let ahead = self.cells().get(self.at..).unwrap_or_default();
-        let is_open = |cells: &[usize]| {
-            let way = streets.network.way_through([cells[0], cells[1]]);
-            way.is_some_and(|way| self.department.ticks_along(streets, way).is_finite())
-        };
-        if ahead.windows(2).all(is_open) {
+        if self.is_way_open(streets) {
             return true;
         }
         let end = if is_outbound {
@@ -475,6 +483,7 @@ impl Responders {
     /// Moves all vehicles on by a tick. `effects` are those of obstructions.
     pub(crate) fn step(
         &mut self,
+        cores: &Workers,
         streets: Streets,
         junctions: &mut Junctions,
         services: &Services,
@@ -483,10 +492,11 @@ impl Responders {
         tick: u64,
     ) -> Vec<Event> {
         let mut events = Vec::new();
-        for vehicle in &mut self.0 {
+        let is_open = cores.each(&self.0, |vehicle| vehicle.is_way_open(streets));
+        for (vehicle, is_open) in self.0.iter_mut().zip(is_open) {
             let was_queued = vehicle.is_queued;
             vehicle.delay += u64::from(was_queued);
-            if vehicle.is_driving() && !vehicle.keep_way(streets) {
+            if vehicle.is_driving() && !is_open && !vehicle.keep_way(streets) {
                 events.extend(vehicle.event(Progress::Failed));
                 junctions.remove(&vehicle.name);
                 vehicle.reset();
@@ -494,7 +504,7 @@ impl Responders {
                 junctions.remove(&vehicle.name);
             }
         }
-        self.pass_junctions(streets.network, junctions, effects, tick);
+        self.pass_junctions(cores, streets.network, junctions, effects, tick);
 
         for vehicle in &mut self.0 {
             match vehicle.duty {
@@ -528,13 +538,15 @@ impl Responders {
 
     fn pass_junctions(
         &mut self,
+        cores: &Workers,
         network: &Network,
         junctions: &mut Junctions,
         effects: &[Effect],
         tick: u64,
     ) {
+        let open_share = |way: usize| effects[way].open_share;
+        junctions.step_all(cores, network, tick, open_share);
         for junction in junctions.busy(network) {
-            let open_share = |way: usize| effects[way].open_share;
             let released = junctions.step(network, junction, tick, open_share);
             let released: Vec<_> = released.into_iter().map(String::from).collect();
             for name in released {

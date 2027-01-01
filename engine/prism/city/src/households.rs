@@ -521,9 +521,19 @@ impl Households {
         self.residences().groups()
     }
 
-    /// Everyone with a home and a job: their number and job, by the cell where they live.
-    pub(crate) fn jobs(&self) -> impl Iterator<Item = (usize, &[(u32, Job)])> {
-        self.residences().jobs()
+    /// The same of one building.
+    pub(crate) fn groups_at(&self, cell: usize) -> &[Group] {
+        self.residences().groups_at(cell)
+    }
+
+    /// The cells where someone lives, in order.
+    pub(crate) fn cells(&self) -> impl Iterator<Item = usize> {
+        self.residences().cells()
+    }
+
+    /// The number and job of everyone who lives in a building and has one.
+    pub(crate) fn jobs_at(&self, cell: usize) -> &[(u32, Job)] {
+        self.residences().jobs_at(cell)
     }
 
     /// Everyone in the city.
@@ -543,6 +553,11 @@ impl Households {
     /// How many people live in which homes, in the order of the homes.
     pub fn housed(&self) -> &BTreeMap<Home, f64> {
         &self.residences().housed
+    }
+
+    /// How many of each band have a home.
+    pub(crate) fn in_bands(&self) -> [f64; 3] {
+        self.residences().in_bands.map(f64::from)
     }
 
     /// How many people of a band lost their home because of their rent and have none yet.

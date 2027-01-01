@@ -119,7 +119,8 @@ impl City {
             grid: terrain.grid,
             costs: &self.street_costs,
         };
-        let map = TransitMap::of(&self.transit, &streets, terrain).with_strolls(&streets);
+        let map =
+            TransitMap::of(&self.cores, &self.transit, &streets, terrain).with_strolls(&streets);
         let walking = self.transit.replan(stranded, |transit, stop, end| {
             let end = streets.network.junction_at(end);
             end.map_or_else(Vec::new, |end| map.rides_from(transit, stop, end))
