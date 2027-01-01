@@ -32,15 +32,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_paid: bool) -> &'static str {
-    if are_paid {
-        "The city pays family doctors."
-    } else {
-        "The city no longer pays family doctors."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +53,5 @@ mod tests {
         assert!(text.contains("and more each month up to 90%"), "{text}");
         city.pay_family_doctors(false);
         assert!(status(&city).contains("these leave"));
-        assert_ne!(chosen(true), chosen(false));
     }
 }

@@ -60,24 +60,6 @@ pub fn html(city: &City) -> String {
     )
 }
 
-/// The names of the rules.
-pub const RULES: [(Distance, &str); 3] = [
-    (Distance::None, "none"),
-    (Distance::Schools, "schools"),
-    (Distance::SchoolsAndWork, "work"),
-];
-
-pub fn rule(distance: Distance) -> &'static str {
-    RULES
-        .iter()
-        .find(|it| it.0 == distance)
-        .map_or("none", |it| it.1)
-}
-
-pub fn of_rule(name: &str) -> Option<Distance> {
-    RULES.iter().find(|it| it.1 == name).map(|it| it.0)
-}
-
 /// What the rule against the flu does.
 pub fn distance(city: &City) -> String {
     let from = percent(city.flu().closes_at());
@@ -144,10 +126,6 @@ mod tests {
     fn players_read_what_closes_and_when() {
         let mut city = City::living().ok().unwrap();
         assert!(distance(&city).starts_with("The city can close schools while 2%"));
-        for (rule_of, name) in RULES {
-            assert_eq!((rule(rule_of), of_rule(name)), (name, Some(rule_of)));
-        }
-        assert_eq!(of_rule("all"), None);
         city.keep_distance(Distance::SchoolsAndWork);
         assert!(distance(&city).ends_with("Now all is open."));
         while city.closed_by_flu() == Distance::None {

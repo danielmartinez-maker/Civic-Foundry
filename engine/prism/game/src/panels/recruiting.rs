@@ -37,15 +37,6 @@ pub fn status(city: &City) -> String {
     format!("{jobs} jobs stay open because nobody has the skills. {who}")
 }
 
-/// What the player reads after a choice.
-pub fn chosen(recruits: bool) -> &'static str {
-    if recruits {
-        "The city helps people with skills to move here."
-    } else {
-        "The city no longer helps people with skills to move here."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
