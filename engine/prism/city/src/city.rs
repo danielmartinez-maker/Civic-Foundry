@@ -201,6 +201,7 @@ mod family_allowance;
 pub mod family_doctors;
 mod features;
 mod festivals;
+mod firm_moves;
 mod flood_insurance;
 mod floods;
 mod flu;
@@ -1291,9 +1292,11 @@ impl City {
         })
     }
 
-    /// Closes the firm of a building that is gone. Its workers look for other work.
-    fn close_firm(&mut self, cell: usize) {
-        self.economy.forget_building(cell, self.tick);
+    /// The firm of a building that is gone moves or closes. If it closes, its workers look for
+    /// other work.
+    fn remove_firm(&mut self, cell: usize) {
+        let sites = self.sites_for_firms();
+        self.economy.leave_building(cell, self.tick, &sites);
         let economy = &self.economy;
         self.households
             .dismiss(self.tick, |firm| !economy.is_open(firm));
@@ -1319,7 +1322,7 @@ impl City {
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(&mut self.households, cell);
-        self.close_firm(cell);
+        self.remove_firm(cell);
         let ended = self.developers.abandon(cell);
         let was_unfinished = removed.status == LotBuildingStatus::Construction;
         self.property.end_projects(
