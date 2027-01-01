@@ -217,6 +217,7 @@ edits! {
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
     BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();
     CallReferendum call_referendum do_call_referendum(question: Question) -> Result<f64, ReferendumRefusal>;
+    VoteOnBonds vote_on_bonds do_vote_on_bonds() -> Result<crate::elections::CouncilTally, crate::elections::CouncilRefusal>;
     ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
     ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;

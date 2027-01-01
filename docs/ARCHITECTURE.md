@@ -191,6 +191,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
 | Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
+| Binding bond motion | Elections stores a single optional poll record in a defeated term; seats and result derive from actual election/poll counts. Loan approval remains in the ordinary bond offer. | [Council bond votes](POL03_COUNCIL_BOND_VOTES.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |

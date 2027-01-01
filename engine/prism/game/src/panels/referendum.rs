@@ -47,7 +47,16 @@ pub fn why_not(city: &City, question: Question, refusal: ReferendumRefusal) -> S
     let referendums = city.elections().referendums();
     match refusal {
         ReferendumRefusal::NotNeeded => {
-            "The council forbids nothing now, so there is nothing to ask.".to_owned()
+            if question == Question::Bonds
+                && city
+                    .elections()
+                    .council_bond_result(city.tick)
+                    .is_some_and(|(_, tally)| tally.passed())
+            {
+                "The council already permitted new bonds this term.".to_owned()
+            } else {
+                "The council forbids nothing now, so there is nothing to ask.".to_owned()
+            }
         }
         ReferendumRefusal::Points => "Taxes can be no higher than they already may be.".to_owned(),
         ReferendumRefusal::NoVote => "A city this small does not vote.".to_owned(),

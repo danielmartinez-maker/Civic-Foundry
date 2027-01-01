@@ -1688,6 +1688,7 @@ impl City {
             &taxes,
         )?;
         let elections = elections.with_charter(saved.charter_adopted, tick)?;
+        let elections = elections.with_council_bond_vote(saved.council_bond_vote, tick)?;
         if elections.open_seat_due()
             && saved.promise.is_some_and(|p| {
                 elections

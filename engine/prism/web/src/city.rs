@@ -14,9 +14,9 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
-    culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax, escape,
-    family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
+    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, council,
+    counselors, culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax,
+    escape, family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
     inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
     park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
     step_free, storms, street_trees, unmatched, weather,
@@ -154,6 +154,7 @@ impl App {
         );
         self.show_campaign();
         self.show_referendum();
+        self.show_council_bond_vote();
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
@@ -268,6 +269,35 @@ impl App {
         page::write(
             "[data-referendum-answers]",
             &referendum::answers(&self.city),
+        );
+    }
+
+    fn show_council_bond_vote(&self) {
+        let offer = self.city.council_bond_offer();
+        page::write(
+            "[data-council-bond-vote-status]",
+            &council::status(&self.city, offer),
+        );
+        page::set_disabled(r#"[data-action="vote-on-bonds"]"#, offer.is_err());
+    }
+
+    fn vote_on_bonds(&mut self) {
+        let result = self.city.vote_on_bonds();
+        if result.is_ok() {
+            self.edited();
+            self.show_mood();
+        }
+        self.tell(
+            result
+                .map(|tally| {
+                    if tally.passed() {
+                        "Council passed the bond motion."
+                    } else {
+                        "Council rejected the bond motion."
+                    }
+                    .to_owned()
+                })
+                .map_err(council::why_not),
         );
     }
 
@@ -560,6 +590,7 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
+            "vote-on-bonds" => self.vote_on_bonds(),
             "apply-for-grant" => self.apply_for_grant(),
             "accept-grant" => self.accept_grant(),
             "reward-money" => self.take_reward(Reward::Money),
