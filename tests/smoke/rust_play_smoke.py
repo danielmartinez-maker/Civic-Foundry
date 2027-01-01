@@ -407,6 +407,13 @@ def check_tolls(game) -> None:
     expect(status).to_contain_text("1 toll point.")
     game.call("inspect", 17, 12)
     expect(page.locator("#inspector-content")).to_contain_text("each traveler in a car pays $5")
+    assert "followsTraffic" not in tolls, tolls
+    mode = page.get_by_test_id("toll-mode")
+    mode.select_option("traffic")
+    expect(page.locator("#notification")).to_contain_text("half on quiet streets")
+    expect(status).to_contain_text("Cars pay $2.50 on quiet streets, $5 on others and $10 on busy ones.")
+    assert game.save()["transportation3R"]["tolls"]["followsTraffic"] is True
+    mode.select_option("fixed")
     page.get_by_test_id("tab-city").click()
     expect(status).to_be_hidden()
 

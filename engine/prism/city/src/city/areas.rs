@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(shunned.iter().filter(|it| **it > 0.0).count(), 2);
         // Buses and fire engines go by these, and nobody pays or takes longer.
         assert_eq!(city.street_costs, costs);
-        assert!(city.tolls.prices(&city.network).is_empty());
+        assert!(city.toll_prices().is_empty());
         city.remove_area(area).unwrap();
         assert!(city.car_deterrents().iter().all(|it| *it == 0.0));
     }

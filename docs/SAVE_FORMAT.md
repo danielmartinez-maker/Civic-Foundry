@@ -471,6 +471,7 @@ transportation3R: {
     points: string[]  // road cells as "x,y", row by row
     rate: number      // above 0, at most 20
     collected: number // paid by cars, not yet in the treasury
+    followsTraffic?: true // absent if prices never change
   }
 }
 ```

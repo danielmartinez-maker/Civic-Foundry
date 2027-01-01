@@ -124,7 +124,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
 | Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
-| Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls) |
+| Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
 
 ### Services
@@ -270,6 +270,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 
 - **Who pays:** every traveler in a private car, each time the car leaves a cell with a point. Trucks, transit and service vehicles pass free.
 - **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind.
+- **With traffic:** players can let points ask half on quiet streets and twice as much on busy ones. See [Tolls that follow traffic](TRN05_BUSY_TOLLS.md).
 - **Where the money goes:** `budget::settle` credits it as "Road toll revenue" with the next month.
 - A point goes with its road. Saves have tolls as [an optional field](SAVE_FORMAT.md#road-tolls).
 

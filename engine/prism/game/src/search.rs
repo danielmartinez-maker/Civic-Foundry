@@ -275,6 +275,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
     ),
     ("Tolls", "city", Some("toll-rate"), "road price"),
     (
+        "Tolls that follow traffic",
+        "city",
+        Some("toll-mode"),
+        "road price congestion busy rush hour peak",
+    ),
+    (
         "Transit",
         "transit",
         None,

@@ -66,7 +66,7 @@ Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut,
 
 ## Road tolls
 
-Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month.
+Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month. Tolls can also follow traffic: half on quiet streets, and twice as much on busy ones. See [Tolls that follow traffic](docs/TRN05_BUSY_TOLLS.md).
 
 ## Roundabouts
 

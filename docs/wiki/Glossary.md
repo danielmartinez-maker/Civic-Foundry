@@ -276,6 +276,8 @@
 
 **Ground water** — water below the city that deep wells pump and rain brings back.
 
+**Toll that follows traffic** — a toll that is lower on quiet streets and higher on busy ones.
+
 **Help with water bills** — a lower price of water and sewage for households with low incomes.
 
 **Step-free** — a way that people can use without steps, because of ramps, lifts and low curbs.
