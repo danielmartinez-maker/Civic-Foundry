@@ -2,7 +2,9 @@
 //! trust in city hall.
 
 use crate::Invalid;
-use prism_domain::oversight::{SavedEnd, SavedFraud, SavedOversight, SavedScandal};
+use prism_domain::oversight::{
+    SavedEnd, SavedFraud, SavedJudgment, SavedOversight, SavedScandal, SavedTrial,
+};
 use prism_world::js_math::{clamp, clamp01};
 
 pub use prism_domain::oversight::End;
@@ -12,6 +14,8 @@ pub type Scandal = SavedScandal;
 
 /// The reason in the books for money that comes back.
 pub const RETURNED: &str = "Money back after fraud";
+/// The same for what lawyers cost.
+pub const LAWYERS: &str = "Lawyers of the city";
 /// What auditors cost each month, and the share of the running costs on top.
 const AUDITORS: f64 = 100.0;
 const PER_COST: f64 = 0.02;
@@ -43,6 +47,18 @@ pub const BELIEVED: f64 = 0.02;
 /// Those who leave when there is a proof, and if the mayor denied it.
 pub const PROVEN: f64 = 0.02;
 pub const LIED: f64 = 0.07;
+/// What lawyers cost for a trial, and the share of what the city wants back on top.
+const LAWYER: f64 = 100.0;
+const PER_CLAIM: f64 = 0.1;
+/// Judges decide at the end of the first month after so many ticks.
+pub const TRIAL: u64 = 200;
+const MONTH_TICKS: u64 = 50;
+/// The chance that the city wins.
+pub const WIN: f64 = 0.6;
+/// The share of what it wants back that it gets then. The rest is spent.
+pub const AWARD: f64 = 0.8;
+/// The share of voters who trust the mayor again then.
+pub const JUSTICE: f64 = 0.02;
 /// Never more than this.
 const MOST: f64 = 0.15;
 /// So many trust the mayor again each month, and twice as many with auditors.
@@ -52,6 +68,16 @@ const FORGIVEN: f64 = 0.002;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NothingToSay;
 
+/// Why the city cannot go to court.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTrial {
+    /// Nobody is known who still has money of the city.
+    NobodyToBlame,
+    /// One trial at a time.
+    InCourt,
+    NoMoney,
+}
+
 /// How lucky everyone is in a month. All go from 0 to 1, and low numbers mean that it
 /// happens.
 #[derive(Clone, Copy, Debug)]
@@ -60,6 +86,7 @@ pub(crate) struct Luck {
     pub auditors: f64,
     pub reporters: f64,
     pub proof: f64,
+    pub judges: f64,
 }
 
 /// What a month is like for those who take money, and those who look for it.
@@ -78,6 +105,11 @@ pub fn auditors_price(cost: f64) -> f64 {
     AUDITORS + PER_COST * cost
 }
 
+/// What lawyers ask to get that much back.
+pub fn lawyers_price(claim: f64) -> f64 {
+    LAWYER + PER_CLAIM * claim
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Oversight(SavedOversight);
 
@@ -94,6 +126,15 @@ impl Oversight {
             && (saved.fraud.is_none() || saved.scandal.is_none())
             && saved
                 .last
+                .is_none_or(|it| it.tick <= now && is_money(it.returned) && is_money(it.missing))
+            && saved
+                .last
+                .is_none_or(|it| it.end != End::Forgotten || it.missing == 0.0)
+            && saved.trial.is_none_or(|it| {
+                it.since <= now && now - it.since < TRIAL + MONTH_TICKS && is_money(it.claim)
+            })
+            && saved
+                .judgment
                 .is_none_or(|it| it.tick <= now && is_money(it.returned))
             && (0.0..=MOST).contains(&saved.distrust);
         is_valid.then_some(Self(saved)).ok_or(Invalid("oversight"))
@@ -121,6 +162,56 @@ impl Oversight {
         self.0.last
     }
 
+    /// The trial of now.
+    pub fn trial(&self) -> Option<SavedTrial> {
+        self.0.trial
+    }
+
+    /// How the last trial ended.
+    pub fn judgment(&self) -> Option<SavedJudgment> {
+        self.0.judgment
+    }
+
+    /// What the city can ask judges to get back.
+    pub fn claim(&self) -> Result<f64, NoTrial> {
+        if self.0.trial.is_some() {
+            return Err(NoTrial::InCourt);
+        }
+        let missing = self.0.last.map_or(0.0, |it| it.missing);
+        if missing > 0.0 {
+            Ok(missing)
+        } else {
+            Err(NoTrial::NobodyToBlame)
+        }
+    }
+
+    /// The city goes to court, once for each fraud.
+    pub(crate) fn sue(&mut self, tick: u64) -> Result<(), NoTrial> {
+        let claim = self.claim()?;
+        if let Some(last) = &mut self.0.last {
+            last.missing = 0.0;
+        }
+        self.0.trial = Some(SavedTrial { since: tick, claim });
+        Ok(())
+    }
+
+    /// What judges decide at the end of a month, and the money that comes back.
+    fn judge(&mut self, tick: u64, luck: f64) -> f64 {
+        let due = self.0.trial.filter(|it| it.since + TRIAL <= tick);
+        let Some(trial) = due else {
+            return 0.0;
+        };
+        self.0.trial = None;
+        let returned = if luck < WIN {
+            self.turn(-JUSTICE);
+            trial.claim * AWARD
+        } else {
+            0.0
+        };
+        self.0.judgment = Some(SavedJudgment { tick, returned });
+        returned
+    }
+
     /// The share of voters who are against the mayor because of scandals.
     pub fn distrust(&self) -> f64 {
         self.0.distrust
@@ -140,11 +231,17 @@ impl Oversight {
         self.0.distrust = clamp(self.0.distrust + voters, 0.0, MOST);
     }
 
-    fn end(&mut self, tick: u64, end: End, returned: f64) -> f64 {
+    fn end(&mut self, tick: u64, end: End, taken: f64, back: f64) -> f64 {
+        let returned = taken * back;
+        let missing = match end {
+            End::Forgotten => 0.0,
+            End::Audited | End::Admitted | End::Proven => taken - returned,
+        };
         self.0.last = Some(SavedEnd {
             tick,
             end,
             returned,
+            missing,
         });
         returned
     }
@@ -155,7 +252,7 @@ impl Oversight {
         let scandal = open.ok_or(NothingToSay)?;
         self.0.scandal = None;
         self.turn(-HONEST);
-        Ok(self.end(tick, End::Admitted, scandal.taken * BACK))
+        Ok(self.end(tick, End::Admitted, scandal.taken, BACK))
     }
 
     /// The mayor says that nothing happened.
@@ -168,6 +265,10 @@ impl Oversight {
 
     /// The month that ends now. Returns the money that comes back.
     pub(crate) fn pass_month(&mut self, tick: u64, month: Month, luck: Luck) -> f64 {
+        self.judge(tick, luck.judges) + self.look_for_fraud(tick, month, luck)
+    }
+
+    fn look_for_fraud(&mut self, tick: u64, month: Month, luck: Luck) -> f64 {
         let speed = if self.0.auditors { 2.0 } else { 1.0 };
         self.turn(-FORGIVEN * speed);
         if let Some(scandal) = self.0.scandal {
@@ -176,10 +277,10 @@ impl Oversight {
             }
             self.0.scandal = None;
             if luck.proof >= PROOF {
-                return self.end(tick, End::Forgotten, 0.0);
+                return self.end(tick, End::Forgotten, scandal.taken, 0.0);
             }
             self.turn(if scandal.denied { LIED } else { PROVEN });
-            return self.end(tick, End::Proven, 0.0);
+            return self.end(tick, End::Proven, scandal.taken, 0.0);
         }
         let Some(mut fraud) = self.0.fraud else {
             let deterred = if self.0.auditors { DETERRED } else { 1.0 };
@@ -196,7 +297,7 @@ impl Oversight {
         self.0.fraud = Some(fraud);
         if self.0.auditors && luck.auditors < AUDIT {
             self.0.fraud = None;
-            return self.end(tick, End::Audited, fraud.taken * BACK);
+            return self.end(tick, End::Audited, fraud.taken, BACK);
         }
         let chance = if month.has_public_books {
             READERS
@@ -232,6 +333,7 @@ mod tests {
         auditors: 1.0,
         reporters: 1.0,
         proof: 1.0,
+        judges: 1.0,
     };
 
     fn stolen() -> Oversight {
@@ -299,6 +401,41 @@ mod tests {
         let [lucky, silent, caught_silent, caught] =
             [(true, 1.0), (false, 1.0), (false, 0.0), (true, 0.0)].map(|it| after(it.0, it.1));
         assert!(lucky < silent && silent < caught_silent && caught_silent < caught);
+    }
+
+    #[test]
+    fn judges_bring_most_of_the_rest_back_or_nothing() {
+        let after = |judges: f64| {
+            let mut oversight = scandal();
+            assert_eq!(oversight.sue(105), Err(NoTrial::NobodyToBlame));
+            oversight.admit(110).unwrap();
+            assert_eq!(oversight.claim(), Ok(100.0));
+            oversight.sue(120).unwrap();
+            assert_eq!(oversight.sue(121), Err(NoTrial::InCourt));
+            let luck = Luck { judges, ..QUIET };
+            for tick in [150, 200, 250, 300] {
+                assert_eq!(oversight.pass_month(tick, MONTH, luck), 0.0);
+                let saved = oversight.saved();
+                assert_eq!(Oversight::load(saved, tick + 49), Ok(oversight.clone()));
+            }
+            let returned = oversight.pass_month(350, MONTH, luck);
+            assert_eq!(oversight.trial(), None);
+            assert_eq!(oversight.judgment().map(|it| it.returned), Some(returned));
+            assert_eq!(oversight.sue(351), Err(NoTrial::NobodyToBlame), "once");
+            (returned, oversight.distrust())
+        };
+        let (won, lost) = (after(0.5), after(0.7));
+        assert_eq!((won.0, lost.0), (100.0 * AWARD, 0.0));
+        assert!(won.1 < lost.1);
+    }
+
+    #[test]
+    fn nobody_goes_to_court_over_a_fraud_that_nobody_proved() {
+        for (proof, claim) in [(1.0, Err(NoTrial::NobodyToBlame)), (0.0, Ok(200.0))] {
+            let mut oversight = scandal();
+            oversight.pass_month(250, MONTH, Luck { proof, ..QUIET });
+            assert_eq!(oversight.claim(), claim);
+        }
     }
 
     #[test]

@@ -1127,6 +1127,17 @@ def check_festivals() -> None:
         save = game.save()
         assert save["festivals"] == {"planned": {"x": 50, "y": 40, "tick": 300, "price": 10}}
         assert save["treasury"]["balance"] == cash - 740
+        page.get_by_test_id("festival-yearly").click()
+        expect(inspector).to_contain_text("It is held again each year.")
+        assert game.save()["festivals"]["yearly"]["tick"] == 900
+        page.get_by_test_id("festival-off").click()
+        expect(message).to_contain_text("The festival is off. $370 came back.")
+        page.get_by_test_id("festival-date").select_option("300")
+        page.get_by_test_id("festival-price").select_option("10")
+        page.get_by_test_id("festival-plan").click()
+        page.get_by_test_id("festival-once").click()
+        expect(message).to_contain_text("no longer held each year")
+        assert "yearly" not in game.save()["festivals"]
         game.step(300 - save["clock"]["tick"])
         last = game.save()["festivals"]["last"]
         assert last["tick"] == 300 and 0 < last["people"] <= 120, last
@@ -1414,6 +1425,17 @@ def check_scandal() -> None:
         page.locator('[data-action="admit-fraud"]').click()
         expect(scandal).to_contain_text("The city got $450 back.")
         assert "scandal" not in game.save()["oversight"]
+        trial = page.get_by_test_id("trial")
+        expect(trial).to_contain_text("still have $450. Lawyers cost $145 now.")
+        page.locator('[data-action="sue-for-fraud"]').click()
+        expect(trial).to_contain_text("The city is in court to get $450 back.")
+        expect(page.locator('[data-action="sue-for-fraud"]')).to_be_hidden()
+        save = game.save()
+        assert save["oversight"]["trial"]["claim"] == 450, save["oversight"]
+        game.load(save)
+        game.step(250)
+        expect(trial).to_contain_text("in court and")
+        assert "trial" not in game.save()["oversight"]
 
 
 def check_inspections() -> None:
@@ -1541,7 +1563,14 @@ def check_rescue() -> None:
         expect(rescue).to_contain_text("Nobody lends to it for 48 months.")
         left = game.save()["bonds"][0]["balance"]
         assert abs(left - owed / 2) < 0.02, (owed, left)
-        rescue.get_by_role("button", name="from the region").click()
+        broken = game.save()
+        rescue.get_by_role("button", name="save on services").click()
+        expect(rescue).to_contain_text("no department gets more than 75%")
+        save = game.save()
+        assert save["rescue"]["loan"]["condition"] == "services", save["rescue"]
+        assert max(save["services"]["funding"].values()) == 75, save["services"]["funding"]
+        game.load(broken)
+        rescue.get_by_role("button", name="and raise taxes").click()
         expect(message).to_contain_text("The region lends $25,000.")
         expect(rescue).to_contain_text("The city owes the region $25,000 of $25,000.")
         expect(page.locator('[data-draft-tax="residential"]')).to_have_value("12")
@@ -3361,6 +3390,50 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_taxis() -> None:
+    """People take taxis once the city licenses them, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        taxis = page.get_by_test_id("taxis")
+        status = page.get_by_test_id("taxis-status")
+        expect(status).to_contain_text("There are no taxis.")
+        assert "taxis" not in game.save()
+        taxis.select_option("many")
+        expect(page.locator("#notification")).to_contain_text("Many taxis drive in the city.")
+        game.step(200)
+        expect(status).to_contain_text("took one.")
+        save = game.save()
+        assert save["taxis"]["licenses"] == "many", save["taxis"]
+        assert save["taxis"]["lastRides"] > 0, save["taxis"]
+        game.load(save)
+        expect(taxis).to_have_value("many")
+
+
+def check_internet() -> None:
+    """A network for fast internet grows each month, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        internet = page.get_by_test_id("internet")
+        status = page.get_by_test_id("internet-status")
+        expect(status).to_contain_text("Nobody has fast internet.")
+        assert "internet" not in game.save()
+        internet.select_option("growing")
+        expect(page.locator("#notification")).to_contain_text("connects more residents")
+        game.step(100)
+        expect(status).to_contain_text("of the residents have fast internet.")
+        save = game.save()
+        assert save["internet"]["isGrowing"] is True, save["internet"]
+        assert 0 < save["internet"]["share"] < 0.2, save["internet"]
+        game.load(save)
+        expect(internet).to_have_value("growing")
+        internet.select_option("none")
+        expect(status).not_to_contain_text("connecting")
+
+
 def check_family_doctors() -> None:
     """The city pays family doctors, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4000,6 +4073,8 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_internet()
+    check_taxis()
     check_specialist_referrals()
     check_unmatched()
     check_community()

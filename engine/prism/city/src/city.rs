@@ -132,7 +132,7 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, FleetRefusal, Service, ServiceKind, Services};
+use crate::services::{DEPARTMENTS, Department, FleetRefusal, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::SewageCharges;
 use crate::shelters::Shelters;
@@ -222,6 +222,7 @@ mod heritage;
 mod household_money;
 pub mod insight;
 mod inspections;
+pub mod internet;
 mod justice;
 mod leaving;
 mod levels;
@@ -283,6 +284,7 @@ pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
+pub mod taxis;
 mod tick;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
@@ -1197,6 +1199,11 @@ impl City {
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.services.set_local_funding(city.areas.funding());
+        let budgets = DEPARTMENTS.map(|it| city.services.funding(it));
+        city.follow_region();
+        if budgets != DEPARTMENTS.map(|it| city.services.funding(it)) {
+            return Err(CityError::Damaged("rescue"));
+        }
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Damaged("property"));
@@ -2337,8 +2344,9 @@ impl City {
         let sites = self.sites();
         let sites: Vec<_> = homes(&sites).collect();
         let quotes = self.cores.each(&sites, |site| {
-            let lot =
-                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, leisure);
+            let place = self.plots.lot_at(site.cell)?;
+            let parks = self.park_worth(place, &leisure.parks);
+            let lot = self.lot_conditions(place, person_accessibility, leisure);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -2361,6 +2369,8 @@ impl City {
                     utility_ratio: lot.utility_ratio,
                     schools: access.map(|it| it.education),
                     clinics: access.map(|it| it.healthcare),
+                    parks: Some(parks),
+                    quiet: Some(1.0 - leisure.surroundings.noise(site.cell)),
                 },
             };
             Some((address, site.definition, quote))

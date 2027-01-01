@@ -696,6 +696,13 @@ impl App {
             };
             let result = self.city.plan_festival(at, date, price);
             self.after_edit(festival::planned(result), &[FESTIVAL]);
+        } else if name == "festival-off" {
+            let result = self.city.call_off_festival();
+            self.after_edit(festival::called_off(result), &[FESTIVAL]);
+        } else if name == "festival-yearly" || name == "festival-once" {
+            let is_yearly = name == "festival-yearly";
+            let result = self.city.repeat_festival(is_yearly);
+            self.after_edit(festival::repeated(result, is_yearly), &[FESTIVAL]);
         } else if name == "stadium-set-price" {
             let price = page::value(r#"[data-testid="stadium-price"]"#);
             let Ok(price) = price.parse() else { return };

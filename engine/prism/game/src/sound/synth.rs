@@ -27,6 +27,7 @@ pub fn round_of(layer: Layer) -> Vec<f32> {
         Layer::People => people(),
         Layer::Rain => rain(),
         Layer::Wind => wind(),
+        Layer::Sirens => sirens(),
     };
     leveled(&sound)
 }
@@ -242,6 +243,26 @@ fn wind() -> Vec<f64> {
         .collect()
 }
 
+/// Two tones in turn, as they come over the roofs. One is a little softer, and far walls
+/// throw both back.
+fn sirens() -> Vec<f64> {
+    const TURNS: f64 = 5.0;
+    let high = |at: usize| swell(at, TURNS, 0.0) > 0.5;
+    let horn = |at: usize| {
+        let hertz = if high(at) { 585.0 } else { 440.0 };
+        let loud = if high(at) { 1.0 } else { 0.85 };
+        // Each tone begins and ends softly.
+        let edge = (2.0 * swell(at, TURNS, 0.0) - 1.0).abs();
+        let soft = f64::min(1.0, edge * 6.0);
+        let sound = tone(at, hertz) + 0.35 * tone(at, 2.0 * hertz) + 0.15 * tone(at, 3.0 * hertz);
+        loud * soft * sound
+    };
+    let echo = (0.21 * f64::from(RATE)) as usize;
+    (0..LENGTH)
+        .map(|at| horn(at) + 0.3 * horn((at + LENGTH - echo) % LENGTH))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +313,7 @@ mod tests {
         assert!(pitch(Layer::Rain) > 2 * pitch(Layer::Traffic));
         assert!(pitch(Layer::Rain) > 2 * pitch(Layer::Wind));
         assert!(pitch(Layer::People) > pitch(Layer::Trams));
+        assert!(pitch(Layer::Sirens) > pitch(Layer::Trams));
         assert_eq!(round_of(Layer::Works), round_of(Layer::Works));
     }
 }

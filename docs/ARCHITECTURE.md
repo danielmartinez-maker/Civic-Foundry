@@ -152,6 +152,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
+| Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
+| Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
 | Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.

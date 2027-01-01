@@ -45,6 +45,7 @@ use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
+use crate::internet::SavedInternet;
 use crate::js_math::JS_MAX_SAFE_INTEGER_U64;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::justice::SavedJustice;
@@ -93,6 +94,7 @@ use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
 use crate::street_trees::SavedStreetTrees;
 use crate::subsidies::SavedSubsidies;
+use crate::taxis::SavedTaxis;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
 use crate::transit::{
@@ -399,6 +401,12 @@ pub struct SavedCity {
     /// Absent if nobody has a family doctor and the city pays none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family_doctors: Option<SavedFamilyDoctors>,
+    /// Absent if the city has no network for fast internet and builds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internet: Option<SavedInternet>,
+    /// Absent if the city licenses no taxis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxis: Option<SavedTaxis>,
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
@@ -1862,6 +1870,8 @@ pub struct ImportedCity {
     pub step_free: Option<SavedStepFree>,
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
+    pub internet: Option<SavedInternet>,
+    pub taxis: Option<SavedTaxis>,
     pub promise: Option<SavedPromise>,
     pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
@@ -2273,6 +2283,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         step_free: save.step_free,
         community: save.community,
         family_doctors: save.family_doctors,
+        internet: save.internet,
+        taxis: save.taxis,
         promise: save.promise,
         air: save.air,
         soil: save.soil,

@@ -259,6 +259,8 @@ impl City {
             street_trees: self.features.street_trees.saved(),
             promise: self.promise,
             family_doctors: self.features.family_doctors.saved(),
+            internet: self.features.internet.saved(),
+            taxis: self.features.taxis.saved(),
             community: self.features.community.saved(),
             step_free: self.features.step_free.saved(),
             groundwater: self.features.groundwater.saved(),

@@ -2,7 +2,9 @@
 
 use super::City;
 use crate::budget::paid_share;
-use crate::oversight::{Luck, Month, NothingToSay, Oversight, RETURNED, auditors_price};
+use crate::oversight::{
+    LAWYERS, Luck, Month, NoTrial, NothingToSay, Oversight, RETURNED, auditors_price, lawyers_price,
+};
 use crate::weather::hash_unit;
 
 impl City {
@@ -57,6 +59,25 @@ impl City {
         self.oversight.deny()
     }
 
+    /// What the city can ask judges to get back, and what lawyers want for that.
+    pub fn trial_offer(&self) -> Result<[f64; 2], NoTrial> {
+        let claim = self.oversight.claim()?;
+        let price = lawyers_price(claim);
+        if self.treasury.balance() < price {
+            return Err(NoTrial::NoMoney);
+        }
+        Ok([claim, price])
+    }
+
+    /// Goes to court against those who took money.
+    pub(super) fn do_sue_for_fraud(&mut self) -> Result<(), NoTrial> {
+        let [_, price] = self.trial_offer()?;
+        self.treasury
+            .try_debit(price, LAWYERS.to_owned())
+            .map_err(|_| NoTrial::NoMoney)?;
+        self.oversight.sue(self.tick)
+    }
+
     /// Whether newspapers can write about a new scandal in the month that ends now.
     pub(super) fn has_new_scandal(&self, tick: u64) -> bool {
         let scandal = self.oversight.scandal();
@@ -78,6 +99,7 @@ impl City {
             auditors: hash_unit(seed, tick, "auditors"),
             reporters: hash_unit(seed, tick, "fraud"),
             proof: hash_unit(seed, tick, "proof"),
+            judges: hash_unit(seed, tick, "judges"),
         };
         let returned = self.oversight.pass_month(tick, month, luck);
         self.bring_back(returned);
@@ -140,6 +162,33 @@ mod tests {
     }
 
     #[test]
+    fn the_city_pays_lawyers_once_and_goes_on_with_its_trial() {
+        let fraud = serde_json::json!({
+            "last": { "tick": 0, "end": "proven", "missing": 900.0 }, "distrust": 0.1
+        });
+        let mut city = town(&fraud).ok().unwrap();
+        let cash = city.treasury.balance();
+        assert_eq!(city.trial_offer(), Ok([900.0, 190.0]));
+        let mut poor = city.clone();
+        poor.treasury
+            .try_debit(cash - 189.0, String::new())
+            .unwrap();
+        let before = serde_json::to_string(&poor.saved()).unwrap();
+        assert_eq!(poor.sue_for_fraud(), Err(NoTrial::NoMoney));
+        assert_eq!(serde_json::to_string(&poor.saved()).unwrap(), before);
+        assert_eq!(city.sue_for_fraud(), Ok(()));
+        assert_eq!(city.treasury.balance(), cash - 190.0);
+        assert_eq!(city.sue_for_fraud(), Err(NoTrial::InCourt));
+        pass(&mut city, 60);
+        let mut loaded = City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap();
+        pass(&mut city, 200);
+        pass(&mut loaded, 200);
+        assert_eq!(city.oversight(), loaded.oversight());
+        assert_eq!(city.oversight().trial(), None);
+        assert!(city.oversight().judgment().is_some());
+    }
+
+    #[test]
     fn auditors_cost_money_as_long_as_the_city_pays_them() {
         let mut city = City::living().ok().unwrap();
         assert_eq!(city.auditors_cost(), 0.0);
@@ -176,6 +225,10 @@ mod tests {
             serde_json::json!({ "distrust": 2.0 }),
             serde_json::json!({ "fraud": { "since": 1_000_000, "taken": 0.0 } }),
             serde_json::json!({ "scandal": { "since": 0, "taken": -1.0 } }),
+            serde_json::json!({ "trial": { "since": 1_000_000, "claim": 1.0 } }),
+            serde_json::json!({ "trial": { "since": 0, "claim": -1.0 } }),
+            serde_json::json!({ "judgment": { "tick": 1_000_000 } }),
+            serde_json::json!({ "last": { "tick": 0, "end": "forgotten", "missing": 1.0 } }),
         ] {
             assert_eq!(
                 town(&wrong).err(),

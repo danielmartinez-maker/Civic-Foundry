@@ -26,11 +26,13 @@ use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
 use prism_city::rent_limit::Rise;
+use prism_city::rescue::Condition;
 use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::tariffs::SocialTariff;
+use prism_city::taxis::Licenses;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
@@ -290,7 +292,13 @@ fn plan_festival(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let park = pick(random, &parks).ok_or("no park")?;
     let date = pick(random, &days(city.tick)).ok_or("no date")?;
     let price = pick(random, &PRICES).ok_or("no price")?;
+    if city.festivals().planned().is_some() && price == 20 {
+        return city.call_off_festival().map(|_| ()).map_err(refusal);
+    }
     let done = city.plan_festival(park, date, price);
+    if done.is_ok() {
+        city.repeat_festival(price == 5).map_err(refusal)?;
+    }
     done.map(|_| ()).map_err(refusal)
 }
 
@@ -510,7 +518,14 @@ fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 }
 
 fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.pay_family_doctors(random.next_below(2) == 0);
+    let are_paid = random.next_below(2) == 0;
+    city.pay_family_doctors(are_paid);
+    city.build_internet(are_paid);
+    city.license_taxis(match (are_paid, city.tick % 2) {
+        (false, _) => Licenses::None,
+        (true, 0) => Licenses::Few,
+        (true, _) => Licenses::Many,
+    });
     Ok(())
 }
 
@@ -725,6 +740,10 @@ fn watch_city_hall(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
     let is_yes = random.next_below(2) == 0;
     if city.oversight().scandal().is_none() {
         city.pay_auditors(is_yes);
+        // Not each time: most often, there is nobody to take to court.
+        if is_yes && city.trial_offer().is_ok() {
+            return city.sue_for_fraud().map_err(refusal);
+        }
         Ok(())
     } else if is_yes {
         city.admit_fraud().map(|_| ()).map_err(refusal)
@@ -1014,8 +1033,9 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 
 /// What only a city without money can do, or one that the region helped.
 fn use_rescue(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    let result = match random.next_below(3) {
-        0 => city.accept_rescue(),
+    let result = match random.next_below(4) {
+        0 => city.accept_rescue(Condition::Taxes),
+        3 => city.accept_rescue(Condition::Services),
         1 => city.repay_rescue(),
         _ => city.default_on_bonds(),
     };

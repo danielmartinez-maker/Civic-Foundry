@@ -147,7 +147,7 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "City hall",
         "city",
         Some("oversight"),
-        "auditors fraud scandal corruption trust oversight unexplained",
+        "auditors fraud scandal corruption trust oversight unexplained trial court lawyers judges",
     ),
     (
         "Protests",
@@ -493,6 +493,18 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "city",
         Some("family-doctors"),
         "health primary care general practitioner patients clinics",
+    ),
+    (
+        "Taxis",
+        "city",
+        Some("taxis"),
+        "cab ride hailing taxi licenses driver passengers fare without a car",
+    ),
+    (
+        "Fast internet",
+        "city",
+        Some("internet"),
+        "telecom broadband fiber cables network home office remote work offices",
     ),
     (
         "Trees along streets",

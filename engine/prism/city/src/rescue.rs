@@ -3,6 +3,7 @@
 
 use crate::Invalid;
 use prism_domain::compat::city_save::{ByZone, Settlement};
+pub use prism_domain::rescue::Condition;
 use prism_domain::rescue::{SavedRescue, SavedRescueLoan};
 use prism_world::js_math::round;
 
@@ -14,6 +15,8 @@ const LEAST: f64 = 25_000.0;
 const MOST: f64 = 1_000_000.0;
 /// The lowest tax rates while the city owes the region money.
 pub const TAX_FLOOR: f64 = 0.12;
+/// Percent of its usual budget that each department gets at most, if the city chose that.
+pub const SERVICE_CEILING: f64 = 75.0;
 /// The region leaves the city so many months of bills in cash.
 pub const RESERVE_MONTHS: f64 = 2.0;
 /// The part of all other cash that the region takes after a month without a loss.
@@ -59,6 +62,8 @@ pub struct Loan {
     pub granted: f64,
     pub owed: f64,
     pub since: u64,
+    /// What the region wants in return.
+    pub condition: Condition,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -116,6 +121,7 @@ impl Rescue {
             granted: it.granted,
             owed: it.owed,
             since: it.since,
+            condition: it.condition,
         });
         is_valid
             .then_some(Self {
@@ -131,6 +137,7 @@ impl Rescue {
             granted: it.granted,
             owed: it.owed,
             since: it.since,
+            condition: it.condition,
         });
         (*self != Self::default()).then_some(SavedRescue {
             short_months: self.short_months,
@@ -150,6 +157,11 @@ impl Rescue {
 
     pub fn loan(&self) -> Option<&Loan> {
         self.loan.as_ref()
+    }
+
+    /// Tells whether the region wants that now.
+    pub fn demands(&self, condition: Condition) -> bool {
+        self.loan.is_some_and(|it| it.condition == condition)
     }
 
     /// When the city last did not pay its bonds back.
@@ -200,12 +212,13 @@ impl Rescue {
             .ok_or(RescueRefusal::TooSoon(next))
     }
 
-    pub(crate) fn borrow(&mut self, amount: f64, now: u64) {
+    pub(crate) fn borrow(&mut self, amount: f64, condition: Condition, now: u64) {
         let (granted, owed) = self.loan.map_or((0.0, 0.0), |it| (it.granted, it.owed));
         self.loan = Some(Loan {
             granted: granted + amount,
             owed: owed + amount,
             since: now,
+            condition,
         });
         self.short_months = 0;
     }
@@ -263,7 +276,7 @@ mod tests {
 
     fn owing(amount: f64) -> Rescue {
         let mut rescue = Rescue::default();
-        rescue.borrow(amount, 0);
+        rescue.borrow(amount, Condition::Taxes, 0);
         rescue
     }
 
@@ -287,7 +300,7 @@ mod tests {
             rescue.note(&bad);
         }
         assert_eq!(rescue.offer(&bad, NEXT_HELP), Ok(60_000.0));
-        rescue.borrow(60_000.0, NEXT_HELP);
+        rescue.borrow(60_000.0, Condition::Taxes, NEXT_HELP);
         for _ in 0..EMERGENCY_MONTHS {
             rescue.note(&bad);
         }
