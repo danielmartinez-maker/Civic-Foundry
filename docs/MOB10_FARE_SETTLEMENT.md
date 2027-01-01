@@ -4,4 +4,4 @@ In Transit, select **Check fare settlement** to see a sample at the current simu
 
 The panel separately sums positive transit fare revenue in the Treasury's recent cash audit window (at most 128 postings). It identifies a truncated window or a mismatch without assuming how much a prior version posted. The button does not settle fares, and loading or starting another city clears the previous sample.
 
-The existing transit and Treasury owners, current fare policies and save format are unchanged. Integrated transfer entitlements, discount windows and operator splits are future work.
+The existing transit and Treasury owners, current fare policies and save format are unchanged. Integrated transfer entitlements and discount windows are handled by [the fare policy](MOB10_INTEGRATED_FARES.md). Operator splits remain future work.

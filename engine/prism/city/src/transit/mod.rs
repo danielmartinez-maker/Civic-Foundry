@@ -33,6 +33,19 @@ pub use vehicles::{Duty, Vehicle};
 
 const HEADWAYS: [f64; 2] = [20.0, 600.0];
 const FARES: [f64; 2] = [0.0, 20.0];
+/// An onward boarding within 30 ticks of actual preceding alighting qualifies.
+pub const TRANSFER_FARE_WINDOW: u64 = 30;
+
+/// Half the onward posted fare, rounded to the nearest cent before weighting riders.
+pub(crate) fn transfer_fare(fare: f64) -> f64 {
+    round(fare * 50.0) / 100.0
+}
+
+pub(crate) fn transfer_is_current(since: Option<u64>, tick: u64) -> bool {
+    since
+        .and_then(|then| tick.checked_sub(then))
+        .is_some_and(|wait| wait <= TRANSFER_FARE_WINDOW)
+}
 /// People wait at least this long, and for two departures.
 const LEAST_PATIENCE: u64 = 100;
 /// For each cell between two metro stations.
@@ -108,6 +121,7 @@ pub enum StopsRefusal {
 pub struct Transit {
     /// Rises when lines or stops change.
     revision: u64,
+    integrated_fares: bool,
     stops: BTreeMap<StopNumber, Stop>,
     lines: BTreeMap<LineNumber, Line>,
     vehicles: BTreeMap<VehicleNumber, Vehicle>,
@@ -136,6 +150,30 @@ fn tunnel(ends: &[StopNumber]) -> [StopNumber; 2] {
 }
 
 impl Transit {
+    pub fn integrated_fares(&self) -> bool {
+        self.integrated_fares
+    }
+
+    pub(crate) fn set_integrated_fares(&mut self, enabled: bool) {
+        if self.integrated_fares == enabled {
+            return;
+        }
+        self.integrated_fares = enabled;
+        self.revision += 1;
+        if !enabled {
+            // Turning the policy off ends outstanding rights; reenabling cannot revive them.
+            for cohort in self
+                .queues
+                .list
+                .iter_mut()
+                .flat_map(|q| &mut q.cohorts)
+                .chain(self.vehicles.values_mut().flat_map(|v| &mut v.onboard))
+            {
+                cohort.transfer_since = None;
+            }
+        }
+    }
+
     pub fn stops(&self) -> &BTreeMap<StopNumber, Stop> {
         &self.stops
     }
@@ -472,7 +510,10 @@ impl Transit {
         let rides = [&cohort.leg].into_iter().chain(&cohort.transfers);
         let is_valid = rides.into_iter().all(|leg| self.has_leg(leg))
             && cohort.weight.is_finite()
-            && cohort.weight > 0.0;
+            && cohort.weight > 0.0
+            && cohort
+                .transfer_since
+                .is_none_or(|since| self.integrated_fares && since <= cohort.waiting_since);
         if is_valid {
             self.queues.add(cohort);
         }
