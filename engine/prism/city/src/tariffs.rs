@@ -1,6 +1,8 @@
 //! What firms pay for water and sewage, compared to homes. The city sets the price for
 //! homes, and firms pay a multiple of it.
 
+pub use prism_domain::social_tariff::SocialTariff;
+
 /// What the city can choose.
 pub const SHARES: [f64; 3] = [0.5, 1.0, 2.0];
 
@@ -50,12 +52,26 @@ impl FirmShare {
     }
 }
 
-/// What all homes and firms pay each month if every reading is like the last, and firms
-/// pay the price of homes.
+/// What all homes and firms pay each month if every reading is like the last, and everyone
+/// pays the price of homes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Bills {
     pub homes: f64,
+    /// The part of `homes` for households with low incomes.
+    pub low_incomes: f64,
     pub firms: f64,
+}
+
+impl Bills {
+    /// What homes pay if those with low incomes pay less.
+    pub fn of_homes(&self, tariff: SocialTariff) -> f64 {
+        self.homes - self.spared(tariff)
+    }
+
+    /// What households with low incomes do not have to pay.
+    pub fn spared(&self, tariff: SocialTariff) -> f64 {
+        self.low_incomes * (1.0 - tariff.share())
+    }
 }
 
 #[cfg(test)]

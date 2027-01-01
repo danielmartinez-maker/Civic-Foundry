@@ -156,7 +156,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md) |
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
-| Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md) |
+| Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
 | Dirty ground, ground water | `Soil`, `Groundwater` | [Dirty ground](UTL11_PIPES.md), [ground water](ENV03_GROUNDWATER.md) |
 | Air | `Air` in `city/src/air.rs`; `EmissionTax` has the tax | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md) |
 | Footprint, clean power, climate agreement | `Carbon` in `city/src/carbon.rs` | [Carbon](ENV06_CARBON_POLICIES.md), [emissions](#emissions) |

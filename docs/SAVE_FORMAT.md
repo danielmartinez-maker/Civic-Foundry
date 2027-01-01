@@ -152,6 +152,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Utility board.** `utilityBoard` is the tick in which the mayor let a board set the prices of water and sewage, and absent if there is none. A tick after now makes a save invalid. The prices themselves stay in `waterCharges` and `sewageCharges`. See [A board for water prices](INS01_UTILITY_BOARD.md).
 
+<a id="social-tariff"></a>
+
+**Help with water bills.** `socialTariff` is `half` or `free`, and absent if households with low incomes pay as much for water and sewage as others. Another word makes a save invalid. See [Help with water bills](UTL09_SOCIAL_TARIFF.md).
+
 <a id="opening-hours"></a>
 
 **Opening hours.** `openingHours` is `late` or `allNight`, and absent if shops close in the evening. Another word makes a save invalid. See [Opening hours](LIF01_OPENING_HOURS.md).

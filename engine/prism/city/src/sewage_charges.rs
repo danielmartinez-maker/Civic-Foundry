@@ -32,6 +32,8 @@ pub struct SewageCharges {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SewageBill {
     pub monthly: f64,
+    /// What households with low incomes do not have to pay.
+    pub spared: f64,
     /// Share of the collected sewage that somebody pays for. Nobody pays for that of
     /// empty homes and jobs.
     pub paid_share: f64,
