@@ -1,7 +1,9 @@
 //! Things found by what they are called.
 
-use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash};
+use std::hash::{BuildHasher, BuildHasherDefault, Hash};
 use std::sync::Arc;
+
+use super::Quick;
 
 /// How many entries a part has on average before there are twice as many parts.
 const FULL: usize = 16;
@@ -47,7 +49,7 @@ impl<K, V> Lookup<K, V> {
 impl<K: Eq + Hash, V> Lookup<K, V> {
     /// The part that a key belongs in. There must be one.
     fn part_of(&self, key: &K) -> usize {
-        let hash = BuildHasherDefault::<DefaultHasher>::default().hash_one(key);
+        let hash = BuildHasherDefault::<Quick>::default().hash_one(key);
         hash as usize & (self.parts.len() - 1)
     }
 

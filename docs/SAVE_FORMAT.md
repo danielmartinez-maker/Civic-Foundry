@@ -9,6 +9,8 @@ New saves carry two markers:
 
 The rest is the city data that Save V34 held, with new optional fields, and with `residents` instead of five older fields. Players never see the format number.
 
+**Council bond vote.** Format 2 may include top-level `councilBondVote` containing integer `tick`, `eligible`, `yes`, and `no`. Absence means no motion this term. The vote must belong to the current defeated election, no later than the save tick; eligible is at least 100 and within the safe integer range, and the nonzero sum of ballots cannot exceed eligible. Null, unknown fields, and records outside that term are rejected. No derived seats are stored and no version bump is necessary.
+
 **Road construction budget.** In format 2 only, optional `treasury.roadAppropriation` contains `limitCents` (0 to 10,000,000,000 inclusive), `spentCents` (0 to the limit) and a zero-based accounting `period` (no later than `clock.tick / 50`, rounded down). All three are integers; null is invalid. A previous period's spending is ignored for the current allowance. Absent means no cap; the ordinary cash journal and starting balance are unchanged. See [Road construction budget](GOV01_ROAD_APPROPRIATION.md).
 
 | File                                                      | Result                                                                                                                                          |
@@ -1263,6 +1265,8 @@ Older formats retain their explicit serializers/hydrators for migration tests an
 Housing follows the same progressive rule at the V7 link. Saves before V7 carry no housing placements (the housing system did not exist), so `hydrateCoreV7` seeds them fresh for such saves: `HousingRelocationSystem.initialize` places the saved aggregate population into the current tenure options, and the V20 link then forms households from those placements as new arrivals of their band. Seeded totals are conserved — housed plus unplaced residents equal the saved population, and household people equal the housed residents — but the per-building band/tenure split is the fresh seed placement, not a recovered history: drift a native run accumulates after its own first placement is not encoded in a pre-V7 save and cannot be reconstructed from it. The version-pinned `hydrateCoreV6` envelope reader alone does not seed: it returns the V6-era core with housing uninitialized (no placements, cohorts or derived people) until the first tick-time housing sync, because seeding is the V7 migration link's step. Production loads go through `hydrateCore` and therefore always pass that link.
 
 ## Derived and non-persisted state
+
+The [stormwater detention preview](UTL01_STORMWATER_DETENTION.md) reads the current ground, drainage and seal mask. A proposal, its result, and the chosen capacity are not city state. There is no save field, migration or replay command.
 
 V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
