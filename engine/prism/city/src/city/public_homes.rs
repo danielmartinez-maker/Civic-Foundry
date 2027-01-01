@@ -130,6 +130,7 @@ mod tests {
     use super::*;
     use crate::city::Cleared;
     use crate::homes::{Band, Tenure};
+    use crate::people::Household;
     use crate::public_homes::RENT;
 
     fn save(city: &City) -> Vec<u8> {
@@ -162,15 +163,19 @@ mod tests {
         assert!(cells.any(|(x, y)| city.place_shelter(x, y).is_ok()));
         let shelter = city.shelters().list().next().unwrap().0;
         city.set_shelter_beds(shelter, 80).unwrap();
-        let mut homes = city.buildings().on_lots().iter();
-        let home = homes.find(|(_, it)| it.definition.zone == ZoneKind::Residential);
-        let lot = *home.unwrap().0;
         loop {
-            // In some months, too many of them find another home.
-            let mut without = city.clone();
-            without.tear_down(lot).unwrap();
-            if without.households().homeless() > 5.0 {
-                return (without, lot);
+            // In some months, too many of them find another home, or they earn too much for
+            // homes of the city.
+            let homes = city.buildings().on_lots().iter();
+            let homes = homes.filter(|(_, it)| it.definition.zone == ZoneKind::Residential);
+            for &lot in homes.map(|(lot, _)| lot) {
+                let mut without = city.clone();
+                without.tear_down(lot).unwrap();
+                let is_poor = |it: &Household| it.home().is_some() || it.band == Band::Lower;
+                let are_poor = without.households().enumerate().all(|it| is_poor(it.1));
+                if are_poor && without.households().homeless() > 5.0 {
+                    return (without, lot);
+                }
             }
             months(&mut city, 1);
             assert!(city.tick < 5_000, "all find another home");
@@ -253,10 +258,15 @@ mod tests {
                 break;
             }
             assert!(month < 8, "{waiting} of {homeless} still wait");
+            let next = city.households().next_household;
             months(&mut city, 1);
-            // Others can get homes that are too small for those who wait.
-            let still_wait = city.households().homeless() >= f64::max(1.0, waiting);
-            let came_first = still_wait && city.population() > before + 1.0;
+            // Others only get homes that are too small for those who wait.
+            let all = || city.households().enumerate().map(|(_, it)| it);
+            let waiting = all().filter(|it| it.home().is_none());
+            let smallest = waiting.map(|it| it.members.len()).min();
+            let new = all().filter(|it| it.number >= next && it.home().is_some());
+            let largest = new.map(|it| it.members.len()).max();
+            let came_first = smallest.is_some_and(|size| largest >= Some(size));
             assert!(!came_first, "others came first");
         }
         // They got homes, and did not just leave.
@@ -267,7 +277,8 @@ mod tests {
     #[test]
     fn empty_homes_of_the_city_bring_nobody_to_it() {
         let (mut city, _) = town();
-        // Nobody waits for a home any more.
+        // Those who wait for a home leave.
+        city.households.flow = -(city.households().homeless() as i64);
         let shelter = city.shelters().list().next().unwrap().0;
         city.tear_down(shelter).unwrap();
         months(&mut city, 1);

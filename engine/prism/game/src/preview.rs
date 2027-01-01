@@ -7,6 +7,7 @@ use prism_city::city::City;
 use prism_city::signals::Control;
 use prism_city::zones::{ZoneKind, Zoning};
 
+use crate::inspect::firm_moves;
 use crate::numbers::whole;
 use crate::panels::rows::money;
 use crate::tools::{self, Tool, ToolSpec};
@@ -144,7 +145,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let parts = parts.into_iter().filter(|it| it.0 > 0.0);
             let parts = parts.map(|(amount, what)| format!(", {} for {what}", money(amount)));
             let parts: String = parts.collect();
-            format!("Remove {}{parts}", removed(before, after, at))
+            let firm = firm_moves::in_short(before, at)
+                .filter(|_| !after.buildings().on_lots().contains_key(&at));
+            let firm = firm.map_or_else(String::new, |it| format!(", {it}"));
+            format!("Remove {}{firm}{parts}", removed(before, after, at))
         }
         _ => label.to_owned(),
     }

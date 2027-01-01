@@ -9,6 +9,7 @@ use prism_city::economy::stocks::COMMODITIES;
 use prism_city::economy::{FirmReport, SupplierReport};
 use prism_domain::economy::{Commodity, FirmKind, FirmStatus, PartnerKind};
 
+use super::firm_moves;
 use crate::numbers::{fixed, whole};
 use crate::panels::economy::sector_name;
 use crate::panels::{clusters, emission_tax};
@@ -50,6 +51,7 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
         }
     }
     lines.extend(clusters::at(city, firm));
+    lines.extend(firm_moves::outlook(city, cell));
     lines.push(capacity(firm));
     if firm.is_open() && firm.kind != FirmKind::Office {
         let activity = match firm.kind {

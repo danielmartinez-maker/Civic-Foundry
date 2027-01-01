@@ -201,6 +201,7 @@ mod family_allowance;
 pub mod family_doctors;
 mod features;
 mod festivals;
+mod firm_moves;
 mod flood_insurance;
 mod floods;
 mod flu;
@@ -1301,9 +1302,11 @@ impl City {
         })
     }
 
-    /// Closes the firm of a building that is gone. Its workers look for other work.
-    fn close_firm(&mut self, cell: usize) {
-        self.economy.forget_building(cell, self.tick);
+    /// The firm of a building that is gone moves or closes. If it closes, its workers look for
+    /// other work.
+    fn remove_firm(&mut self, cell: usize) {
+        let sites = self.sites_for_firms();
+        self.economy.leave_building(cell, self.tick, &sites);
         let economy = &self.economy;
         self.households
             .dismiss(self.tick, |firm| !economy.is_open(firm));
@@ -1329,7 +1332,7 @@ impl City {
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(&mut self.households, cell);
-        self.close_firm(cell);
+        self.remove_firm(cell);
         let ended = self.developers.abandon(cell);
         let was_unfinished = removed.status == LotBuildingStatus::Construction;
         self.property.end_projects(
@@ -2304,6 +2307,7 @@ impl City {
                 .market_rent_multiplier;
             let address = Address::new(site.cell, width);
             let premium = self.property.home_market.rent_premium(address);
+            let access = self.access.get(&site.cell);
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
@@ -2317,6 +2321,8 @@ impl City {
                     service_quality: lot.service_quality,
                     neighborhood_quality: lot.neighborhood_quality,
                     utility_ratio: lot.utility_ratio,
+                    schools: access.map(|it| it.education),
+                    clinics: access.map(|it| it.healthcare),
                 },
             };
             Some((address, site.definition, quote))
