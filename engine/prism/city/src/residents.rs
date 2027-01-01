@@ -2,7 +2,7 @@
 //! knows who lives where; this only decides who moves.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::households::Relocations;
 use prism_world::js_math::clamp01;
@@ -128,6 +128,29 @@ struct Round {
     moved_in: BTreeMap<Address, f64>,
     moved_out: BTreeMap<Address, f64>,
     displaced_from: BTreeMap<Address, f64>,
+    stress_moved: f64,
+}
+
+/// Current observations for this round only. An unobserved destination is not assumed
+/// to have lower stress. The city's existing Leaving owner identifies sustained stress.
+pub(crate) struct StressRelocation {
+    pub(crate) eligible: BTreeSet<usize>,
+    pub(crate) shares: BTreeMap<usize, f64>,
+}
+
+impl StressRelocation {
+    fn accepts(&self, from: Home, offer: &Offer) -> bool {
+        let source = from.address.cell;
+        let destination = offer.address.cell;
+        source != destination
+            && offer.tenure == from.tenure
+            && !offer.burdens(from.band)
+            && self
+                .shares
+                .get(&source)
+                .zip(self.shares.get(&destination))
+                .is_some_and(|(&before, &after)| after + 0.1 <= before)
+    }
 }
 
 /// How residents are brought in line with the homes.
@@ -174,6 +197,12 @@ impl Residents {
         self.totals
     }
 
+    /// Successful priority moves in the latest ordinary relocation round, not a forecast.
+    /// Like other round-only observations this resets on load.
+    pub fn stress_priority_moved(&self) -> f64 {
+        self.latest.stress_moved
+    }
+
     /// How things were after the last round.
     pub fn report(&self) -> &HousingReport {
         &self.report
@@ -192,9 +221,20 @@ impl Residents {
         moves: Moves,
         tick: u64,
     ) {
+        self.settle_with_stress(households, market, moves, tick, None);
+    }
+
+    pub(crate) fn settle_with_stress(
+        &mut self,
+        households: &mut Households,
+        market: &Market,
+        moves: Moves,
+        tick: u64,
+        priority: Option<&StressRelocation>,
+    ) {
         let are_new = std::mem::take(&mut households.are_new);
         if moves != Moves::IfNeeded || are_new {
-            self.run_round(households, market, moves == Moves::Free, tick);
+            self.run_round(households, market, moves == Moves::Free, tick, priority);
         }
         self.recount(households, market);
     }
@@ -205,7 +245,20 @@ impl Residents {
         market: &Market,
         is_free: bool,
         tick: u64,
+        priority: Option<&StressRelocation>,
     ) {
+        // Record who was housed at the source before anyone moves. A newcomer or
+        // a household placed after loss of a home must not receive priority again.
+        let originals: BTreeMap<_, _> =
+            priority
+                .filter(|_| is_free)
+                .map_or_else(BTreeMap::new, |policy| {
+                    households
+                        .at_home()
+                        .filter(|(home, _)| policy.eligible.contains(&home.address.cell))
+                        .map(|(home, household)| (household.number, home))
+                        .collect()
+                });
         let mut round = std::mem::take(&mut self.pending);
         let housed_before = households.people() - households.homeless();
         vacate(households, market);
@@ -223,7 +276,14 @@ impl Residents {
         let moved = flee_costs(households, settled, &mut vacancies, &mut round);
         if is_free {
             let budget = housed_before * CHOOSY_SHARE;
-            move_by_choice(households, &moved, budget, &mut vacancies, &mut round);
+            move_by_choice(
+                households,
+                &moved,
+                budget,
+                &mut vacancies,
+                &mut round,
+                priority.map(|policy| (policy, &originals)),
+            );
         }
 
         self.totals.moved += round.moved;
@@ -676,6 +736,7 @@ fn move_by_choice(
     budget: f64,
     vacancies: &mut Vacancies,
     round: &mut Round,
+    priority: Option<(&StressRelocation, &BTreeMap<u32, Home>)>,
 ) {
     let market = vacancies.market;
     let mut unhappy: Vec<_> = households
@@ -685,9 +746,44 @@ fn move_by_choice(
         .collect();
     unhappy.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut budget = budget;
+    let mut prioritized = BTreeSet::new();
+    if let Some((policy, originals)) = priority {
+        // Compete for exactly the same discretionary budget, in existing score order.
+        for &(score, at) in &unhappy {
+            if budget <= 0.0 {
+                break;
+            }
+            let Some(household) = households.at(at) else {
+                continue;
+            };
+            let Some(from) = household.home() else {
+                continue;
+            };
+            if originals.get(&household.number) != Some(&from) {
+                continue;
+            }
+            let is_better = |other: f64| other + ALIKE >= score + WORTH_MOVING;
+            if move_to_better_where(
+                households,
+                at,
+                is_better,
+                |offer| policy.accepts(from, offer),
+                vacancies,
+                round,
+            ) {
+                let size = households.at(at).map_or(0.0, Household::size);
+                round.stress_moved += size;
+                budget -= size;
+                prioritized.insert(at);
+            }
+        }
+    }
     for (score, at) in unhappy {
         if budget <= 0.0 {
             break;
+        }
+        if prioritized.contains(&at) {
+            continue;
         }
         let is_better = |other: f64| other + ALIKE >= score + WORTH_MOVING;
         if move_to_better(households, at, is_better, vacancies, round) {
@@ -704,6 +800,17 @@ fn move_to_better(
     vacancies: &mut Vacancies,
     round: &mut Round,
 ) -> bool {
+    move_to_better_where(households, at, is_better, |_| true, vacancies, round)
+}
+
+fn move_to_better_where(
+    households: &mut Households,
+    at: usize,
+    is_better: impl Fn(f64) -> bool,
+    accepts: impl Fn(&Offer) -> bool,
+    vacancies: &mut Vacancies,
+    round: &mut Round,
+) -> bool {
     let Some(household) = households.at(at) else {
         return false;
     };
@@ -712,7 +819,7 @@ fn move_to_better(
         return false;
     };
     // The home itself is not better, so nobody moves to where they are.
-    let Some(found) = vacancies.best(who, is_better, |_| true) else {
+    let Some(found) = vacancies.best(who, is_better, accepts) else {
         return false;
     };
     let size = household.size();
@@ -1217,6 +1324,131 @@ mod tests {
             let home = households.find(number).unwrap().home().unwrap();
             assert_eq!(home.address.cell != cell, moves, "{cell} {ages:?}");
         }
+    }
+
+    #[test]
+    fn soc04_stress_priority_uses_the_existing_discretionary_round() {
+        let market = schools_or_clinics();
+        let mut households = Households::new(9);
+        let senior = households.add_household(Some(home(1, Band::Lower, Tenure::Renter)), &[70]);
+        let family =
+            households.add_household(Some(home(2, Band::Lower, Tenure::Renter)), &[35, 34, 8]);
+        let original = households.clone();
+        let mut old = households.clone();
+        let mut ordinary = Residents::default();
+        ordinary.settle(&mut old, &market, Moves::Free, 50);
+        assert_eq!(old.find(senior).unwrap().home().unwrap().address.cell, 2);
+        assert_eq!(old.find(family).unwrap().home().unwrap().address.cell, 2);
+        let priority = StressRelocation {
+            eligible: [2].into_iter().collect(),
+            shares: [(1, 0.1), (2, 0.8)].into_iter().collect(),
+        };
+        let mut operated = Residents::default();
+        operated.settle_with_stress(&mut households, &market, Moves::Free, 50, Some(&priority));
+        assert_eq!(
+            households
+                .find(family)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            1
+        );
+        assert_eq!(
+            households
+                .find(senior)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            1
+        );
+        assert_eq!(operated.stress_priority_moved(), 3.0);
+        assert_eq!(operated.totals().moved, 3.0);
+        assert_eq!(households.people(), original.people());
+        assert_eq!(households.homeless(), original.homeless());
+        check(&households, &market);
+
+        let unknown = StressRelocation {
+            eligible: [2].into_iter().collect(),
+            shares: [(2, 0.8)].into_iter().collect(),
+        };
+        let mut no_measurement = original.clone();
+        let mut outcome = Residents::default();
+        outcome.settle_with_stress(
+            &mut no_measurement,
+            &market,
+            Moves::Free,
+            50,
+            Some(&unknown),
+        );
+        assert_eq!(outcome.stress_priority_moved(), 0.0);
+        assert_eq!(
+            no_measurement.find(family).unwrap().home(),
+            old.find(family).unwrap().home()
+        );
+        assert_eq!(
+            no_measurement.find(senior).unwrap().home(),
+            old.find(senior).unwrap().home()
+        );
+
+        let mut forced = original;
+        let mut outcome = Residents::default();
+        outcome.settle_with_stress(&mut forced, &market, Moves::Forced, 50, Some(&priority));
+        assert_eq!(outcome.stress_priority_moved(), 0.0);
+        assert_eq!(forced.find(family).unwrap().home().unwrap().address.cell, 2);
+        assert_eq!(forced.find(senior).unwrap().home().unwrap().address.cell, 1);
+    }
+
+    #[test]
+    fn soc04_stress_priority_refuses_full_or_unaffordable_destinations() {
+        let small_market = schools_or_clinics();
+        let source = home(2, Band::Lower, Tenure::Renter);
+        let target = home(1, Band::Lower, Tenure::Renter);
+        let priority = StressRelocation {
+            eligible: [2].into_iter().collect(),
+            shares: [(1, 0.1), (2, 0.8)].into_iter().collect(),
+        };
+        let mut households = Households::new(9);
+        let family = households.add_household(Some(source), &[35, 34, 8]);
+        let offer = small_market.offer(target.address, target.tenure).unwrap();
+        assert!(priority.accepts(source, offer));
+        for _ in 0..offer.capacity as usize {
+            households.add_household(Some(target), &[40]);
+        }
+        let before = households.people();
+        let mut residents = Residents::default();
+        residents.settle_with_stress(
+            &mut households,
+            &small_market,
+            Moves::Free,
+            50,
+            Some(&priority),
+        );
+        assert_eq!(residents.stress_priority_moved(), 0.0);
+        assert_eq!(households.people(), before);
+        check(&households, &small_market);
+        assert_eq!(households.find(family).unwrap().size(), 3.0);
+
+        let expensive = market(&[(1, 2000.0), (2, 300.0)]);
+        let target = expensive.offer(target.address, target.tenure).unwrap();
+        assert!(target.burdens(source.band));
+        assert!(!priority.accepts(source, target));
+        let mut households = Households::new(9);
+        households.add_household(Some(source), &[35, 34, 8]);
+        households.add_household(Some(home(1, Band::Upper, Tenure::Renter)), &[40]);
+        let mut residents = Residents::default();
+        residents.settle_with_stress(
+            &mut households,
+            &expensive,
+            Moves::Free,
+            50,
+            Some(&priority),
+        );
+        assert_eq!(residents.stress_priority_moved(), 0.0);
+        check(&households, &expensive);
     }
 
     #[test]

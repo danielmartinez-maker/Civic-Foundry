@@ -472,6 +472,9 @@ pub const SETTINGS: &[Setting] = &[
         |city| city.family_doctors().specialist_referrals(), City::choose_specialist_referrals,
         "none" = false, "Family doctors no longer refer patients to hospital specialists.";
         "offered" = true, "Family doctors can now refer patients to hospital specialists.";),
+    setting!("stress-relocation", "Voluntary stress relocation", |city| city.departures().stress_relocation(), City::choose_stress_relocation,
+        "none" = false, "Ordinary voluntary move priority restored.";
+        "priority" = true, "Chronically stressed homes receive priority in voluntary moves.";),
     setting!("counselors", "Counselors", |city| city.counselors().is_paid(), City::pay_counselors,
         "none" = false; "offered" = true;
         says |city| counselors::chosen(city.counselors().is_paid())),

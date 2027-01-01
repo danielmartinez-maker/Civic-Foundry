@@ -206,3 +206,5 @@ it checks direct and cancelled feeders, invalid settings and saves, counter
 subset, and both line orders. Run python tests/smoke/rust_timed_metro_connection_smoke.py
 against built or packaged game contents at both viewport sizes for the real
 UI control, fare and hold readings, reload, disabled surface mode and Inspector.
+
+Stress relocation: `cargo test -p prism-city soc04_stress` covers real market priority competition, whole-household capacity, affordability, unknown destinations, existing forced-round precedence, optional save validation and exact continuation. `python tests/smoke/rust_stress_relocation_smoke.py` verifies the Housing control, measured status, exact undo/redo and 50-tick continuation in two viewports.

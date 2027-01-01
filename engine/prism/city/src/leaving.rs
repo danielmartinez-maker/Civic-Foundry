@@ -23,6 +23,7 @@ pub struct Leaving {
     /// The part of a person who will leave next, as only whole people do.
     due: f64,
     left: Vec<Left>,
+    stress_relocation: bool,
 }
 
 impl Leaving {
@@ -36,6 +37,7 @@ impl Leaving {
             buildings,
             due,
             left,
+            stress_relocation,
         }) = saved
         else {
             return Ok(Self::default());
@@ -49,7 +51,7 @@ impl Leaving {
             let is_recent = it.tick <= now && it.tick.saturating_add(YEAR) > now;
             is_recent && it.tick > 0 && it.tick.is_multiple_of(TICKS_PER_MONTH) && it.people > 0
         });
-        let is_empty = buildings.is_empty() && left.is_empty() && due == 0.0;
+        let is_empty = buildings.is_empty() && left.is_empty() && due == 0.0 && !stress_relocation;
         if !is_sorted || !are_buildings || !have_left || !(0.0..1.0).contains(&due) || is_empty {
             return Err(Invalid("leaving"));
         }
@@ -57,6 +59,7 @@ impl Leaving {
             buildings: buildings.iter().map(|it| (it.cell, it.months)).collect(),
             due,
             left,
+            stress_relocation,
         })
     }
 
@@ -67,8 +70,17 @@ impl Leaving {
             buildings: buildings.collect(),
             due: self.due,
             left: self.last_year(now).copied().collect(),
+            stress_relocation: self.stress_relocation,
         };
         (saved != SavedLeaving::default()).then_some(saved)
+    }
+
+    pub fn stress_relocation(&self) -> bool {
+        self.stress_relocation
+    }
+
+    pub(crate) fn choose_stress_relocation(&mut self, enabled: bool) {
+        self.stress_relocation = enabled;
     }
 
     /// Who left in the year up to a tick, the first month first.

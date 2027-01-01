@@ -276,6 +276,7 @@ edits! {
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    ChooseStressRelocation choose_stress_relocation do_choose_stress_relocation(enabled: bool) -> ();
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
     PayMedicines pay_medicines do_pay_medicines(are_paid: bool) -> ();
