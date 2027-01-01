@@ -1,6 +1,6 @@
 //! Transit vehicles on their runs. A run goes to the end of the line and back.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_domain::transit::{Direction, TransitMode};
@@ -26,6 +26,31 @@ const LONGEST_HOLD: f64 = 12.0;
 const PARTLY_FREE: f64 = 0.35;
 const METRO_TICKS_PER_CELL: usize = 5;
 const SHORTEST_METRO_RIDE: usize = 10;
+
+/// Tick-local snapshot of compatible in-flight metro feeders at receiving platforms.
+/// Entries are consumed only when a receiver really allocates extra dwell. This
+/// avoids holding two simultaneous trains for the same feeder.
+type ConnectionKey = (LineNumber, StopNumber, Direction);
+struct Connections(BTreeMap<ConnectionKey, BTreeSet<u64>>);
+
+impl Connections {
+    fn extra(&mut self, platform: Platform, wait: u64, limit: u64) -> u64 {
+        let key = (platform.line, platform.stop, platform.direction);
+        let extra = self.0.get(&key).and_then(|arrivals| {
+            arrivals
+                .iter()
+                .filter_map(|&eta| eta.checked_sub(wait))
+                .filter(|&needed| needed > 0 && needed <= limit)
+                .max()
+        });
+        if let Some(extra) = extra {
+            self.0.remove(&key);
+            extra
+        } else {
+            0
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Duty {
@@ -209,6 +234,9 @@ impl Transit {
         let numbers: Vec<_> = self.vehicles.keys().copied().collect();
         // Everyone gets off first, so that all can change to any vehicle.
         let mut arrived = HashSet::new();
+        // Only opt-in receiving arrivals are collected; the default path
+        // allocates no extra vector contents and performs no feeder scan.
+        let mut receivers = Vec::new();
         for &number in &numbers {
             let vehicle = &self.vehicles[&number];
             let is_closed = matches!(
@@ -223,10 +251,16 @@ impl Transit {
             }
             let vehicle = self.vehicles.remove(&number).expect("it was just there");
             if let Some(vehicle) = self.open_doors(vehicle, tick) {
+                if self.lines[&vehicle.line].connection_hold_ticks > 0 {
+                    receivers.push(number);
+                }
                 self.vehicles.insert(number, vehicle);
                 arrived.insert(number);
             }
         }
+        // Snapshot after all arrivals have alighted and before any movement this tick.
+        // No earlier vehicle can make a later receiver see a shorter tunnel ETA.
+        let mut connections = self.connections(&receivers);
         // How many more people can board at each stop.
         let mut room = HashMap::new();
         for number in numbers {
@@ -234,9 +268,85 @@ impl Transit {
                 continue;
             };
             let has_arrived = arrived.contains(&number);
-            if let Some(vehicle) = self.move_on(vehicle, has_arrived, &mut room, streets, tick) {
+            if let Some(vehicle) = self.move_on(
+                vehicle,
+                has_arrived,
+                &mut room,
+                streets,
+                tick,
+                &mut connections,
+            ) {
                 self.vehicles.insert(number, vehicle);
             }
+        }
+    }
+
+    /// Snapshot only platforms with a newly arrived receiving metro. With the
+    /// default-off setting there is no feeder/occupant scan.
+    fn connections(&self, receivers: &[VehicleNumber]) -> Connections {
+        let mut targets: BTreeMap<ConnectionKey, BTreeSet<u64>> = BTreeMap::new();
+        // Receivers were collected from the sorted vehicle names.
+        for number in receivers {
+            let receiver = &self.vehicles[number];
+            let line = &self.lines[&receiver.line];
+            if line.connection_hold_ticks > 0 && line.mode == TransitMode::Metro {
+                let key = (receiver.line, line.stops[receiver.stop], receiver.direction);
+                targets.entry(key).or_default();
+            }
+        }
+        if targets.is_empty() {
+            return Connections(targets);
+        }
+        for feeder in self.vehicles.values() {
+            let Duty::Tunnel(eta) = feeder.duty else {
+                continue;
+            };
+            // No receiving train could legitimately wait this long.
+            let latest = modes::mode(TransitMode::Metro).dwell + LONGEST_HOLD as u64 + 20;
+            if !self.runs(feeder.line) || eta == 0 || eta > latest {
+                continue;
+            }
+            let from = &self.lines[&feeder.line];
+            let Some(stop) = feeder.next_stop().and_then(|at| from.stops.get(at)) else {
+                continue;
+            };
+            for cohort in &feeder.onboard {
+                let Some(leg) = cohort.transfers.first() else {
+                    continue;
+                };
+                if cohort.leg.alighting != *stop
+                    || leg.boarding != *stop
+                    || leg.line == feeder.line
+                    || leg.alighting == *stop
+                {
+                    continue;
+                }
+                let key = (leg.line, *stop, leg.direction);
+                let Some(windows) = targets.get_mut(&key) else {
+                    continue;
+                };
+                if self.connection_leg_is_possible(leg) {
+                    windows.insert(eta);
+                }
+            }
+        }
+        Connections(targets)
+    }
+
+    /// The receiver actually serves this onward stop in the cohort's direction.
+    /// A stale or impossible leg cannot make a train wait.
+    fn connection_leg_is_possible(&self, leg: &super::Leg) -> bool {
+        let Some(line) = self.lines.get(&leg.line) else {
+            return false;
+        };
+        let positions =
+            [leg.boarding, leg.alighting].map(|stop| line.stops.iter().position(|&at| at == stop));
+        match positions {
+            [Some(from), Some(to)] => match leg.direction {
+                Direction::Forward => from < to,
+                Direction::Reverse => from > to,
+            },
+            _ => false,
         }
     }
 
@@ -290,6 +400,7 @@ impl Transit {
         room: &mut HashMap<StopNumber, f64>,
         streets: &Streets,
         tick: u64,
+        connections: &mut Connections,
     ) -> Option<Vehicle> {
         vehicle.in_service += 1;
         let line = &self.lines[&vehicle.line];
@@ -329,8 +440,19 @@ impl Transit {
             .entry(platform.stop)
             .or_insert(modes::stop(kind).boardings);
         *room = f64::max(0.0, *room - self.board(&mut vehicle, platform, *room, tick));
+        // The existing shared boarding budget and FIFO have already filled
+        // current seats. Allocate only the extra time needed beyond ordinary
+        // dwell and the existing same-line bunching hold, once on arrival.
+        let extra = if let Duty::Stopped { wait, .. } = vehicle.duty
+            && has_arrived
+            && vehicle.free_seats() > 0.0
+        {
+            self.connection_hold(platform, wait.saturating_add(hold), connections)
+        } else {
+            0
+        };
         if let Duty::Stopped { wait, .. } = &mut vehicle.duty {
-            *wait += hold;
+            *wait += hold + extra;
             if *wait > 0 {
                 *wait -= 1;
                 return Some(vehicle);
@@ -343,6 +465,27 @@ impl Transit {
         let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
         line.schedule.left_behind_weight += self.queues.waiting(platform);
         Some(vehicle)
+    }
+
+    fn connection_hold(
+        &mut self,
+        platform: Platform,
+        wait: u64,
+        connections: &mut Connections,
+    ) -> u64 {
+        let line = self
+            .lines
+            .get_mut(&platform.line)
+            .expect("the line is there");
+        let limit = line.connection_hold_ticks;
+        if limit == 0 {
+            return 0;
+        }
+        let extra = connections.extra(platform, wait, limit);
+        line.schedule.hold_ticks = line.schedule.hold_ticks.saturating_add(extra);
+        line.schedule.connection_hold_ticks =
+            line.schedule.connection_hold_ticks.saturating_add(extra);
+        extra
     }
 
     /// Notes an arrival, and returns how long to wait for the one ahead to get away.
@@ -664,6 +807,33 @@ impl Streets<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_connection_window_is_bounded_directional_and_consumed_once() {
+        let line = LineNumber::new(1);
+        let stop = StopNumber::new(2);
+        let platform = Platform {
+            line,
+            stop,
+            direction: Direction::Forward,
+        };
+        let key = (line, stop, Direction::Forward);
+        let mut windows = Connections(BTreeMap::from([(key, BTreeSet::from([7, 12, 17, 22, 24]))]));
+        assert_eq!(
+            windows.extra(
+                Platform {
+                    direction: Direction::Reverse,
+                    ..platform
+                },
+                12,
+                10
+            ),
+            0
+        );
+        assert_eq!(windows.extra(platform, 12, 4), 0);
+        assert_eq!(windows.extra(platform, 12, 10), 10);
+        assert_eq!(windows.extra(platform, 12, 10), 0);
+    }
 
     #[test]
     fn integrated_fares_only_renews_a_ticket_after_a_real_normal_ride() {

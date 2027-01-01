@@ -861,6 +861,16 @@
           <span>Line running</span>
         </label>
         <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
+        <h3>Timed metro connections</h3>
+        <label class="field-row"><span>Maximum extra dwell</span>
+          <select data-transit-connection-hold data-testid="transit-connection-hold" aria-describedby="transit-connection-hold-help" disabled>
+            <option value="0">Off</option><option value="5">5 ticks</option>
+            <option value="10">10 ticks</option><option value="20">20 ticks</option>
+          </select>
+        </label>
+        <p class="legend" id="transit-connection-hold-help">On arrival, a metro train with spare seats may wait for actual riders already in a compatible inbound metro tunnel. Only extra dwell needed within the selected limit is added once; no guaranteed connection, extra train or fare entitlement is created. Surface lines are not supported.</p>
+        <button class="action-btn" type="button" data-action="apply-transit-connection-hold" data-testid="apply-transit-connection-hold" disabled>Apply timed connection setting</button>
+        <p data-transit-connection-hold-status data-testid="transit-connection-hold-status" role="status"></p>
         <button class="action-btn ghost" data-action="delete-transit-line" data-testid="delete-transit-line" disabled>Delete line</button>
         <div class="transit-inspect-actions">
           <button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button>
@@ -1042,6 +1052,16 @@
           <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-label="Voluntary stress relocation">
+            <h3>Voluntary stress relocation</h3>
+            <label class="field-row"><span>Move priority</span>
+              <select data-stress-relocation data-testid="stress-relocation" aria-describedby="stress-relocation-help">
+                <option value="none">Ordinary priority (default)</option>
+                <option value="priority">Prefer chronically stressed homes</option>
+              </select>
+            </label>
+            <p class="legend" id="stress-relocation-help">Uses the existing voluntary move allowance. A household may move first only to a better, affordable home of the same tenure with room for everyone, where measured building stress is at least 10 percentage points lower. Empty or unmeasured destinations do not receive priority. Forced moves and people without homes retain their existing precedence. No additional city spending.</p>
+          </section>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
           <details data-testid="contractor-dispatch" data-crew-dispatch class="economy-summary">
             <summary>Contractor dispatch calendar</summary>
@@ -1624,6 +1644,7 @@
         </div>
         <button type="button" class="plate-btn undo" data-do="undo" data-testid="undo" aria-label="Nothing to undo (Ctrl+Z)" data-tooltip="Nothing to undo (Ctrl+Z)" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4L3 9l5 5"/><path d="M3 9h11a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
         <button type="button" class="plate-btn undo" data-do="redo" data-testid="redo" aria-label="Nothing to redo (Ctrl+Y)" data-tooltip="Nothing to redo (Ctrl+Y)" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 4l5 5-5 5"/><path d="M21 9H10a6 6 0 0 0 0 12h3"/></svg>Redo</button>
+        <button type="button" class="plate-btn undo" data-do="action-history" aria-label="Action history" aria-haspopup="dialog" data-tooltip="Review the edits you can undo or redo"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>History</button>
       </div>
       <div class="build-bar plate">
         <div class="tool-group" data-group="inspect">
@@ -1782,6 +1803,14 @@
     </section>
   </main>
 </div>
+<dialog id="action-history" aria-labelledby="action-history-title" aria-describedby="action-history-help">
+  <header>
+    <h2 id="action-history-title">Action history</h2>
+    <button type="button" class="plate-btn" data-do="close-action-history" autofocus>Close</button>
+  </header>
+  <p id="action-history-help">Choose an edit to restore the whole city to that checkpoint. This includes its clock and treasury, and every edit before the checkpoint. Time stands still while you choose.</p>
+  <div data-action-history-entries></div>
+</dialog>
 <dialog id="keys" aria-labelledby="keys-title">
   <header>
     <h2 id="keys-title">Keys</h2>

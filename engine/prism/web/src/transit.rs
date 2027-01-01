@@ -21,6 +21,7 @@ const HEADWAY: &str = "[data-transit-headway]";
 const FARE: &str = "[data-transit-fare]";
 const FLEET: &str = "[data-transit-fleet]";
 const ENABLED: &str = "[data-transit-enabled]";
+const CONNECTION_HOLD: &str = "[data-transit-connection-hold]";
 
 fn mode(name: &str) -> TransitMode {
     match name {
@@ -79,6 +80,19 @@ impl App {
             box_.set_checked(form.is_enabled);
         }
         let line = chosen_line();
+        let selected = line.and_then(|number| self.city.transit().lines().get(&number));
+        let is_metro = selected.is_some_and(|it| it.mode == TransitMode::Metro);
+        page::set_value(
+            CONNECTION_HOLD,
+            &selected
+                .map_or(0, |it| it.connection_hold_ticks)
+                .to_string(),
+        );
+        page::set_disabled(CONNECTION_HOLD, !is_metro);
+        page::set_disabled(
+            r#"[data-action="apply-transit-connection-hold"]"#,
+            !is_metro,
+        );
         page::set_disabled(r#"[data-action="delete-transit-line"]"#, line.is_none());
         let missing = line.and_then(|it| lines::missing_tunnels(&self.city, it));
         page::set_hidden("[data-transit-tunnels]", missing.is_none());
@@ -91,6 +105,11 @@ impl App {
     pub fn show_service(&self) {
         let status = lines::status(&self.city, chosen_line());
         page::write_html("[data-transit-summary]", &status);
+        let selected = chosen_line().and_then(|number| self.city.transit().lines().get(&number));
+        page::write(
+            "[data-transit-connection-hold-status]",
+            &lines::connection_hold_status(selected),
+        );
         let vehicle = page::value(VEHICLE);
         page::write_html(VEHICLE, &lines::vehicles(&self.city));
         let is_there = VehicleNumber::read(&vehicle)
@@ -172,6 +191,17 @@ impl App {
                 }
             }
             "apply-transit-config" => self.apply_service(),
+            "apply-transit-connection-hold" => {
+                let number = chosen_line();
+                let ticks = page::value(CONNECTION_HOLD).parse::<u64>().ok();
+                match (number, ticks) {
+                    (Some(line), Some(ticks)) => {
+                        let result = lines::apply_connection_hold(&mut self.city, line, ticks);
+                        self.after_transit(result, "Timed connection setting applied.");
+                    }
+                    _ => self.say("Choose a metro line and valid hold limit.", Mood::Bad),
+                }
+            }
             "inspect-transit-line" => {
                 if let Some(it) = chosen_line().and_then(|it| inspect::line(&self.city, it)) {
                     self.show_inspection(&it);

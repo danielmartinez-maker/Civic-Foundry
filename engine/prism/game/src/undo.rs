@@ -20,12 +20,15 @@ const MOST_BYTES: usize = 60_000_000;
 const NOTHING: &str = "there is nothing to undo";
 const NOTHING_UNDONE: &str = "there is nothing to redo";
 const UNREADABLE: &str = "the city from then cannot be read";
+const UNSAVED: &str = "the city as it is now cannot be kept for undo and redo";
+const MISSING: &str = "that action history checkpoint is not available";
 
 /// The city from before an edit, the way it would be saved, and what players did until then.
 #[derive(Clone, Debug)]
 pub struct Before {
     save: Vec<u8>,
     journal: Journal,
+    tick: u64,
 }
 
 impl Before {
@@ -33,6 +36,7 @@ impl Before {
         Some(Self {
             save: city.save_file()?,
             journal: city.journal().clone(),
+            tick: city.tick,
         })
     }
 
@@ -60,6 +64,40 @@ pub struct Choice {
     pub label: &'static str,
     /// Whether it sets a value, like a tax, and does not add something, like a bond.
     pub has_value: bool,
+}
+
+/// The two directions in which a player can browse existing checkpoints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Undo,
+    Redo,
+}
+
+/// A checkpoint's label, restored tick and the time discarded to reach it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub label: &'static str,
+    pub tick: u64,
+    pub ticks_lost: u64,
+}
+
+impl HistoryEntry {
+    /// Exact in-game months, given the clock's 50 ticks per month.
+    pub fn play_lost(self) -> String {
+        let months = self.ticks_lost / TICKS_PER_MONTH;
+        let hundredths = self.ticks_lost % TICKS_PER_MONTH * 2;
+        let amount = match hundredths {
+            0 => months.to_string(),
+            value if value.is_multiple_of(10) => format!("{months}.{}", value / 10),
+            value => format!("{months}.{value:02}"),
+        };
+        let unit = if self.ticks_lost == TICKS_PER_MONTH {
+            "month"
+        } else {
+            "months"
+        };
+        format!("{amount} {unit}")
+    }
 }
 
 /// The last edits, with the newest at the end.
@@ -131,16 +169,40 @@ impl Undo {
         }
     }
 
-    /// The last edit, if it is not too old.
-    fn last(&self, tick: u64) -> Option<&Step> {
-        let last = self.steps.back()?;
-        (tick.saturating_sub(last.tick) <= LONGEST).then_some(last)
+    /// Visit real checkpoints in order of use. Time discarded accumulates at each
+    /// fork, including when a redo would replace play along a temporary timeline.
+    fn checkpoints(&self, direction: Direction, tick: u64) -> impl Iterator<Item = (&Step, u64)> {
+        let mut undo = self.steps.iter().rev();
+        let mut redo = self.undone.iter().rev();
+        let mut from = tick;
+        let mut lost = 0_u64;
+        std::iter::from_fn(move || {
+            let step = match direction {
+                Direction::Undo => undo.next(),
+                Direction::Redo => redo.next(),
+            }?;
+            lost = lost.saturating_add(from.saturating_sub(step.tick));
+            from = step.before.tick;
+            (lost <= LONGEST).then_some((step, lost))
+        })
+        .fuse()
+    }
+
+    /// The prefix reachable without discarding more than twelve months of play.
+    pub fn history(&self, direction: Direction, tick: u64) -> Vec<HistoryEntry> {
+        self.checkpoints(direction, tick)
+            .map(|(step, ticks_lost)| HistoryEntry {
+                label: step.label,
+                tick: step.before.tick,
+                ticks_lost,
+            })
+            .collect()
     }
 
     /// What the player would take back now, and how much time with it.
     pub fn offer(&self, tick: u64) -> Option<String> {
-        let last = self.last(tick)?;
-        let past = match tick.saturating_sub(last.tick).div_ceil(TICKS_PER_MONTH) {
+        let (last, lost) = self.checkpoints(Direction::Undo, tick).next()?;
+        let past = match lost.div_ceil(TICKS_PER_MONTH) {
             0 => String::new(),
             1 => ", and go back 1 month".to_owned(),
             months => format!(", and go back {months} months"),
@@ -148,31 +210,15 @@ impl Undo {
         Some(format!("Undo {}{past}", last.label))
     }
 
-    /// The city from before the last edit, and what to tell the player. It runs as fast as
-    /// the one of now.
+    /// The city from before the last edit, and what to tell the player.
     pub fn take_back(&mut self, city: &City) -> Result<(City, String), &'static str> {
-        self.last(city.tick).ok_or(NOTHING)?;
-        let step = self.steps.pop_back().ok_or(NOTHING)?;
-        let before = step.before.open(city.speed())?;
-        match Before::of(city) {
-            Some(now) => self.undone.push(Step {
-                before: now,
-                ..step
-            }),
-            // Doing an earlier edit again instead would surprise.
-            None => self.undone.clear(),
-        }
-        Ok((before, format!("{} undone.", step.label)))
+        self.restore(city, Direction::Undo, 1)
     }
 
     /// What the player would do again now, and how much play since then would go.
     pub fn offer_redo(&self, tick: u64) -> Option<String> {
-        let next = self.undone.last()?;
-        let since = tick.saturating_sub(next.tick);
-        if since > LONGEST {
-            return None;
-        }
-        let past = match since.div_ceil(TICKS_PER_MONTH) {
+        let (next, lost) = self.checkpoints(Direction::Redo, tick).next()?;
+        let past = match lost.div_ceil(TICKS_PER_MONTH) {
             0 => String::new(),
             1 => ", and lose 1 month since then".to_owned(),
             months => format!(", and lose {months} months since then"),
@@ -182,14 +228,55 @@ impl Undo {
 
     /// The city as it was when the last edit was undone, and what to tell the player.
     pub fn do_again(&mut self, city: &City) -> Result<(City, String), &'static str> {
-        self.offer_redo(city.tick).ok_or(NOTHING_UNDONE)?;
-        let step = self.undone.pop().ok_or(NOTHING_UNDONE)?;
-        let after = step.before.open(city.speed())?;
-        match Before::of(city) {
-            Some(now) => self.remember(step.label, city.tick, now, false),
-            None => self.steps.clear(),
+        self.restore(city, Direction::Redo, 1)
+    }
+
+    /// Restore the chosen step, counted from one in the chosen direction. Validate
+    /// availability and both city snapshots before moving any history. We transfer
+    /// intermediate snapshot ownership rather than loading or replaying each one.
+    pub fn restore(
+        &mut self,
+        city: &City,
+        direction: Direction,
+        depth: usize,
+    ) -> Result<(City, String), &'static str> {
+        let unavailable = match (direction, depth) {
+            (Direction::Undo, 1) => NOTHING,
+            (Direction::Redo, 1) => NOTHING_UNDONE,
+            _ => MISSING,
+        };
+        let index = depth.checked_sub(1).ok_or(unavailable)?;
+        let (step, _) = self
+            .checkpoints(direction, city.tick)
+            .nth(index)
+            .ok_or(unavailable)?;
+        let label = step.label;
+        let result = step.before.open(city.speed())?;
+        let mut prior = Before::of(city).ok_or(UNSAVED)?;
+
+        match direction {
+            Direction::Undo => {
+                for mut step in self.steps.drain(self.steps.len() - depth..).rev() {
+                    std::mem::swap(&mut step.before, &mut prior);
+                    self.undone.push(step);
+                }
+            }
+            Direction::Redo => {
+                let picked = self.undone.split_off(self.undone.len() - depth);
+                for step in picked.into_iter().rev() {
+                    let before = std::mem::replace(&mut prior, step.before);
+                    self.remember(step.label, before.tick, before, false);
+                }
+            }
         }
-        Ok((after, format!("{} done again.", step.label)))
+
+        let told = match (direction, depth) {
+            (Direction::Undo, 1) => format!("{label} undone."),
+            (Direction::Redo, 1) => format!("{label} done again."),
+            (Direction::Undo, _) => format!("Took back {depth} edits through {label}."),
+            (Direction::Redo, _) => format!("Redid {depth} edits through {label}."),
+        };
+        Ok((result, told))
     }
 }
 
@@ -224,6 +311,121 @@ mod tests {
             has_value: true,
         };
         undo.chose(city, choice, before);
+    }
+
+    #[test]
+    fn a_failed_restore_does_not_remove_history() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        assert_eq!(zone(&mut undo, &mut city, 1), 1);
+        let edited = save(&city);
+        undo.steps.back_mut().unwrap().before.save.clear();
+
+        assert_eq!(undo.take_back(&city).err(), Some(UNREADABLE));
+        assert_eq!(
+            undo.offer(city.tick).as_deref(),
+            Some("Undo Residential zone")
+        );
+        assert!(undo.offer_redo(city.tick).is_none());
+        assert_eq!(save(&city), edited);
+    }
+
+    #[test]
+    fn jump_restores_the_whole_checkpoint_and_keeps_intermediate_steps() {
+        let mut city = City::starter().ok().unwrap();
+        city.set_speed(0.0);
+        let mut undo = Undo::default();
+        let start = save(&city);
+        assert_eq!(zone(&mut undo, &mut city, 1), 1);
+        play(&mut city, 51);
+        let zoned = save(&city);
+        set_tax(&mut undo, &mut city, 0.2);
+        play(&mut city, 9);
+        let changed = save(&city);
+        let journal = city.journal().clone();
+        city.set_speed(2.0);
+
+        let entries = undo.history(Direction::Undo, city.tick);
+        assert_eq!(
+            entries,
+            [
+                HistoryEntry {
+                    label: "Tax on homes",
+                    tick: 51,
+                    ticks_lost: 9,
+                },
+                HistoryEntry {
+                    label: "Residential zone",
+                    tick: 0,
+                    ticks_lost: 60,
+                },
+            ]
+        );
+        assert_eq!(entries[1].play_lost(), "1.2 months");
+        city = undo.restore(&city, Direction::Undo, 2).unwrap().0;
+        assert_eq!(city.speed(), 2.0);
+        city.set_speed(0.0);
+        assert_eq!(save(&city), start);
+        assert!(city.journal().entries().is_empty());
+        assert!(undo.offer(city.tick).is_none());
+        city = undo.do_again(&city).unwrap().0;
+        assert_eq!(save(&city), zoned);
+        city = undo.do_again(&city).unwrap().0;
+        assert_eq!(save(&city), changed);
+        assert_eq!(*city.journal(), journal);
+    }
+
+    #[test]
+    fn redo_history_accounts_for_play_that_it_replaces_along_each_branch() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        assert_eq!(zone(&mut undo, &mut city, 1), 1);
+        play(&mut city, 60);
+        set_tax(&mut undo, &mut city, 0.2);
+        play(&mut city, 10);
+        let original = save(&city);
+
+        city = undo.take_back(&city).unwrap().0;
+        play(&mut city, 5);
+        let temporary = save(&city);
+        city = undo.take_back(&city).unwrap().0;
+        play(&mut city, 12);
+        let before_redo = save(&city);
+        let entries = undo.history(Direction::Redo, city.tick);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|it| (it.tick, it.ticks_lost))
+                .collect::<Vec<_>>(),
+            [(65, 12), (70, 17)]
+        );
+        city = undo.restore(&city, Direction::Redo, 2).unwrap().0;
+        assert_eq!(save(&city), original);
+        city = undo.take_back(&city).unwrap().0;
+        assert_eq!(save(&city), temporary);
+        city = undo.take_back(&city).unwrap().0;
+        assert_eq!(save(&city), before_redo);
+    }
+
+    #[test]
+    fn history_omits_unreachable_steps_and_rejects_out_of_range_selection() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        assert_eq!(zone(&mut undo, &mut city, 1), 1);
+        play(&mut city, 1);
+        set_tax(&mut undo, &mut city, 0.2);
+
+        assert_eq!(undo.history(Direction::Undo, LONGEST).len(), 2);
+        assert_eq!(undo.history(Direction::Undo, LONGEST + 1).len(), 1);
+        assert!(undo.history(Direction::Undo, LONGEST + 2).is_empty());
+        for depth in [0, 3, usize::MAX] {
+            assert_eq!(
+                undo.restore(&city, Direction::Undo, depth).err(),
+                Some(MISSING)
+            );
+        }
+        assert_eq!(undo.history(Direction::Undo, city.tick).len(), 2);
+        assert!(undo.history(Direction::Redo, city.tick).is_empty());
     }
 
     #[test]

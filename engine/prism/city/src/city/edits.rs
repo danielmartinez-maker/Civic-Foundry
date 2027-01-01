@@ -268,6 +268,7 @@ edits! {
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    ChooseStressRelocation choose_stress_relocation do_choose_stress_relocation(enabled: bool) -> ();
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
     PayMedicines pay_medicines do_pay_medicines(are_paid: bool) -> ();
@@ -327,6 +328,7 @@ edits! {
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
     SetIntegratedFares set_integrated_fares do_set_integrated_fares(enabled: bool) -> ();
+    SetConnectionHold set_connection_hold do_set_connection_hold(line: LineNumber, ticks: u64) -> Result<(), crate::transit::ConnectionHoldRefusal>;
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
     SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;

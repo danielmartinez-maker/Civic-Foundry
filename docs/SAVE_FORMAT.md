@@ -303,7 +303,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="leaving"></a>
 
-**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. See [Household stress](SOC04_STRESS.md).
+**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. Optional boolean `stressRelocation` is present only when enabled; false/missing preserves ordinary move priorities. A true choice alone is a valid Leaving state. See [Household stress](SOC04_STRESS.md).
 
 <a id="appeals"></a>
 
@@ -313,7 +313,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="specialties"></a>
 
-**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).
+**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md). [College-industry partnerships](IDN01_CLUSTERS.md#college-partnerships) are derived from the existing college, research, specialties and firm jobs; there is no new saved partnership state.
 
 <a id="reputations"></a>
 
@@ -1367,3 +1367,18 @@ cohorts share the previous completion tick but each retains its own paid amount.
 Disabling the policy removes outstanding rights without changing earlier charges.
 No save version or migration is required. Older builds omit these optional fields
 when resaving; keep a backup before downgrading.
+
+## Timed metro connections
+
+Format 2 optionally stores `transit.network.lines[].connectionHoldTicks`
+(0/omitted, 5, 10 or 20; nonzero only on metro lines) and
+`transitFleet.schedules[].connectionHoldTicks` (zero omitted; nonzero only for
+metro and never greater than existing `holdTicks`). These record the existing
+receiving-line policy and total allocated extra ticks, independently of the
+earlier same-line holding budget. The ongoing actual door-open time stays in
+the existing vehicle `dwellRemainingTicks` field, so a save in the middle of a
+hold resumes the exact remaining wait without recomputing it. Missing fields
+mean legacy behavior and no timed-connection count. Invalid caps/modes or a
+counter exceeding the aggregate are refused as damaged transit, not silently
+rounded. No new save version or migration; older builds omit the optional
+fields when resaving. Keep a backup before downgrading.
