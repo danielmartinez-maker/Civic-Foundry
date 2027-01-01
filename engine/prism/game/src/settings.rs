@@ -362,6 +362,13 @@ pub const SETTINGS: &[Setting] = &[
     setting!("street-trees", "Trees along streets", |city| city.street_trees().are_planted(), City::plant_street_trees,
         "none" = false, "The city no longer cares for trees along streets.";
         "planted" = true, "The city plants trees along all streets.";),
+    setting!("renewal-budget", "Budget for renewals", |city| city.renewal_budget().monthly(), |city, dollars| city.set_renewal_budget(dollars).map_err(|_| "The city cannot spend that.".to_owned()),
+        "0" = 0_u32, "The city renews nothing by itself any more.";
+        "2000" = 2_000, "The city renews worn buildings and vehicles for up to $2,000 a month.";
+        "5000" = 5_000, "The city renews worn buildings and vehicles for up to $5,000 a month.";
+        "10000" = 10_000, "The city renews worn buildings and vehicles for up to $10,000 a month.";
+        "20000" = 20_000, "The city renews worn buildings and vehicles for up to $20,000 a month.";
+        "50000" = 50_000, "The city renews worn buildings and vehicles for up to $50,000 a month.";),
     // It also says how much came back, which nobody knows afterwards.
     Setting {
         field: "reserve-fund",

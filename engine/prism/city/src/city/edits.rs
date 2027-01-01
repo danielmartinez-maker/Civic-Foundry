@@ -330,6 +330,7 @@ edits! {
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
+    SetRenewalBudget set_renewal_budget do_set_renewal_budget(monthly: u32) -> Result<(), Invalid>;
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;
     SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;

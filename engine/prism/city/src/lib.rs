@@ -125,6 +125,7 @@ mod records;
 pub mod redevelopment;
 pub mod referendums;
 pub mod renewables;
+pub mod renewal_budget;
 pub mod renovation;
 pub mod rent_assistance;
 pub mod rent_limit;

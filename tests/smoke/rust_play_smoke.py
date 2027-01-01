@@ -3212,6 +3212,33 @@ def check_street_trees() -> None:
         assert "streetTrees" not in game.save()
 
 
+def check_renewal_budget() -> None:
+    """The city renews worn services by itself, as far as its budget goes."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        budget = page.get_by_test_id("renewal-budget")
+        status = page.get_by_test_id("renewal-budget-status")
+        expect(status).to_contain_text("renews nothing by itself")
+        assert "renewalBudget" not in game.save()
+        budget.select_option("50000")
+        expect(page.locator("#notification")).to_contain_text("up to $50,000 a month")
+        save = game.save()
+        assert save["renewalBudget"] == {"monthly": 50_000, "spent": 0, "renewed": 0}, save["renewalBudget"]
+        worn = save["civicInstitutions"]["facilities"][0]
+        worn["condition"] = 60
+        game.load(save)
+        expect(budget).to_have_value("50000")
+        game.step(130)
+        expect(status).to_contain_text("Last month, $")
+        save = game.save()
+        now = save["civicInstitutions"]["facilities"][0]
+        assert now["condition"] > 90, now
+        budget.select_option("0")
+        assert "renewalBudget" not in game.save()
+
+
 def check_reserve_fund() -> None:
     """The city sets money aside, gets it back, and the save keeps the fund."""
     with open_game(start="play-living") as game:
@@ -3745,6 +3772,7 @@ def main() -> None:
     check_social_tariff()
     check_neighbors()
     check_medicines()
+    check_renewal_budget()
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()

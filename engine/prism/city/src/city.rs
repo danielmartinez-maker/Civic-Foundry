@@ -114,6 +114,7 @@ use crate::protests::Protests;
 use crate::public_homes::PublicHomes;
 use crate::reached::Reached;
 use crate::reconstruction::Reconstruction;
+use crate::renewal_budget::RenewalBudget;
 use crate::rent_assistance::RentAssistance;
 use crate::rent_limit::RentLimit;
 use crate::reputation::Reputations;
@@ -253,6 +254,7 @@ pub mod recruiting;
 pub mod refinancing;
 mod renewables;
 pub mod renewal;
+mod renewal_budget;
 mod rent_assistance;
 pub mod rent_limit;
 mod reputation;
@@ -597,6 +599,7 @@ pub struct City {
     opening_hours: OpeningHours,
     /// What households with low incomes pay for water and sewage.
     social_tariff: SocialTariff,
+    renewal_budget: RenewalBudget,
     reserve_fund: ReserveFund,
     air: Air,
     soil: Soil,
@@ -1121,6 +1124,7 @@ impl City {
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             social_tariff: saved.social_tariff,
+            renewal_budget: RenewalBudget::load(saved.renewal_budget)?,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,
@@ -2451,6 +2455,7 @@ impl City {
         self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
+        self.spend_renewal_budget(paid_share);
         self.pensions.pass(&pensions, paid_share);
 
         let at_home = self.supplied_to(Definition::has_homes);
