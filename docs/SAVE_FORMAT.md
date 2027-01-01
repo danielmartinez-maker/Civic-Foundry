@@ -367,6 +367,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
 
+**Municipal rental covenants.** Optional rentCovenants lists the stable building slot and generation, quoted gross monthly cents, term months (3, 6 or 12), and signedTick. The ceiling is floor(90% of gross cents); expiry is the regular AfterMonth market reappraisal after the final bill. Missing or empty means no covenants; empty is omitted. Reject duplicates, stale or nonprivate building identities, invalid money/term, future signatures and expired entries. No format bump. See [Rental covenants](REA05_RENTAL_COVENANTS.md).
+
 **Factory equipment.** Temporary production tooling is separate from an account's reusable equipment stock. A firm in economyDomain.firms.firms may have equipmentShifts from 1 through 20. Only an operating or distressed manufacturer with a produced good may have it. Normally the field is absent; absent means usual rated capacity. The value counts productive shifts left, not calendar time. Closed firms and expired equipment leave it out. Purchase postings use existing firmAccounts.balances.region and firmAccounts.flows.capex in whole cents. This optional field does not change format 2. See [Factory equipment](ECO02_FIRM_EQUIPMENT.md).
 
 <a id="factory-filters"></a>
@@ -1339,3 +1341,17 @@ profiles on surface stops are rejected. No new city migration or version is requ
 The saved stop owns the profile; queues, vehicles and fare entries keep their existing
 shape and hydrate without rerouting trips already admitted. Keep a copy before opening
 an assessed city in an older build: it ignores the profile and will omit it when saving.
+
+
+## Integrated transit fares
+
+Format 2 optionally stores `transit.network.integratedFares` (true; omitted means
+legacy separate fares) and `transferSince` on existing saved passenger cohorts
+in the queue and onboard lists. A token is absent until an actual completed ride
+under the policy. Its tick must be no later than the saved clock and cohort's
+enqueue tick; a token while the policy is off is contradictory. The current leg's
+`paidFare` still holds the exact refundable amount, not a fare estimate. Split
+cohorts share the previous completion tick but each retains its own paid amount.
+Disabling the policy removes outstanding rights without changing earlier charges.
+No save version or migration is required. Older builds omit these optional fields
+when resaving; keep a backup before downgrading.

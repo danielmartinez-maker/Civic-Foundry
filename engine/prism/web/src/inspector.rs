@@ -6,11 +6,13 @@ use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
 use prism_city::reconstruction::SiteOrder;
+use prism_city::rent_limit::CovenantQuote;
 use prism_city::services::{Department, ServiceKind};
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
+use prism_game::inspect::rental_covenant;
 use prism_game::inspect::{
     self, Inspection, area, college, controls, equipment, festival, fleet, heritage, household,
     journey, land, library, parcel, property, public_homes, shelter, source, stadium,
@@ -65,6 +67,8 @@ pub struct Offers {
     resurfacing: Option<u32>,
     site_order: Option<SiteOrder>,
     equipment: Option<EquipmentReview>,
+    rental_covenant: Option<CovenantQuote>,
+    rental_covenant_until: Option<u64>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -194,6 +198,10 @@ impl App {
         self.offers.equipment = self.city.economy().firm_equipment_at(at);
         if let Some(review) = &self.offers.equipment {
             html += &format!("<div data-firm-equipment>{}</div>", equipment::html(review));
+        }
+        let covenant = self.rental_covenant_html(at);
+        if !covenant.is_empty() {
+            html += &format!("<div data-rental-covenant>{covenant}</div>");
         }
         html += &household::html(&self.city, at);
         html += &land::html(&self.city, at);
@@ -341,6 +349,47 @@ impl App {
         }
     }
 
+    fn rental_covenant_html(&mut self, at: usize) -> String {
+        self.offers.rental_covenant = None;
+        self.offers.rental_covenant_until = None;
+        if let Some(terms) = self.city.rent_covenant_at(at) {
+            self.offers.rental_covenant_until = Some(terms.expires_at());
+            return rental_covenant::active(terms);
+        }
+        if let Ok(quote) = self.city.rent_covenant_quote(at) {
+            self.offers.rental_covenant = Some(quote);
+            return rental_covenant::offer(quote);
+        }
+        String::new()
+    }
+
+    /// A completed covenant offers renewal at the next Inspector panel round.
+    pub fn follow_rental_covenant(&mut self) {
+        if self.offers.rental_covenant_until.is_none() {
+            return;
+        }
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        if self.city.rent_covenant_at(at).is_some() {
+            return;
+        }
+        let html = self.rental_covenant_html(at);
+        if let Some(host) = page::find::<Element>("[data-rental-covenant]") {
+            let focused = page::document()
+                .active_element()
+                .is_some_and(|it| host.contains(Some(&it)));
+            host.set_inner_html(&html);
+            if focused {
+                if html.is_empty() {
+                    focus_inspector();
+                } else {
+                    focus_first(&["#rental-covenant-heading"]);
+                }
+            }
+        }
+    }
+
     pub fn follow_works(&mut self) {
         if self.offers.works_end.is_some_and(|it| self.city.tick >= it) {
             self.show_works();
@@ -433,6 +482,32 @@ impl App {
                 .map(|()| "Equipment purchased from the firm's cash.".to_owned())
                 .map_err(|reason| equipment::refused(reason).to_owned());
             let focus = &["#firm-equipment-heading"];
+            if result.is_ok() {
+                self.after_edit(result, focus);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(focus);
+            }
+        } else if name == "apply-rental-covenant" {
+            let Some(quote) = self.offers.rental_covenant else {
+                return;
+            };
+            let Ok(months) = page::value("#rental-covenant-term").parse::<u8>() else {
+                return;
+            };
+            let result = self
+                .city
+                .apply_rent_covenant(
+                    at,
+                    quote.identity,
+                    quote.gross_cents,
+                    quote.first_bill,
+                    months,
+                )
+                .map(|()| "Municipal rental covenant applied.".to_owned())
+                .map_err(|reason| rental_covenant::refused(reason).to_owned());
+            let focus = &["#rental-covenant-heading"];
             if result.is_ok() {
                 self.after_edit(result, focus);
             } else {

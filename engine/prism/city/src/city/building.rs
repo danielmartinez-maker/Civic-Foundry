@@ -252,6 +252,15 @@ impl City {
                 .settle(&self.parcels, &self.plots, width)
                 .expect("the parcels are the same as before");
         }
+        let (buildings, public_homes) = (&self.buildings, &self.public_homes);
+        self.rent_limit.retain_covenants(self.tick, |id| {
+            buildings.cell_of(id).is_some_and(|cell| {
+                !public_homes.is_at(cell)
+                    && buildings
+                        .by_id(id)
+                        .is_some_and(|it| it.definition.has_homes())
+            })
+        });
         // Nothing of a building that is gone passes to the one that takes its name.
         for name in self.buildings.take_gone() {
             self.flood_insurance.forget(&name);

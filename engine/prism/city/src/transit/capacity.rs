@@ -119,6 +119,76 @@ mod tests {
     }
 
     #[test]
+    fn integrated_fares_split_and_refund_the_actual_discount_before_expired_retry() {
+        use Direction::Forward;
+        let city = City::market_street_1954().map_err(|e| e.0).unwrap();
+        let mut transit = city.transit().clone();
+        let (&line, route) = transit.lines.first_key_value().unwrap();
+        let stops = route.stops.clone();
+        transit.queues.list.clear();
+        transit.vehicles.clear();
+        transit.lines.get_mut(&line).unwrap().ledger = Default::default();
+        transit.set_fare(line, 6.0);
+        transit.set_integrated_fares(true);
+        let platform = Platform {
+            line,
+            direction: Forward,
+            stop: stops[1],
+        };
+        transit.queues.add(Cohort {
+            name: "test".into(),
+            trip: "test".into(),
+            weight: 10.0,
+            leg: Leg {
+                line,
+                direction: Forward,
+                boarding: stops[1],
+                alighting: stops[2],
+            },
+            transfers: vec![],
+            destination: 0,
+            waiting_since: 10,
+            paid: None,
+            transfer_since: Some(10),
+        });
+        transit.lines.get_mut(&line).unwrap().is_enabled = true;
+        transit.fleet.prepare(&mut transit.lines);
+        let mut first = run(line, Forward, 4);
+        first.unit = *transit
+            .fleet
+            .units()
+            .keys()
+            .next()
+            .expect("a real equipped service unit");
+        assert_eq!(transit.board(&mut first, platform, 10.0, 40), 4.0);
+        assert_eq!(first.onboard[0].paid, Some(12.0));
+        assert_eq!(transit.lines[&line].ledger.fare_revenue, 12.0);
+        transit.fail(first, 41);
+        assert_eq!(transit.lines[&line].ledger.fare_revenue, 0.0);
+        assert_eq!(transit.lines[&line].ledger.boardings, 0.0);
+        let queue = &transit.queues.list()[0];
+        assert_eq!(weight(&queue.cohorts), 10.0);
+        assert!(
+            queue
+                .cohorts
+                .iter()
+                .all(|c| c.paid.is_none() && c.transfer_since == Some(10))
+        );
+        let mut retry = run(line, Forward, 10);
+        assert_eq!(transit.board(&mut retry, platform, 10.0, 41), 10.0);
+        assert_eq!(transit.lines[&line].ledger.fare_revenue, 60.0);
+        assert_eq!(
+            retry.onboard.iter().map(|c| c.paid.unwrap()).sum::<f64>(),
+            60.0
+        );
+        assert!(!super::super::transfer_is_current(Some(u64::MAX), 0));
+        assert!(super::super::transfer_is_current(
+            Some(u64::MAX - 30),
+            u64::MAX
+        ));
+    }
+
+    #[test]
     fn directional_sample_agrees_with_real_boarding_and_a_shared_stop_ceiling() {
         use Direction::{Forward, Reverse};
         let city = City::market_street_1954().map_err(|e| e.0).unwrap();
@@ -150,6 +220,7 @@ mod tests {
             destination: 0,
             waiting_since: 0,
             paid: None,
+            transfer_since: None,
         };
         for c in [
             cohort(line, Forward, "east", 120.5),
@@ -215,7 +286,7 @@ mod tests {
                 line,
                 direction: v.direction,
             };
-            let took = transit.board(&mut v, platform, room);
+            let took = transit.board(&mut v, platform, room, 0);
             *boarded.entry(v.direction).or_insert(0.0) += took;
             room -= took;
         }
