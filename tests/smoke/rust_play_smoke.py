@@ -14,6 +14,8 @@ from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_construction_openings_smoke import check as check_construction_openings
+from rust_detention_smoke import check as check_detention
+from rust_history_weather_smoke import check as check_history_weather
 from rust_game import ROOT, open_game
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
@@ -3680,8 +3682,10 @@ def main() -> None:
     check_inspections()
     for size in [(1600, 1000), (1024, 650)]:
         check_construction_openings(*size)
+        check_detention(*size)
         check_action_history(*size)
         check_cluster_history(*size)
+        check_history_weather(*size)
         check_road_appropriation(*size)
     check_heritage()
     check_rescue()
