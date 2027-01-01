@@ -185,6 +185,36 @@ impl Queue {
     }
 }
 
+/// A queue for each of many places, of which few have anyone in them. Only those take memory of
+/// their own, and time.
+#[derive(Debug)]
+struct Queues {
+    /// By place, the position in `some`. The first one there is always empty.
+    places: Vec<u32>,
+    some: Vec<Queue>,
+}
+
+impl Queues {
+    fn new(places: usize) -> Self {
+        Self {
+            places: vec![0; places],
+            some: vec![Queue::default()],
+        }
+    }
+
+    fn at(&self, place: usize) -> &Queue {
+        &self.some[self.places[place] as usize]
+    }
+
+    fn at_mut(&mut self, place: usize) -> &mut Queue {
+        if self.places[place] == 0 {
+            self.places[place] = self.some.len() as u32;
+            self.some.push(Queue::default());
+        }
+        &mut self.some[self.places[place] as usize]
+    }
+}
+
 /// A way with its times. Times count from now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Plan {
@@ -222,7 +252,7 @@ pub(crate) struct Planner<'a> {
     /// Who gets to each junction with stop signs, after those, who gets to each turn, and
     /// after those, who gets to a roundabout on each carriageway, in the order of time. Where
     /// flows are known, those who are there now.
-    arrivals: Vec<Queue>,
+    arrivals: Queues,
     /// Those that no search uses now. Several may look for ways at the same time.
     notes: Mutex<Vec<Notes>>,
 }
@@ -325,7 +355,7 @@ impl<'a> Planner<'a> {
             foreseen: vec![0.0; foreseen * SLOTS],
             slots,
             others,
-            arrivals: vec![Queue::default(); places],
+            arrivals: Queues::new(places),
             notes: Mutex::default(),
         }
     }
@@ -439,11 +469,11 @@ impl<'a> Planner<'a> {
         if !mover.has_siren {
             if control == Control::Stop {
                 // Streets take turns, and none makes up for what the others leave.
-                let (free, approaches) = self.arrivals[place].wait(from, seen);
+                let (free, approaches) = self.arrivals.at(place).wait(from, seen);
                 arrival.work *= approaches as f64;
                 start = free + later;
             } else {
-                start = self.arrivals[place].free_at(seen) + later;
+                start = self.arrivals.at(place).free_at(seen) + later;
             }
         }
         if control == Control::Stop {
@@ -453,7 +483,7 @@ impl<'a> Planner<'a> {
             let is_busy = |&&way: &&usize| {
                 way != from
                     && !mover.has_siren
-                    && self.arrivals[self.entry(way)].is_busy(start - later)
+                    && self.arrivals.at(self.entry(way)).is_busy(start - later)
             };
             let others = network.arriving(junction).iter().filter(is_busy).count();
             arrival.work /= entry_share(others);
@@ -541,17 +571,16 @@ impl<'a> Planner<'a> {
     }
 
     /// Lets others know of a car that is on a carriageway now. If it waits at the end, `next` is
-    /// where it wants to go. Only for flows.
+    /// the turn that it wants to make. Only for flows.
     pub(crate) fn see(&mut self, way: usize, next: Option<usize>, weight: f64) {
         self.cars[way] += weight;
         if self.is_watched(self.network.carriageways()[way].to) {
             // Its plan says when it gets there.
             return;
         }
-        let turn = next.and_then(|next| self.network.turn_between(way, next));
-        let waits = turn.and_then(|turn| self.pass(turn, 0.0, Mover::car(weight)).1);
+        let waits = next.and_then(|turn| self.pass(turn, 0.0, Mover::car(weight)).1);
         if let Some((place, arrival)) = waits {
-            self.arrivals[place].insert(arrival);
+            self.arrivals.at_mut(place).insert(arrival);
         }
     }
 
@@ -582,7 +611,7 @@ impl<'a> Planner<'a> {
         self.fill_slots(plan, weight);
         for &(place, arrival) in &plan.arrivals {
             if self.is_foreseen(&arrival) {
-                self.arrivals[place].insert(arrival);
+                self.arrivals.at_mut(place).insert(arrival);
             }
         }
     }
@@ -592,7 +621,7 @@ impl<'a> Planner<'a> {
         self.fill_slots(plan, -weight);
         for (place, arrival) in &plan.arrivals {
             if self.is_foreseen(arrival) {
-                self.arrivals[*place].remove(arrival);
+                self.arrivals.at_mut(*place).remove(arrival);
             }
         }
     }
@@ -971,7 +1000,13 @@ mod tests {
         assert_ne!(next(&watched), Some(usual));
         watched.remove(&plan, 40.0);
         assert!(watched.foreseen.iter().all(|it| it.abs() < TOLERANCE));
-        assert!(watched.arrivals.iter().all(|it| it.arrivals.is_empty()));
+        assert!(
+            watched
+                .arrivals
+                .some
+                .iter()
+                .all(|it| it.arrivals.is_empty())
+        );
     }
 
     #[test]
@@ -991,8 +1026,9 @@ mod tests {
             let [before, next] = *way.windows(2).find(is_stop).unwrap() else {
                 unreachable!()
             };
+            let turn = network.turn_between(before, next);
             for _ in 0..queued {
-                planner.see(before, Some(next), 5.0);
+                planner.see(before, turn, 5.0);
             }
             // What they take on the street itself does not count here.
             planner.cars.fill(0.0);
@@ -1019,7 +1055,13 @@ mod tests {
         planner.add(&plan, 4.0);
         assert!(planner.follow(start, &way, mover).ticks > plan.ticks);
         planner.remove(&plan, 4.0);
-        assert!(planner.arrivals.iter().all(|it| it.arrivals.is_empty()));
+        assert!(
+            planner
+                .arrivals
+                .some
+                .iter()
+                .all(|it| it.arrivals.is_empty())
+        );
         assert!((planner.follow(start, &way, mover).ticks - plan.ticks).abs() < 1e-6);
     }
 

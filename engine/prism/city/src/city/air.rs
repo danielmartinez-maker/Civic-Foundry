@@ -283,7 +283,7 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["air"]["traffic"][0]["x"] = serde_json::json!(100_000);
         let refused = City::load(bad.to_string().as_bytes());
-        assert!(matches!(refused, Err(CityError::Air)));
+        assert!(matches!(refused, Err(CityError::Damaged("air"))));
     }
 
     #[test]

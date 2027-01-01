@@ -627,20 +627,30 @@ impl City {
         stops: [StopNumber; 2],
         avoids_slopes: bool,
     ) -> Option<Journey> {
-        let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
+        let map = TransitMap::of(
+            &self.cores,
+            &self.transit,
+            &self.streets(),
+            self.world.terrain(),
+        );
         map.plan_between_stops(&self.transit, stops, avoids_slopes)
     }
 
     /// See `TransitMap::transfers_at`. The stop must exist.
     pub fn transfers_at(&self, stop: StopNumber) -> Vec<Transfer> {
-        let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
+        let map = TransitMap::of(
+            &self.cores,
+            &self.transit,
+            &self.streets(),
+            self.world.terrain(),
+        );
         map.transfers_at(&self.transit, stop)
     }
 
     /// The best journey on foot and by transit from any of these junctions to any of those.
     pub fn journey_between(&self, starts: &[usize], ends: &[usize]) -> Option<Journey> {
         let streets = self.streets();
-        let map = TransitMap::of(&self.transit, &streets, self.world.terrain());
+        let map = TransitMap::of(&self.cores, &self.transit, &streets, self.world.terrain());
         let map = map.with_strolls(&streets);
         map.search(&mut Board::default(), &self.transit, (starts, ends), false)
     }

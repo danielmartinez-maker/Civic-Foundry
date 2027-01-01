@@ -3,6 +3,7 @@
 //! The market puts buildings on lots. Each also stands on a parcel, with a footprint,
 //! floors, wear and permits of its own.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
 use std::sync::{Arc, OnceLock};
@@ -46,11 +47,6 @@ pub struct LotBuilding {
     pub terms: ProjectTerms,
 }
 
-/// A saved building of an unknown kind, off the map, with a wrong name, or on a
-/// parcel that does not exist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidBuilding;
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Buildings {
     /// By map cell.
@@ -85,6 +81,8 @@ struct Positions {
     of_cells: OnceLock<Arc<BTreeMap<usize, usize>>>,
     /// Those that could touch each cell.
     near_cells: OnceLock<Arc<HashMap<usize, Vec<usize>>>>,
+    /// When the next building on a lot is finished, if none is removed before.
+    next_opening: OnceLock<Option<u64>>,
 }
 
 impl PartialEq for Positions {
@@ -101,14 +99,14 @@ impl Buildings {
         definitions: &Definitions,
         grid: &Grid,
         parcels: &CadastralGraph,
-    ) -> Result<Self, InvalidBuilding> {
+    ) -> Result<Self, Invalid> {
         let ids: Option<Vec<_>> = on_lots.iter().map(|it| it.kernel_id).collect();
         let mut assessments = BTreeMap::new();
         for lot in &on_lots {
             if let Some(discount) = lot.assessment_discount {
-                let cell = grid.cell_at(lot.x, lot.y).ok_or(InvalidBuilding)?;
+                let cell = grid.cell_at(lot.x, lot.y).ok_or(Invalid("buildings"))?;
                 if !(10..=50).contains(&discount) || lot.status != LotBuildingStatus::Occupied {
-                    return Err(InvalidBuilding);
+                    return Err(Invalid("buildings"));
                 }
                 assessments.insert(cell, discount);
             }
@@ -117,14 +115,16 @@ impl Buildings {
             .into_iter()
             .map(|saved| load_lot_building(saved, definitions, grid))
             .collect::<Option<Vec<_>>>()
-            .ok_or(InvalidBuilding)?;
+            .ok_or(Invalid("buildings"))?;
         let cells = || on_lots.iter().map(|&(cell, _)| cell);
         let identity = match (identity, ids) {
             (Some(saved), Some(ids)) => {
                 let ids = ids.into_iter().map(BuildingId::from_packed);
-                let ids = ids.collect::<Option<Vec<_>>>().ok_or(InvalidBuilding)?;
+                let ids = ids
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(Invalid("buildings"))?;
                 let named = ids.into_iter().zip(cells());
-                Store::restore(saved.generations, saved.free, named).ok_or(InvalidBuilding)?
+                Store::restore(saved.generations, saved.free, named).ok_or(Invalid("buildings"))?
             }
             // From before buildings had identities.
             (None, ids) if ids.as_ref().is_none_or(Vec::is_empty) => {
@@ -134,11 +134,11 @@ impl Buildings {
                 }
                 identity
             }
-            _ => return Err(InvalidBuilding),
+            _ => return Err(Invalid("buildings")),
         };
         let id_at_cell: BTreeMap<_, _> = identity.iter().map(|(id, &cell)| (cell, id)).collect();
         if id_at_cell.len() != on_lots.len() {
-            return Err(InvalidBuilding);
+            return Err(Invalid("buildings"));
         }
         let on_lots = on_lots.into_iter().collect();
         let mut ids = HashSet::new();
@@ -151,7 +151,7 @@ impl Buildings {
                     .iter()
                     .all(|id| own_parcels.insert(id) && parcels.get_parcel(id).is_some());
             if !is_valid {
-                return Err(InvalidBuilding);
+                return Err(Invalid("buildings"));
             }
         }
         standing.sort_by_cached_key(|building| id_key(&building.id));
@@ -371,6 +371,7 @@ impl Buildings {
         self.assessments.remove(&cell);
         self.is_unsettled = true;
         self.positions.of_cells = OnceLock::new();
+        self.positions.next_opening = OnceLock::new();
         // Replacing a building demolishes the old identity first, so the
         // new building can never inherit a stale reference.
         let (ids, identity) = (&mut self.id_at_cell, &mut self.identity);
@@ -384,6 +385,15 @@ impl Buildings {
 
     /// Opens buildings that are finished.
     pub fn open(&mut self, tick: u64) {
+        let next = *self.positions.next_opening.get_or_init(|| {
+            let sites = self.on_lots.values();
+            let sites = sites.filter(|it| it.status == LotBuildingStatus::Construction);
+            sites.map(|it| it.completion_tick).min()
+        });
+        if next.is_none_or(|next| tick < next) {
+            return;
+        }
+        self.positions.next_opening = OnceLock::new();
         let is_built = |it: &LotBuilding| {
             it.status == LotBuildingStatus::Construction && tick >= it.completion_tick
         };
@@ -796,10 +806,39 @@ mod tests {
         assert!(buildings.by_id(second).is_some());
     }
 
+    #[test]
+    fn each_building_opens_when_it_is_finished() {
+        let site = |completion_tick| LotBuilding {
+            status: LotBuildingStatus::Construction,
+            completion_tick,
+            ..home()
+        };
+        let mut buildings = Buildings::default();
+        buildings.put(1, site(5));
+        buildings.put(2, site(9));
+        let mut opened = Vec::new();
+        for tick in 0..20 {
+            match tick {
+                // The next one to open goes away, and two others begin.
+                7 => drop(buildings.remove(2)),
+                8 => drop(buildings.put(3, site(12))),
+                10 => drop(buildings.put(4, site(11))),
+                _ => {}
+            }
+            let in_use = |it: &Buildings| (1..5).filter(|&cell| it.in_use(cell)).count();
+            let before = in_use(&buildings);
+            buildings.open(tick);
+            if in_use(&buildings) > before {
+                opened.push(tick);
+            }
+        }
+        assert_eq!(opened, [5, 11, 12]);
+    }
+
     fn open(
         lots: Vec<SavedLotBuilding>,
         identity: Option<SavedBuildingIdentity>,
-    ) -> Result<Buildings, InvalidBuilding> {
+    ) -> Result<Buildings, Invalid> {
         let grid = Grid {
             width: 20,
             height: 20,

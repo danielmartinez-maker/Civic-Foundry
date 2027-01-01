@@ -3,6 +3,7 @@
 //! These are the rules of roads alone. `City` checks whether something is in the way or
 //! needs the road.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{SavedRoadKind, SavedRoads};
 use prism_domain::js_math::round;
 use prism_world::world::World;
@@ -107,10 +108,6 @@ pub enum RoadRefusal {
     AppropriationExceeded { cost: f64 },
 }
 
-/// A saved road where nothing can be built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MisplacedRoad;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roads {
     /// One per map cell.
@@ -121,10 +118,10 @@ pub struct Roads {
 
 impl Roads {
     /// If the save lists a cell twice, the later one counts.
-    pub fn load(saved: &SavedRoads, world: &World) -> Result<Self, MisplacedRoad> {
+    pub fn load(saved: &SavedRoads, world: &World) -> Result<Self, Invalid> {
         let mut cells = vec![None; world.terrain().grid.len()];
         for road in &saved.cells {
-            let cell = open_cell(world, road.x, road.y).ok_or(MisplacedRoad)?;
+            let cell = open_cell(world, road.x, road.y).ok_or(Invalid("roads"))?;
             cells[cell] = Some(road.kind.into());
         }
         Ok(Self {
@@ -372,7 +369,7 @@ mod tests {
         let loaded = load(vec![cell(0, 2), cell(1, 2), cell(2, 2)]);
         assert_eq!(loaded.unwrap().cells(), roads.cells());
         // Still not on cliffs.
-        assert_eq!(load(vec![cell(3, 2)]), Err(MisplacedRoad));
+        assert_eq!(load(vec![cell(3, 2)]), Err(Invalid("roads")));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! The buildings are like all others. This knows which of them are protected, for how
 //! long, and what the city owes for their repairs.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 use std::mem;
 
@@ -28,11 +29,6 @@ pub const MOST_FOR_VISITORS: usize = 10;
 pub const REACH: usize = 8;
 /// What one building is worth to homes nearby, from 0 to 1. Several add up.
 const WORTH: f64 = 0.25;
-
-/// A saved protection where no finished building is, two of one building, a time that
-/// cannot be, or money that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHeritage;
 
 /// Why nothing changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,19 +66,19 @@ impl Heritage {
         world: &World,
         now: u64,
         is_finished: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidHeritage> {
+    ) -> Result<Self, Invalid> {
         let SavedHeritage { buildings, owed } = saved.unwrap_or_default();
         if !owed.is_finite() || owed < 0.0 {
-            return Err(InvalidHeritage);
+            return Err(Invalid("heritage"));
         }
         let mut by_cell = BTreeMap::new();
         for SavedProtection { x, y, since, ends } in buildings {
             let cell = world.buildable_cell(x, y).filter(|&cell| is_finished(cell));
             let is_possible =
                 since <= now && ends.is_none_or(|ends| ends > now && ends - now <= NOTICE);
-            let cell = cell.filter(|_| is_possible).ok_or(InvalidHeritage)?;
+            let cell = cell.filter(|_| is_possible).ok_or(Invalid("heritage"))?;
             if by_cell.insert(cell, Protection { since, ends }).is_some() {
-                return Err(InvalidHeritage);
+                return Err(Invalid("heritage"));
             }
         }
         Ok(Self { by_cell, owed })

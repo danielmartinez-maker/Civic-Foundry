@@ -1,6 +1,7 @@
 //! Everything that service vehicles do outside: calls, the emergencies behind them, and
 //! waste.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -14,27 +15,15 @@ use crate::buildings::Buildings;
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
-use crate::ecs::Shared;
+use crate::ecs::{Shared, Workers};
 use crate::emergencies::{Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
 use crate::network::Network;
 use crate::obstructions::{Crash, Obstructions};
-use crate::records::InvalidRecords;
 use crate::responders::{Event, Progress, Responders, scene_ticks, vehicle_name};
 use crate::service_demand::Site;
 use crate::services::Services;
-
-/// Something refers to a call, vehicle, building or street that is not there, or two
-/// things share a name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFieldServices;
-
-impl From<InvalidRecords> for InvalidFieldServices {
-    fn from(_: InvalidRecords) -> Self {
-        Self
-    }
-}
 
 /// What names in a save refer to.
 pub(crate) struct Places<'a> {
@@ -96,7 +85,7 @@ impl FieldServices {
         places: &Places,
         buildings: &Buildings,
         mirror: &WorldMirror,
-    ) -> Result<Self, InvalidFieldServices> {
+    ) -> Result<Self, Invalid> {
         let calls = Calls::load(saved.jobs, saved.next_job_id, places)?;
         let emergencies = Emergencies::load(
             saved.incidents,
@@ -118,7 +107,7 @@ impl FieldServices {
         if field_services.is_consistent(buildings) {
             Ok(field_services)
         } else {
-            Err(InvalidFieldServices)
+            Err(Invalid("field services"))
         }
     }
 
@@ -201,7 +190,7 @@ impl FieldServices {
     /// whether a building is in use.
     pub(crate) fn step(
         &mut self,
-        streets: Streets,
+        (cores, streets): (&Workers, Streets),
         junctions: &mut Junctions,
         services: &mut Services,
         used: impl Fn(usize) -> bool,
@@ -214,9 +203,9 @@ impl FieldServices {
         }
         let effects = obstructions.effects(streets.network, tick);
         let calls = &self.calls;
-        let events = self
-            .responders
-            .step(streets, junctions, services, calls, &effects, tick);
+        let events =
+            self.responders
+                .step((cores, streets), junctions, services, calls, &effects, tick);
         for event in &events {
             self.calls.apply(event, tick);
         }
@@ -262,7 +251,7 @@ impl FieldServices {
         let Crash { severity, site } = crash;
         let kind = match severity.call() {
             CallKind::Police => EmergencyKind::Police,
-            _ => EmergencyKind::Medical,
+            CallKind::Fire | CallKind::Medical | CallKind::Garbage => EmergencyKind::Medical,
         };
         let [x, y] = position(grid, site.anchor);
         let distance = |cell: usize| {

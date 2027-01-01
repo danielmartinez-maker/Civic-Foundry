@@ -1,5 +1,6 @@
 //! Fires, crimes and patients.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -11,7 +12,7 @@ use prism_world::random::SeededRandom;
 
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::economy::names::Place;
-use crate::field_services::{InvalidFieldServices, Places};
+use crate::field_services::Places;
 use crate::records::{Record, Records};
 use crate::service_demand::{FireRisk, Needs, Site, Unresolved};
 
@@ -89,9 +90,9 @@ impl Emergencies {
         endings: Vec<SavedEnding>,
         random: u32,
         places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
+    ) -> Result<Self, Invalid> {
         if endings.len() > RECENT_ENDINGS {
-            return Err(InvalidFieldServices);
+            return Err(Invalid("field services"));
         }
         let emergencies = saved
             .into_iter()
@@ -193,7 +194,7 @@ impl Emergencies {
                 }
                 let factor = match kind {
                     EmergencyKind::Fire => 0.5 + 1.5 * risk.score,
-                    _ => 1.0,
+                    EmergencyKind::Police | EmergencyKind::Medical => 1.0,
                 };
                 let chance = f64::min(0.4, exposure * 0.02 * factor);
                 if self.random.next_f64() < chance {
@@ -214,8 +215,19 @@ impl Emergencies {
         tick: u64,
     ) -> Vec<String> {
         let mut lost = Vec::new();
-        let open = self.records.open_by_name();
-        let open: Vec<_> = open.into_iter().map(|open| open.name.clone()).collect();
+        // Most only wait for somebody to come, and nothing changes for them.
+        let changes = |it: &Emergency| {
+            it.kind == EmergencyKind::Fire
+                || !used(it.building)
+                || calls.get(&it.call).is_none_or(|call| {
+                    let is_over = [SavedCallStatus::Failed, SavedCallStatus::Completed];
+                    is_over.contains(&call.status)
+                })
+        };
+        let open = self.records.open_if(changes).into_iter();
+        let open: Vec<_> = open.map(|open| open.name.clone()).collect();
+        // Where it burns. Only found out if a fire spreads.
+        let mut on_fire: Option<HashSet<usize>> = None;
         for name in open {
             let Some(emergency) = self.records.get(&name) else {
                 continue;
@@ -230,6 +242,7 @@ impl Emergencies {
             let is_alive = |call: &Call| call.status != SavedCallStatus::Failed && used(building);
             let Some(call) = call.filter(is_alive) else {
                 self.end(&name, false, answered);
+                on_fire = None;
                 continue;
             };
             let is_done = call.status == SavedCallStatus::Completed;
@@ -259,7 +272,12 @@ impl Emergencies {
                 near.retain(|&cell| used(cell));
                 near.sort_unstable_by_key(|&cell| Place::of(cell, grid.width));
                 for cell in near {
-                    if !self.is_at(EmergencyKind::Fire, cell) {
+                    let on_fire = on_fire.get_or_insert_with(|| {
+                        let fires = self.records.open();
+                        let fires = fires.filter(|it| it.kind == EmergencyKind::Fire);
+                        fires.map(|it| it.building).collect()
+                    });
+                    if on_fire.insert(cell) {
                         let severity = f64::max(0.2, severity * 0.5);
                         self.start(EmergencyKind::Fire, cell, severity, None, calls, tick);
                     }
@@ -267,8 +285,10 @@ impl Emergencies {
             }
             if is_fought && intensity <= FIRE_IS_OUT {
                 self.end(&name, true, answered);
+                on_fire = None;
             } else if damage >= 1.0 {
                 self.end(&name, false, answered);
+                on_fire = None;
                 if !is_done {
                     lost.push(call.name);
                 }
@@ -400,16 +420,13 @@ impl Emergencies {
     }
 }
 
-fn load_emergency(
-    saved: SavedEmergency,
-    places: &Places,
-) -> Result<Emergency, InvalidFieldServices> {
+fn load_emergency(saved: SavedEmergency, places: &Places) -> Result<Emergency, Invalid> {
     Ok(Emergency {
         name: saved.id,
         kind: saved.kind,
         building: places
             .building(&saved.target_building_id)
-            .ok_or(InvalidFieldServices)?,
+            .ok_or(Invalid("field services"))?,
         created: saved.created_tick,
         severity: saved.severity,
         intensity: saved.intensity,

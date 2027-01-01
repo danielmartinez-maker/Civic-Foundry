@@ -1,11 +1,12 @@
 //! Waste at landfills and recycling centers.
 
+use crate::Invalid;
 use std::collections::BTreeSet;
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedWaste, SavedWasteSite};
 
-use crate::services::{Department, InvalidServices, ServiceKind, Services, moved_up};
+use crate::services::{Department, ServiceKind, Services, moved_up};
 
 /// What a landfill holds before it is full.
 pub const LANDFILL_VOLUME: f64 = 150_000.0;
@@ -36,8 +37,8 @@ impl WasteSites {
     /// `position` finds landfills and recycling centers by name.
     pub(crate) fn load(
         saved: SavedWaste,
-        position: impl Fn(&str) -> Result<usize, InvalidServices>,
-    ) -> Result<Self, InvalidServices> {
+        position: impl Fn(&str) -> Result<usize, Invalid>,
+    ) -> Result<Self, Invalid> {
         let mut found = BTreeSet::new();
         let sites = saved.facilities.iter().map(|site| {
             let at = position(&site.facility_id)?;
@@ -46,7 +47,7 @@ impl WasteSites {
                 && amounts.iter().all(|&amount| is_amount(amount))
                 && site.landfill_used <= LANDFILL_VOLUME;
             if !is_valid {
-                return Err(InvalidServices);
+                return Err(Invalid("services"));
             }
             let [intake, residue, buried] = amounts;
             Ok((
@@ -60,7 +61,7 @@ impl WasteSites {
         });
         let sites = sites.collect::<Result<_, _>>()?;
         if !is_amount(saved.recycled) || !is_amount(saved.landfilled) {
-            return Err(InvalidServices);
+            return Err(Invalid("services"));
         }
         Ok(Self {
             sites,

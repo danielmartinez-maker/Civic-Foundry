@@ -59,6 +59,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["creditHistory"]["trust"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::CreditHistory));
+        assert_eq!(refused.err(), Some(CityError::Damaged("credit history")));
     }
 }

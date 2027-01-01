@@ -3,6 +3,7 @@
 //! Private cars pay each time they leave a road cell with a toll point. Trucks, transit and
 //! service vehicles do not.
 
+use crate::Invalid;
 use std::collections::BTreeSet;
 
 use prism_domain::tolls::SavedTolls;
@@ -26,10 +27,6 @@ pub enum TollRefusal {
 /// A rate that is not above zero, or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidTollRate;
-
-/// Saved points that are not on roads or are there twice, or amounts that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTolls;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tolls {
@@ -56,20 +53,20 @@ impl Tolls {
         saved: Option<SavedTolls>,
         grid: &Grid,
         roads: &[Option<RoadKind>],
-    ) -> Result<Self, InvalidTolls> {
+    ) -> Result<Self, Invalid> {
         let mut tolls = Self::default();
         let Some(saved) = saved else {
             return Ok(tolls);
         };
-        tolls.set_rate(saved.rate).map_err(|_| InvalidTolls)?;
+        tolls.set_rate(saved.rate).map_err(|_| Invalid("tolls"))?;
         for name in saved.points {
-            let cell = lot_cell(&format!("lot:{name}"), grid).ok_or(InvalidTolls)?;
+            let cell = lot_cell(&format!("lot:{name}"), grid).ok_or(Invalid("tolls"))?;
             if roads[cell].is_none() || !tolls.points.insert(cell) {
-                return Err(InvalidTolls);
+                return Err(Invalid("tolls"));
             }
         }
         if !saved.collected.is_finite() || saved.collected < 0.0 {
-            return Err(InvalidTolls);
+            return Err(Invalid("tolls"));
         }
         tolls.collected = saved.collected;
         Ok(tolls)
@@ -170,10 +167,10 @@ mod tests {
         assert_eq!(tolls.saved(3), Some(saved));
         assert_eq!(Tolls::default().saved(3), None);
         for points in [&["2,0"][..], &["3,0"], &["0,0", "0,0"], &["00,0"], &["x"]] {
-            assert_eq!(load(points, 3.0, 0.0), Err(InvalidTolls), "{points:?}");
+            assert_eq!(load(points, 3.0, 0.0), Err(Invalid("tolls")), "{points:?}");
         }
         for (rate, collected) in [(0.0, 0.0), (21.0, 0.0), (f64::NAN, 0.0), (1.0, -1.0)] {
-            assert_eq!(load(&[], rate, collected), Err(InvalidTolls));
+            assert_eq!(load(&[], rate, collected), Err(Invalid("tolls")));
         }
     }
 

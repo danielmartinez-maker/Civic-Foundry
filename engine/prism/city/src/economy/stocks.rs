@@ -171,7 +171,9 @@ impl Firm {
         let share = match self.kind {
             FirmKind::RetailLocal => 0.01,
             FirmKind::WholesaleLogistics => 0.005,
-            _ => return 0.0,
+            FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing | FirmKind::Office => {
+                return 0.0;
+            }
         };
         match self.stocks.0[Commodity::ConsumerGoods as usize] {
             Some(stock) if self.is_open() => {

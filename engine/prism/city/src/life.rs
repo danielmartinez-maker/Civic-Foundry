@@ -191,7 +191,7 @@ impl Households {
             }
             let education = match age {
                 Age::Child => Education::Basic,
-                _ => self.usual_education(band, number),
+                Age::Youth | Age::Adult | Age::Senior => self.usual_education(band, number),
             };
             let varies = 10.0 * (draw(self.seed, number, HEALTH) - 0.5);
             members.add(Person {

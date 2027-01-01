@@ -1,15 +1,17 @@
 //! Who answers a call.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use prism_domain::cadastre::id_order::compare_ids;
 
 use crate::calls::{Call, CallKind, Calls};
 use crate::coverage::Streets;
+use crate::ecs::Workers;
+use crate::finder::{Finder, least_per_cell};
 use crate::network::Network;
 use crate::responders::{Responders, Trip};
-use crate::routes::{Board, Route};
+use crate::routes::Route;
 use crate::services::{Department, Services};
 
 const TOLERANCE: f64 = 1e-9;
@@ -21,9 +23,8 @@ const LONGEST_WAIT_FOR_AMBULANCE: f64 = 300.0;
 /// Who is this much later than the first is not looked at closely. That is far more than sums in
 /// another order can differ.
 const MARGIN: f64 = 1e-3;
-/// How far to look for a vehicle at first, in ticks, and at last if not everywhere.
-const FIRST_SEARCH: f64 = 32.0;
-const LAST_SEARCH: f64 = 10_000.0;
+/// How many calls look for a vehicle at the same time.
+const AT_ONCE: usize = 8;
 
 impl Call {
     /// From 0 to 1. Patients become more urgent while they wait.
@@ -83,7 +84,9 @@ impl Network {
 
 /// Sends a vehicle to each waiting call that one can reach. `is_used` tells whether
 /// the building at a cell is, and `districts` has the one of each cell.
+#[expect(clippy::too_many_arguments, reason = "all say who can go where")]
 pub(crate) fn send_waiting(
+    cores: &Workers,
     calls: &mut Calls,
     responders: &mut Responders,
     services: &Services,
@@ -113,29 +116,84 @@ pub(crate) fn send_waiting(
         most_urgent.then_with(|| call.created.cmp(&other.created))
     });
     let waiting: Vec<_> = waiting.into_iter().map(|(_, call)| call.clone()).collect();
-    for call in waiting {
-        if !is_used(call.building) {
-            calls.give_up(&call.name, tick);
+    let (gone, waiting): (Vec<_>, Vec<_>) =
+        (waiting.into_iter()).partition(|call| !is_used(call.building));
+    for call in gone {
+        calls.give_up(&call.name, tick);
+    }
+
+    let fastest = facilities.iter().filter(|it| !it.1.is_empty());
+    let fastest = fastest.map(|(&department, _)| {
+        let cost = |way| department.ticks_along(streets, way);
+        (department, least_per_cell(streets.network, cost))
+    });
+    let fastest: HashMap<_, _> = fastest.collect();
+    // The most urgent choose first. Usually they do not want the same vehicle, so several look
+    // at the same time as if they were alone. Only if somebody took the last one of a place do
+    // those who wanted it look again.
+    let mut offers: Vec<Option<Option<Offer>>> = vec![None; waiting.len()];
+    for (at, call) in waiting.iter().enumerate() {
+        // Without the others, the best one stays the best. Where nobody can go, nobody can later.
+        let ready_for = |at: usize| &facilities[&waiting[at].kind.department()];
+        if ready_for(at).is_empty() {
             continue;
         }
-        let department = call.kind.department();
-        let facilities = facilities.entry(department).or_default();
-        if facilities.is_empty() {
-            continue;
-        }
-        let ends = match &call.crash {
-            Some(site) => Vec::from_iter(streets.network.junction_at(site.anchor)),
-            None => streets.doors(call.building),
+        let is_known = |at: usize| match &offers[at] {
+            Some(Some(offer)) => ready_for(at).contains(&offer.facility),
+            Some(None) => true,
+            None => false,
         };
-        let ready = ready(&call, facilities, services, streets, districts, tick);
-        let Some(offer) = best_offer(&call, &ends, &ready, services, streets) else {
+        if !is_known(at) {
+            let mut left: HashMap<_, _> = facilities
+                .iter()
+                .map(|(&department, it)| (department, it.len()))
+                .collect();
+            // No more than there are places, as the others would hardly get one.
+            let unknown = (at..waiting.len()).filter(|&at| {
+                let left = left.get_mut(&waiting[at].kind.department());
+                let Some(left) = left.filter(|left| **left > 0 && !is_known(at)) else {
+                    return false;
+                };
+                *left -= 1;
+                true
+            });
+            let some: Vec<_> = unknown.take(AT_ONCE).collect();
+            let find = |finders: &mut HashMap<_, _>, at: usize| {
+                let call: &Call = &waiting[some[at]];
+                let department = call.kind.department();
+                let finder = finders.entry(department).or_insert_with(|| {
+                    let cost = move |way| department.ticks_along(streets, way);
+                    Finder::new(streets.network, cost, fastest[&department])
+                });
+                let ends = match &call.crash {
+                    Some(site) => Vec::from_iter(streets.network.junction_at(site.anchor)),
+                    None => streets.doors(call.building),
+                };
+                let ready = ready(
+                    call,
+                    &facilities[&department],
+                    services,
+                    streets,
+                    districts,
+                    tick,
+                );
+                best_offer(call, &ends, &ready, services, finder)
+            };
+            let found = cores.map(some.len(), HashMap::new, find);
+            for (at, offer) in some.into_iter().zip(found) {
+                offers[at] = Some(offer);
+            }
+        }
+        let Some(offer) = offers[at].take().flatten() else {
             continue;
         };
         let vehicle = responders.idle_at(offer.facility).map(String::from);
         if let Some(vehicle) = vehicle {
             responders.send(&vehicle, call.name.clone(), offer.trip);
             calls.answer(&call.name, offer.facility, vehicle, tick);
-            if responders.idle_at(offer.facility).is_none() {
+            if responders.idle_at(offer.facility).is_none()
+                && let Some(facilities) = facilities.get_mut(&call.kind.department())
+            {
                 facilities.retain(|&it| it != offer.facility);
             }
         }
@@ -152,7 +210,7 @@ fn ready(
 ) -> Vec<Ready> {
     let own = match call.kind {
         CallKind::Fire => districts[call.building],
-        _ => None,
+        CallKind::Police | CallKind::Medical | CallKind::Garbage => None,
     };
     let is_open_to_all =
         call.severity >= URGENT || call.waited(tick) >= LONGEST_WAIT_FOR_OWN_DISTRICT;
@@ -184,7 +242,7 @@ fn best_offer(
     ends: &[usize],
     ready: &[Ready],
     services: &Services,
-    streets: Streets,
+    finder: &mut Finder<impl Fn(usize) -> f64>,
 ) -> Option<Offer> {
     let department = call.kind.department();
     let effectiveness = services.effectiveness(department);
@@ -192,32 +250,32 @@ fn best_offer(
         let fleet = services.list()[facility].definition.fleet;
         fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
     };
-    let cost = |way| department.ticks_along(streets, way);
-    nearest_offer(ends, ready, preparation, streets.network, cost)
+    nearest_offer(ends, ready, preparation, finder)
 }
 
 fn nearest_offer(
     ends: &[usize],
     ready: &[Ready],
     preparation: impl Fn(usize) -> f64,
-    network: &Network,
-    cost: impl Fn(usize) -> f64,
+    finder: &mut Finder<impl Fn(usize) -> f64>,
 ) -> Option<Offer> {
     if ends.is_empty() {
         return None;
     }
     for nearness in [Nearness::Own, Nearness::Unknown, Nearness::Other] {
         let group: Vec<_> = ready.iter().filter(|it| it.nearness == nearness).collect();
-        let Some((near, longest)) = nearest(ends, &group, &preparation, network, &cost) else {
+        let Some((near, longest)) = nearest(ends, &group, &preparation, finder) else {
             continue;
         };
-        let offer = compare(ends, &near, &preparation, network, &cost);
+        let offer = compare(ends, &near, &preparation, finder);
         // Somebody may get there, but not back.
         let is_nearest = offer.as_ref().is_some_and(|offer| offer.cost <= longest);
         return if is_nearest {
             offer
         } else {
-            compare(ends, ready, &preparation, network, &cost)
+            let homes = ready.iter().flat_map(|it| &it.homes).copied();
+            finder.look_around(ends, homes, |_, _| f64::INFINITY);
+            compare(ends, ready, &preparation, finder)
         };
     }
     None
@@ -229,91 +287,87 @@ fn nearest(
     ends: &[usize],
     ready: &[&Ready],
     preparation: impl Fn(usize) -> f64,
-    network: &Network,
-    cost: impl Fn(usize) -> f64,
+    finder: &mut Finder<impl Fn(usize) -> f64>,
 ) -> Option<(Vec<Ready>, f64)> {
-    let homes = network.ends(ready.iter().flat_map(|it| &it.homes).copied());
-    let preparations = ready.iter().map(|it| preparation(it.facility));
-    let shortest = preparations.min_by(f64::total_cmp)?;
-    let mut limit = FIRST_SEARCH;
-    let mut board = Board::default();
-    loop {
-        let costs = network.costs_to(&mut board, ends, &homes, limit, &cost);
-        let time = |ready: &Ready, home: usize| Some(costs[home]? + preparation(ready.facility));
-        let times = ready.iter().flat_map(|it| {
-            let homes = it.homes.iter();
-            homes.filter_map(|&home| time(it, home))
-        });
-        let first = times.min_by(f64::total_cmp);
-        // Everyone else is farther away than the limit.
-        let is_first = first.is_some_and(|first| first + MARGIN <= limit + shortest);
-        if !is_first && limit.is_finite() {
-            let next = limit * 4.0;
-            limit = if next > LAST_SEARCH {
-                f64::INFINITY
-            } else {
-                next
-            };
-            continue;
+    // By junction, the least preparation of those who start there.
+    let mut homes: HashMap<usize, f64> = HashMap::new();
+    for it in ready {
+        let preparation = preparation(it.facility);
+        for &home in &it.homes {
+            let least = homes.entry(home).or_insert(preparation);
+            *least = least.min(preparation);
         }
-        let latest = first? + MARGIN;
-        let near = ready.iter().filter_map(|it| {
-            let homes = it.homes.iter().copied();
-            let is_near = |&home: &usize| time(it, home).is_some_and(|time| time <= latest);
-            let homes: Vec<_> = homes.filter(is_near).collect();
-            (!homes.is_empty()).then_some(Ready { homes, ..**it })
-        });
-        return Some((near.collect(), first? + MARGIN / 2.0));
     }
+    let shortest = homes.values().copied().min_by(f64::total_cmp)?;
+    let mut first = f64::INFINITY;
+    let costs = finder.look_around(ends, homes.keys().copied(), |home, cost| {
+        first = first.min(cost + homes[&home]);
+        // Everyone farther away is later, however soon they set off.
+        first + MARGIN - shortest
+    });
+    if !first.is_finite() {
+        return None;
+    }
+    let near = ready.iter().filter_map(|it| {
+        let preparation = preparation(it.facility);
+        let is_near = |home: &usize| {
+            let cost = costs.get(home);
+            cost.is_some_and(|cost| cost + preparation <= first + MARGIN)
+        };
+        let homes: Vec<_> = it.homes.iter().copied().filter(is_near).collect();
+        (!homes.is_empty()).then_some(Ready { homes, ..**it })
+    });
+    Some((near.collect(), first + MARGIN / 2.0))
 }
 
-/// The best offer of all of these.
+/// The best offer of all of these. The finder has looked around the ends last.
 fn compare(
     ends: &[usize],
     ready: &[Ready],
     preparation: impl Fn(usize) -> f64,
-    network: &Network,
-    cost: impl Fn(usize) -> f64,
+    finder: &mut Finder<impl Fn(usize) -> f64>,
 ) -> Option<Offer> {
-    let routes = |start, ends: &HashSet<_>| network.cheapest_routes(start, ends, &cost);
-    let homes: HashSet<_> = ready.iter().flat_map(|ready| &ready.homes).collect();
-    let homes = homes.into_iter().copied().collect();
-    let back: HashMap<_, _> = ends.iter().map(|&end| (end, routes(end, &homes))).collect();
-    let all_ends = ends.iter().copied().collect();
-
-    let mut best: Option<Offer> = None;
+    let mut ways = Vec::new();
     for from in ready {
         let preparation = preparation(from.facility);
         for &home in &from.homes {
-            let out = routes(home, &all_ends);
             for &end in ends {
-                let (Some(out), Some(back)) = (out.get(&end), back[&end].get(&home)) else {
-                    continue;
-                };
-                let cost = out.cost + preparation;
-                // Among equal ones, the first is taken: they come in the order of
-                // their names.
-                let is_better = best.as_ref().is_none_or(|best| {
-                    from.nearness < best.nearness
-                        || from.nearness == best.nearness && cost < best.cost - TOLERANCE
-                });
-                if is_better {
-                    best = Some(Offer {
-                        nearness: from.nearness,
-                        facility: from.facility,
-                        cost,
-                        trip: Trip {
-                            home: network.junctions()[home].cell,
-                            destination: network.junctions()[end].cell,
-                            way_out: network.cells_of(out),
-                            way_back: network.cells_of(back),
-                        },
-                    });
+                if let Some(out) = finder.way_there(home, end) {
+                    let cost = out.cost + preparation;
+                    ways.push((from, cost, out, [home, end]));
                 }
             }
         }
     }
-    best
+    let network = finder.network();
+    // Nearly always, the best one also gets back.
+    while !ways.is_empty() {
+        let mut best = 0;
+        for (at, (from, cost, ..)) in ways.iter().enumerate() {
+            let (best_from, best_cost, ..) = &ways[best];
+            // Among equal ones, the first is taken: they come in the order of their names.
+            let is_better = from.nearness < best_from.nearness
+                || from.nearness == best_from.nearness && *cost < best_cost - TOLERANCE;
+            if is_better {
+                best = at;
+            }
+        }
+        let (from, cost, out, [home, end]) = ways.remove(best);
+        if let Some(back) = finder.way_anywhere(end, home) {
+            return Some(Offer {
+                nearness: from.nearness,
+                facility: from.facility,
+                cost,
+                trip: Trip {
+                    home: network.junctions()[home].cell,
+                    destination: network.junctions()[end].cell,
+                    way_out: network.cells_of(&out),
+                    way_back: network.cells_of(&back),
+                },
+            });
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -361,6 +415,49 @@ mod tests {
         let mut calls = [&second, &worse, &first];
         calls.sort_by(|a, b| a.order(b, 100));
         assert_eq!(calls, [&worse, &first, &second]);
+    }
+
+    /// The best offer after a look at all ways of everyone.
+    fn everyone(
+        ends: &[usize],
+        ready: &[Ready],
+        preparation: impl Fn(usize) -> f64,
+        network: &Network,
+        cost: impl Fn(usize) -> f64,
+    ) -> Option<Offer> {
+        let mut best: Option<Offer> = None;
+        for from in ready {
+            for (&home, &end) in from
+                .homes
+                .iter()
+                .flat_map(|home| ends.iter().map(move |end| (home, end)))
+            {
+                let way = |from, to| network.cheapest_route(from, to, &cost);
+                let (Some(out), Some(back)) = (way(home, end), way(end, home)) else {
+                    continue;
+                };
+                let cost = out.cost + preparation(from.facility);
+                let is_better = best.as_ref().is_none_or(|best| {
+                    from.nearness < best.nearness
+                        || from.nearness == best.nearness && cost < best.cost - TOLERANCE
+                });
+                if is_better {
+                    let trip = Trip {
+                        home: network.junctions()[home].cell,
+                        destination: network.junctions()[end].cell,
+                        way_out: network.cells_of(&out),
+                        way_back: network.cells_of(&back),
+                    };
+                    best = Some(Offer {
+                        nearness: from.nearness,
+                        facility: from.facility,
+                        cost,
+                        trip,
+                    });
+                }
+            }
+        }
+        best
     }
 
     #[test]
@@ -413,9 +510,11 @@ mod tests {
                 .collect();
             let ready = &ready[..=below(12)];
             let preparation = |facility: usize| (facility % 3) as f64 * 5.0;
-            let best = compare(&ends, ready, preparation, &network, cost);
+            let best = everyone(&ends, ready, preparation, &network, cost);
             looks_at_all += looks.replace(0);
-            let offer = nearest_offer(&ends, ready, preparation, &network, cost);
+            let mut finder = Finder::new(&network, cost, least_per_cell(&network, cost));
+            looks.set(0);
+            let offer = nearest_offer(&ends, ready, preparation, &mut finder);
             assert_eq!(offer, best, "round {round}");
             looks_at_near += looks.get();
             match offer {

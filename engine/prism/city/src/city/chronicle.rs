@@ -158,6 +158,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["chronicle"]["years"][0]["tick"] = serde_json::json!(7);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Chronicle));
+        assert_eq!(refused.err(), Some(CityError::Damaged("chronicle")));
     }
 }

@@ -8,6 +8,7 @@ use prism_domain::households::Relocations;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
+use crate::ecs::Workers;
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Market, Offer, Tenure};
 use crate::households::Households;
 use crate::people::{Household, MOST_MEMBERS, Place};
@@ -30,7 +31,7 @@ fn can_get(household: &Household, offer: &Offer) -> bool {
                 offer.tenure == Tenure::Renter && offer.affordability(household.band) > 0.0;
             is_fair && from != offer.address
         }
-        _ => true,
+        Place::Home(_) | Place::Searching { .. } => true,
     }
 }
 
@@ -384,7 +385,12 @@ impl Residents {
     }
 
     /// How affordable the homes are, with the residents as they are now.
-    pub fn affordability(&self, households: &Households, market: &Market) -> Affordability {
+    pub fn affordability(
+        &self,
+        cores: &Workers,
+        households: &Households,
+        market: &Market,
+    ) -> Affordability {
         let population = households.people();
         let affordable = |offer: &Offer| offer.capacity * offer.fairness();
         // Homes for sale come first here.
@@ -417,7 +423,10 @@ impl Residents {
                 cost_burdened_residents,
             }
         });
-        let by_building = pairs().map(|offers| {
+        let pairs: Vec<_> = pairs().collect();
+        // Counts what changed since it was last asked, before several ask.
+        households.housed();
+        let by_building = cores.each(&pairs, |offers| {
             let address = offers[0].address;
             let mut spending = Spending::default();
             for (home, amount) in Self::homes_at(households, address) {
@@ -465,7 +474,7 @@ impl Residents {
                 0.0
             },
             by_band: by_band.to_vec(),
-            by_building: by_building.collect(),
+            by_building,
         }
     }
 }
@@ -1027,7 +1036,7 @@ mod tests {
             .map(|it| (it.cell, it.assigned_residents))
             .collect();
         assert_eq!(buildings, [(1, 6.0), (2, 0.0)]);
-        let affordability = residents.affordability(&households, &market);
+        let affordability = residents.affordability(&Workers::default(), &households, &market);
         assert_eq!(affordability.by_band[0].assigned_residents, 9.0);
         assert_eq!(affordability.by_building[1].assigned_residents, 0.0);
         let nothing = Market::new(0.05, Vec::new()).expect("a market");

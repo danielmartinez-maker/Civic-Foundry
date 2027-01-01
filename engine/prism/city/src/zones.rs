@@ -1,5 +1,6 @@
 //! What each cell of land is zoned for.
 
+use crate::Invalid;
 use prism_domain::cadastre::generation::ZonedCell;
 use prism_domain::compat::city_save::{ByZone, SavedZoneKind, SavedZonedCell};
 use prism_world::world::World;
@@ -106,7 +107,7 @@ impl Zoning {
         match self {
             Self::Apartments => "R5",
             Self::Mixed => "MU4",
-            _ => self.kind().name(),
+            Self::Residential | Self::Commercial | Self::Industrial => self.kind().name(),
         }
     }
 
@@ -126,10 +127,6 @@ impl From<ZoneKind> for Zoning {
     }
 }
 
-/// A saved zone on a road, where nothing can be built, or that cannot be dense.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MisplacedZone;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zones {
     /// One per map cell.
@@ -138,11 +135,7 @@ pub struct Zones {
 
 impl Zones {
     /// If the save lists a cell twice, the later one counts.
-    pub fn load(
-        saved: &[SavedZonedCell],
-        world: &World,
-        roads: &Roads,
-    ) -> Result<Self, MisplacedZone> {
+    pub fn load(saved: &[SavedZonedCell], world: &World, roads: &Roads) -> Result<Self, Invalid> {
         let mut zones = Self {
             cells: vec![None; world.terrain().grid.len()],
         };
@@ -150,12 +143,12 @@ impl Zones {
             let cell = world
                 .buildable_cell(zone.x, zone.y)
                 .filter(|&cell| roads.cells()[cell].is_none())
-                .ok_or(MisplacedZone)?;
+                .ok_or(Invalid("zones"))?;
             zones.cells[cell] = Some(match (zone.zone, zone.is_dense) {
                 (SavedZoneKind::Residential, true) => Zoning::Apartments,
                 (SavedZoneKind::Commercial, true) => Zoning::Mixed,
                 (kind, false) => ZoneKind::from(kind).into(),
-                (SavedZoneKind::Industrial, true) => return Err(MisplacedZone),
+                (SavedZoneKind::Industrial, true) => return Err(Invalid("zones")),
             });
         }
         Ok(zones)

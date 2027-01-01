@@ -1,6 +1,7 @@
 //! Who travels where and how. People from every home go to work and to shops. They walk,
 //! cycle, take transit or drive, whatever costs them the least time and money.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
@@ -181,10 +182,6 @@ impl TravelReport {
         ]
     }
 }
-
-/// Saved numbers that cannot be right, or crossings where there are none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTravel;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Travel {
@@ -395,7 +392,7 @@ impl Ways {
                 let possible = choices.iter().copied().filter(|choice| match choice.way {
                     Way::Car => can_drive,
                     Way::Transit(at) => can_ride(at),
-                    _ => true,
+                    Way::Walk | Way::Cycle | Way::Unmet => true,
                 });
                 split(possible.collect(), people)
             };
@@ -461,7 +458,7 @@ impl Ways {
             let trip_by_car = trip.by_car(drivers, width);
             // The game stops here when it runs out of names. This city goes on
             // without the car.
-            let _ = scene.traffic.submit(
+            let _ = scene.traffic.prepare(
                 scene.streets.network,
                 trip_by_car,
                 &route.carriageways,
@@ -560,7 +557,7 @@ impl Travel {
         reached: Reached,
         network: &Network,
         tick: u64,
-    ) -> Result<Self, InvalidTravel> {
+    ) -> Result<Self, Invalid> {
         let SavedTripGeneration {
             rng_state,
             next_trip_id,
@@ -590,11 +587,11 @@ impl Travel {
             crowding: choices.crowding_penalty_ticks,
             paid: choices.fiscal_operating_cursor,
             earned: choices.fiscal_fare_cursor,
-            crossings: crossings.ok_or(InvalidTravel)?.into(),
+            crossings: crossings.ok_or(Invalid("travel"))?.into(),
             reached,
             journeys: VecDeque::new(),
         };
-        is_valid.then_some(travel).ok_or(InvalidTravel)
+        is_valid.then_some(travel).ok_or(Invalid("travel"))
     }
 
     pub(crate) fn saved(&self, network: &Network) -> SavedTravel {
@@ -768,7 +765,8 @@ impl Travel {
         // Without stops there is no journey, and a map of all junctions takes long.
         let map = (!scene.transit.stops().is_empty()).then(|| {
             let (transit, streets, terrain) = (&*scene.transit, &scene.streets, scene.terrain);
-            TransitMap::of(transit, streets, terrain).with_walks(transit, streets, terrain)
+            let map = TransitMap::of(scene.cores, transit, streets, terrain);
+            map.with_walks(scene.cores, transit, streets, terrain)
         });
         // Those who set off are in the way of others, so they choose one after another. What does
         // not depend on traffic can be found out for all at once. With flows, nobody knows what
@@ -787,6 +785,7 @@ impl Travel {
                 arrived[event] += count;
             }
         }
+        scene.traffic.set_off();
         arrived
     }
 
@@ -948,7 +947,7 @@ impl Travel {
             let route = match mode {
                 TravelMode::Walk => ways.walk.as_ref(),
                 TravelMode::Cycle => ways.cycle.as_ref(),
-                _ => None,
+                TravelMode::Car | TravelMode::Transit | TravelMode::Unmet => None,
             };
             if let Some(route) = route {
                 let journey = StreetJourney {

@@ -5,6 +5,7 @@
 //! what it sends. Wages rise for skills that firms cannot find, and fall a little for those
 //! that many people offer. All of that happens once a month, by small steps and within limits.
 
+use crate::Invalid;
 use prism_domain::economy::SavedMarkets;
 
 use crate::economy::sectors::SKILLS;
@@ -53,10 +54,6 @@ impl Default for Markets {
     }
 }
 
-/// Saved prices that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidMarkets;
-
 /// What a skill is worth to firms now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Search {
@@ -71,7 +68,7 @@ pub struct Search {
 }
 
 impl Markets {
-    pub(crate) fn load(saved: Option<SavedMarkets>) -> Result<Self, InvalidMarkets> {
+    pub(crate) fn load(saved: Option<SavedMarkets>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -86,7 +83,7 @@ impl Markets {
             let is_possible = (COMMODITIES.len()..=GOODS).contains(&values.len());
             let mut all = [usual; GOODS];
             all.iter_mut().zip(values).for_each(|(to, it)| *to = it);
-            is_possible.then_some(all).ok_or(InvalidMarkets)
+            is_possible.then_some(all).ok_or(Invalid("markets"))
         };
         let (goods, region) = (padded(goods, 1.0)?, padded(region, 1.0)?);
         let bought = padded(bought, 0.0)?;
@@ -104,7 +101,7 @@ impl Markets {
                 wages,
                 bought,
             })
-            .ok_or(InvalidMarkets)
+            .ok_or(Invalid("markets"))
     }
 
     /// `None` if everything costs what it usually does.
@@ -257,7 +254,7 @@ mod tests {
                 ..good.clone()
             },
         ] {
-            assert_eq!(Markets::load(Some(wrong)), Err(InvalidMarkets));
+            assert_eq!(Markets::load(Some(wrong)), Err(Invalid("markets")));
         }
     }
 }

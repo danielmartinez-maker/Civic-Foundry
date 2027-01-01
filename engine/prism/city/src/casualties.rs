@@ -1,6 +1,7 @@
 //! People whom disasters hurt, and fires that earthquakes start. Each is an emergency like
 //! any other; this knows which ones belong to the last disaster.
 
+use crate::Invalid;
 pub use prism_domain::casualties::Disaster;
 use prism_domain::casualties::SavedCasualties;
 
@@ -52,10 +53,6 @@ pub(crate) fn strikes(seed: u32, tick: u64, what: &str, cell: usize, chance: f64
     hash_unit(seed, tick, &format!("{what}|{cell}")) < chance
 }
 
-/// Saved casualties that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCasualties;
-
 /// The emergencies of the last disaster that caused any.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Casualties {
@@ -74,7 +71,7 @@ impl Casualties {
         now: u64,
         is_medical: impl Fn(&str) -> bool,
         is_fire: impl Fn(&str) -> bool,
-    ) -> Result<Self, InvalidCasualties> {
+    ) -> Result<Self, Invalid> {
         let SavedCasualties {
             cause,
             since,
@@ -89,7 +86,7 @@ impl Casualties {
         names.sort_unstable();
         names.dedup();
         if !is_valid || names.len() != count {
-            return Err(InvalidCasualties);
+            return Err(Invalid("casualties"));
         }
         Ok(Self {
             cause,

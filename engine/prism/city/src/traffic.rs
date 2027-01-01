@@ -1,6 +1,8 @@
 //! Cars on their way.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasher, BuildHasherDefault};
 use std::sync::{Arc, OnceLock};
 
 use prism_domain::cadastre::id_order::compare_ids;
@@ -10,7 +12,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use crate::congestion::{Congestion, TrafficReport};
-use crate::ecs::{Shared, Workers};
+use crate::ecs::{Quick, Shared, Workers};
 use crate::junctions::{Junctions, Queued};
 use crate::levels::Levels;
 use crate::network::Network;
@@ -102,7 +104,13 @@ pub(crate) struct CarView<'a> {
 struct Vehicle {
     // Copies of the city share what stays the same on the way.
     id: Arc<str>,
+    /// The number in there.
+    number: u64,
     trip: Shared<Trip>,
+    /// That of the trip. Every tick asks for it, and here it is next to the rest.
+    weight: f64,
+    /// See `mark_of`.
+    origin: u64,
     /// Next to each other. Vehicles are always on their way from one to the next.
     cells: Shared<Vec<usize>>,
     /// The position in `cells` that it left last.
@@ -117,16 +125,15 @@ struct Vehicle {
     is_queued: bool,
 }
 
+/// Tells nearly all names of buildings apart, and is much faster to compare.
+fn mark_of(building: &str) -> u64 {
+    BuildHasherDefault::<Quick>::default().hash_one(building)
+}
+
 /// The carriageway of a vehicle whose street is gone.
 const GONE: usize = usize::MAX;
 
 impl Vehicle {
-    /// The number in its name.
-    fn number(&self) -> u64 {
-        let number = self.id.rsplit(':').next();
-        number.and_then(|it| it.parse().ok()).unwrap_or(0)
-    }
-
     fn way(&self, network: &Network) -> usize {
         debug_assert_eq!(self.on, way(network, &self.cells[self.at..]));
         self.on
@@ -229,10 +236,6 @@ impl Outcome {
     }
 }
 
-/// A saved vehicle is not on a street, turns back, or shares its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTraffic;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TripRefusal {
     /// The carriageways do not follow each other, or turn back.
@@ -262,7 +265,7 @@ impl Surroundings<'_> {
     fn toll(&self, way: usize, vehicle: &Vehicle) -> f64 {
         self.tolls
             .get(way)
-            .map_or(0.0, |toll| toll * vehicle.trip.weight)
+            .map_or(0.0, |toll| toll * vehicle.weight)
     }
 }
 
@@ -282,6 +285,8 @@ impl PartialEq for Ways {
 pub struct Traffic {
     /// In the order of their names, in which weights have to be added up.
     vehicles: Vec<Vehicle>,
+    /// Those who set off together, see `set_off`.
+    ready: Vec<Vehicle>,
     /// The last ones, oldest first.
     outcomes: VecDeque<Outcome>,
     next_number: u64,
@@ -295,12 +300,13 @@ pub struct Traffic {
 }
 
 impl Traffic {
-    pub fn load(saved: SavedTraffic, network: &Network) -> Result<Self, InvalidTraffic> {
+    pub fn load(saved: SavedTraffic, network: &Network) -> Result<Self, Invalid> {
         let limit = MAX_SAFE_INTEGER as u64;
         if !(1..=limit).contains(&saved.next_vehicle_id) {
-            return Err(InvalidTraffic);
+            return Err(Invalid("traffic"));
         }
         let mut traffic = Self {
+            ready: Vec::new(),
             vehicles: Vec::with_capacity(saved.vehicles.len()),
             outcomes: saved.outcomes.into_iter().map(load_outcome).collect(),
             next_number: saved.next_vehicle_id,
@@ -315,7 +321,7 @@ impl Traffic {
             let is_new = names.insert(saved.id.clone());
             let number = given_number("vehicle:", &saved.id);
             if !is_new || number.is_some_and(|number| number >= traffic.next_number as f64) {
-                return Err(InvalidTraffic);
+                return Err(Invalid("traffic"));
             }
             let vehicle = load_vehicle(saved, network)?;
             traffic.vehicles.push(vehicle);
@@ -344,6 +350,43 @@ impl Traffic {
     /// Sends a trip along carriageways. Nobody goes if it stands for nobody, and
     /// without a route it has already arrived.
     pub fn submit(
+        &mut self,
+        network: &Network,
+        trip: Trip,
+        route: &[usize],
+        tick: u64,
+    ) -> Result<(), TripRefusal> {
+        let sent = self.prepare(network, trip, route, tick);
+        self.set_off();
+        sent
+    }
+
+    /// Lets everybody set off who got ready. To put many in line at once is much faster than one
+    /// after the other.
+    pub(crate) fn set_off(&mut self) {
+        if self.ready.is_empty() {
+            return;
+        }
+        let mut ready = std::mem::take(&mut self.ready);
+        ready.sort_by(|a, b| compare_ids(&a.id, &b.id));
+        let mut all = Vec::with_capacity(self.vehicles.len() + ready.len());
+        let mut line = std::mem::take(&mut self.vehicles);
+        // From the last one on, so that those before keep their places until they move.
+        let mut parts = Vec::with_capacity(ready.len());
+        for vehicle in ready.into_iter().rev() {
+            let place = line.partition_point(|other| compare_ids(&other.id, &vehicle.id).is_lt());
+            parts.push((vehicle, line.split_off(place)));
+        }
+        all.append(&mut line);
+        for (vehicle, mut after) in parts.into_iter().rev() {
+            all.push(vehicle);
+            all.append(&mut after);
+        }
+        self.vehicles = all;
+    }
+
+    /// Like `submit`, but nobody sets off before `set_off`.
+    pub(crate) fn prepare(
         &mut self,
         network: &Network,
         trip: Trip,
@@ -383,6 +426,9 @@ impl Traffic {
         self.next_number += 1;
         let vehicle = Vehicle {
             id: format!("vehicle:{number}").into(),
+            number,
+            weight: trip.weight,
+            origin: mark_of(&trip.origin),
             trip: trip.into(),
             cells: cells.into(),
             at: 0,
@@ -395,10 +441,7 @@ impl Traffic {
             }),
             is_queued: false,
         };
-        let place = self
-            .vehicles
-            .partition_point(|other| compare_ids(&other.id, &vehicle.id).is_lt());
-        self.vehicles.insert(place, vehicle);
+        self.ready.push(vehicle);
         Ok(())
     }
 
@@ -410,16 +453,30 @@ impl Traffic {
         tick: u64,
         around: &Surroundings,
     ) -> f64 {
+        self.step_with(&Workers::default(), network, junctions, tick, around)
+    }
+
+    /// The same with the help of several cores.
+    pub(crate) fn step_with(
+        &mut self,
+        cores: &Workers,
+        network: &Network,
+        junctions: &mut Junctions,
+        tick: u64,
+        around: &Surroundings,
+    ) -> f64 {
         self.ways = Ways::default();
-        self.fail_lost(junctions, tick);
+        self.fail_lost(cores, junctions, tick);
+        let has_closed = (0..around.effects.len()).any(|way| around.closed_to_cars(way));
         for vehicle in &mut self.vehicles {
             if vehicle.is_queued {
                 // A closure may have begun since this vehicle joined the queue.
                 // Withdraw its turn request before the junction can release it.
                 // It waits on its current carriageway and may divert or rejoin
                 // the queue when a way opens.
-                let next = way(network, &vehicle.cells[vehicle.at + 1..]);
-                if around.closed_to_cars(next) {
+                let is_closed =
+                    || around.closed_to_cars(way(network, &vehicle.cells[vehicle.at + 1..]));
+                if has_closed && is_closed() {
                     junctions.remove(&vehicle.id);
                     vehicle.is_queued = false;
                 }
@@ -469,7 +526,7 @@ impl Traffic {
             }
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
                 tolls += around.toll(way, vehicle);
-                junctions.enter(next_way, vehicle.trip.weight);
+                junctions.enter(next_way, vehicle.weight);
                 vehicle.move_on(next_way);
                 continue;
             }
@@ -481,7 +538,7 @@ impl Traffic {
                 [from, through, next],
                 Queued {
                     vehicle: vehicle.id.to_string(),
-                    weight: vehicle.trip.weight,
+                    weight: vehicle.weight,
                     since: tick,
                     is_emergency: false,
                 },
@@ -495,12 +552,11 @@ impl Traffic {
     }
 
     /// Ends trips that wait at a junction which does not know them.
-    fn fail_lost(&mut self, junctions: &Junctions, tick: u64) {
-        let vehicles = self.vehicles.iter().enumerate();
-        let lost = vehicles
-            .filter(|(_, vehicle)| vehicle.is_queued && !junctions.holds(&vehicle.id))
-            .map(|(index, _)| index)
-            .collect();
+    fn fail_lost(&mut self, cores: &Workers, junctions: &Junctions, tick: u64) {
+        let is_lost = cores.each(&self.vehicles, |vehicle| {
+            vehicle.is_queued && !junctions.holds(&vehicle.id)
+        });
+        let lost = (0..is_lost.len()).filter(|&at| is_lost[at]).collect();
         for vehicle in self.take(lost) {
             self.fail(vehicle, tick);
         }
@@ -532,7 +588,7 @@ impl Traffic {
                     tolls += around.toll(vehicle.way(network), vehicle);
                     let next = way(network, &vehicle.cells[vehicle.at + 1..]);
                     vehicle.move_on(next);
-                    junctions.enter(next, vehicle.trip.weight);
+                    junctions.enter(next, vehicle.weight);
                     junctions.remove(&name);
                 }
             }
@@ -545,7 +601,7 @@ impl Traffic {
         self.ways = Ways::default();
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
-            weights[vehicle.way(network)] += vehicle.trip.weight;
+            weights[vehicle.way(network)] += vehicle.weight;
         }
         self.streets = weights
             .into_iter()
@@ -573,12 +629,19 @@ impl Traffic {
         is_whole: impl Fn(&Vehicle) -> bool,
     ) -> Vec<(Start, Plan)> {
         if planner.knows_flows() {
-            return self.see_flows(planner, network, left_out, is_whole);
+            return self.see_flows(
+                &Workers::default(),
+                planner,
+                network,
+                left_out,
+                is_whole,
+                |_| true,
+            );
         }
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
             if let Some(way) = vehicle.way_if_there() {
-                weights[way] += vehicle.trip.weight;
+                weights[way] += vehicle.weight;
             }
         }
         let starts = self.vehicles.iter().map(|vehicle| {
@@ -596,7 +659,7 @@ impl Traffic {
             if left_out.contains(&index) {
                 return (start, Plan::default());
             }
-            let weight = vehicle.trip.weight;
+            let weight = vehicle.weight;
             let mover = Mover::car(weight);
             let plan = if is_whole(vehicle) {
                 planner.follow(start, &vehicle.ahead(network), mover)
@@ -612,21 +675,29 @@ impl Traffic {
 
     /// The same with flows: tells where all cars are now. Plans are worked out once all are
     /// known, and only for cars whose way leads to where someone watches, one after the other.
-    /// Those are the only ones that others foresee.
+    /// Those are the only ones that others foresee. Only for cars for which `has_use` is true
+    /// does it matter where they are.
     fn see_flows(
         &self,
+        cores: &Workers,
         planner: &mut Planner,
         network: &Network,
         left_out: &[usize],
         is_whole: impl Fn(&Vehicle) -> bool,
+        has_use: impl Fn(&Vehicle) -> bool,
     ) -> Vec<(Start, Plan)> {
         let ways: Vec<_> = self.vehicles.iter().map(Vehicle::way_if_there).collect();
-        for (index, (vehicle, way)) in self.vehicles.iter().zip(&ways).enumerate() {
+        let next = cores.each(&self.vehicles, |vehicle| {
+            let next = vehicle.is_queued.then(|| vehicle.streets_ahead(network));
+            network.turn_between(vehicle.way_if_there()?, next?.next()?)
+        });
+        for (index, (vehicle, (way, next))) in
+            self.vehicles.iter().zip(ways.iter().zip(next)).enumerate()
+        {
             let Some(way) = *way else { continue };
             // Those that look for a new way wait for nothing yet.
-            let waits = vehicle.is_queued && !left_out.contains(&index);
-            let next = waits.then(|| self.vehicles[index].streets_ahead(network).next());
-            planner.see(way, next.flatten(), vehicle.trip.weight);
+            let next = next.filter(|_| !left_out.contains(&index));
+            planner.see(way, next, vehicle.weight);
         }
         let has_watched = planner.has_watched();
         let plans = self.vehicles.iter().zip(ways).enumerate();
@@ -634,7 +705,7 @@ impl Traffic {
             let Some(way) = way else {
                 return (Start::Junction(0), Plan::default());
             };
-            let start = if vehicle.is_queued {
+            let start = if vehicle.is_queued || !has_watched && !has_use(vehicle) {
                 Start::Along(way, 0.0)
             } else {
                 let ticks = planner.ticks_with(way, planner.cars_on(way));
@@ -643,7 +714,7 @@ impl Traffic {
             if !has_watched || left_out.contains(&index) || !vehicle.is_foreseen(planner, network) {
                 return (start, Plan::default());
             }
-            let weight = vehicle.trip.weight;
+            let weight = vehicle.weight;
             let mover = Mover::car(weight);
             let plan = if is_whole(vehicle) {
                 planner.follow(start, &vehicle.ahead(network), mover)
@@ -672,10 +743,10 @@ impl Traffic {
     ) {
         self.ways = Ways::default();
         let looks = |vehicle: &Vehicle| {
-            !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
+            !vehicle.is_queued && (vehicle.number + look).is_multiple_of(LOOKS_PER_TURN)
         };
         if planner.knows_flows() {
-            let plans = self.forecast_without(planner, network, &[], |_| false);
+            let plans = self.see_flows(cores, planner, network, &[], |_| false, looks);
             // Where they go from here changes nothing that others know, unless someone watches
             // there. So the others look at once.
             let (mut looking, mut foreseen) = (Vec::new(), Vec::new());
@@ -688,7 +759,7 @@ impl Traffic {
             }
             for (at, start, plan) in foreseen {
                 let vehicle = &mut self.vehicles[at];
-                let weight = vehicle.trip.weight;
+                let weight = vehicle.weight;
                 let mover = Mover::car(weight);
                 planner.withdraw(&plan, weight);
                 let ways = planner.diversion(start, &vehicle.ahead(network), mover);
@@ -701,7 +772,7 @@ impl Traffic {
             let planner = &*planner;
             let ways = cores.each(&looking, |&(at, start)| {
                 let vehicle = &self.vehicles[at];
-                let mover = Mover::car(vehicle.trip.weight);
+                let mover = Mover::car(vehicle.weight);
                 planner.diversion(start, &vehicle.ahead(network), mover)
             });
             for ((at, _), ways) in looking.into_iter().zip(ways) {
@@ -716,7 +787,7 @@ impl Traffic {
             if !looks(vehicle) || !planner.is_held_up(&plan) {
                 continue;
             }
-            let weight = vehicle.trip.weight;
+            let weight = vehicle.weight;
             let mover = Mover::car(weight);
             planner.remove(&plan, weight);
             let ways = planner.diversion(start, &vehicle.ahead(network), mover);
@@ -766,7 +837,7 @@ impl Traffic {
             let end = vehicle.cells.last().copied();
             let end = end.and_then(|cell| network.junction_at(cell));
             let is_on_street = vehicle.way_if_there().is_some();
-            let mover = Mover::car(vehicle.trip.weight);
+            let mover = Mover::car(vehicle.weight);
             let start = plans[index].0;
             let ways = end
                 .filter(|_| is_on_street)
@@ -823,6 +894,17 @@ impl Traffic {
         [self.completed, self.failed]
     }
 
+    /// The trips of cars that came from one of these buildings, and hardly any others.
+    pub(crate) fn trips_from<'a>(
+        &self,
+        buildings: impl Iterator<Item = &'a String>,
+    ) -> impl Iterator<Item = &Trip> {
+        let marks: HashSet<_> = buildings.map(|building| mark_of(building)).collect();
+        let vehicles = self.vehicles.iter();
+        let vehicles = vehicles.filter(move |vehicle| marks.contains(&vehicle.origin));
+        vehicles.map(|vehicle| &*vehicle.trip)
+    }
+
     /// The trips under way.
     pub fn trips(&self) -> impl Iterator<Item = &Trip> {
         self.vehicles.iter().map(|vehicle| &*vehicle.trip)
@@ -862,9 +944,7 @@ impl Traffic {
     pub(crate) fn on_the_road(&self, network: &Network) -> impl Iterator<Item = (usize, f64)> {
         let find = || {
             let vehicles = self.vehicles.iter();
-            vehicles
-                .map(|it| (it.way(network), it.trip.weight))
-                .collect()
+            vehicles.map(|it| (it.way(network), it.weight)).collect()
         };
         self.ways.0.get_or_init(find).iter().copied()
     }
@@ -875,6 +955,7 @@ impl Traffic {
         self.ways = Ways::default();
         for vehicle in &mut self.vehicles {
             vehicle.trip.weight *= times;
+            vehicle.weight = vehicle.trip.weight;
         }
     }
 
@@ -891,20 +972,26 @@ fn way(network: &Network, cells: &[usize]) -> usize {
         .expect("routes follow streets")
 }
 
-fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, InvalidTraffic> {
-    let cells = network.route_cells(&saved.edge_ids).ok_or(InvalidTraffic)?;
+fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, Invalid> {
+    let cells = network
+        .route_cells(&saved.edge_ids)
+        .ok_or(Invalid("traffic"))?;
     let at = saved.current_edge_index;
     if at >= saved.edge_ids.len() {
-        return Err(InvalidTraffic);
+        return Err(Invalid("traffic"));
     }
     let is_queued = saved.status == SavedVehicleStatus::Queued;
     let expected = is_queued.then(|| network.node_name(cells[at + 1]));
     // Nobody queues where the way ends.
     if saved.queued_node_id != expected || is_queued && at + 2 >= cells.len() {
-        return Err(InvalidTraffic);
+        return Err(Invalid("traffic"));
     }
     let on = way(network, &cells[at..]);
+    let number = saved.id.rsplit(':').next();
     Ok(Vehicle {
+        number: number.and_then(|it| it.parse().ok()).unwrap_or(0),
+        weight: saved.traveler_weight,
+        origin: mark_of(&saved.origin_building_id),
         id: saved.id.into(),
         trip: Shared::from(Trip {
             id: saved.trip_id,
@@ -1152,18 +1239,18 @@ mod tests {
         };
         assert_eq!(load(|_| {}), Ok(()));
         let has_gap = load(|car| drop(car.edge_ids.remove(1)));
-        assert_eq!(has_gap, Err(InvalidTraffic));
+        assert_eq!(has_gap, Err(Invalid("traffic")));
         let turns_back = load(|car| {
             car.edge_ids.truncate(1);
             car.edge_ids.push("e:n:1,0>n:0,0".into());
         });
-        assert_eq!(turns_back, Err(InvalidTraffic));
+        assert_eq!(turns_back, Err(Invalid("traffic")));
         let waits_at_the_end = load(|car| {
             car.current_edge_index = 2;
             car.status = SavedVehicleStatus::Queued;
             car.queued_node_id = Some("n:3,0".into());
         });
-        assert_eq!(waits_at_the_end, Err(InvalidTraffic));
+        assert_eq!(waits_at_the_end, Err(Invalid("traffic")));
     }
 
     #[test]

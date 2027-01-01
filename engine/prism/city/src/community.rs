@@ -99,7 +99,6 @@ impl Community {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     fn after(months: usize, mut it: Community, stressed: f64) -> Community {
         for _ in 0..months {
@@ -143,12 +142,12 @@ mod tests {
     fn saves_only_have_what_can_be() {
         let load = |support, members| Community::load(Some(SavedCommunity { support, members }), 0);
         for good in [with(Support::Rooms), after(3, with(Support::Staff), 0.1)] {
-            assert_eq!(Community::load(good.saved(), 0), Ok(good));
+            assert_eq!(Community::load(good.saved(), 0), Some(good));
         }
-        assert_eq!(Community::load(None, 0), Ok(Community::default()));
+        assert_eq!(Community::load(None, 0), Some(Community::default()));
         assert_eq!(Community::default().saved(), None);
         for members in [0.0, -0.1, 1.1, 1e-5, f64::NAN] {
-            assert_eq!(load(Support::None, members), Err(Refused));
+            assert_eq!(load(Support::None, members), None);
         }
     }
 }

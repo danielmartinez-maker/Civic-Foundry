@@ -38,11 +38,6 @@ const LEAST_PATIENCE: u64 = 100;
 /// For each cell between two metro stations.
 pub const TUNNEL_PRICE: f64 = 400.0;
 
-/// Saved lines, vehicles, passengers or depots that refer to something which is not
-/// there, share a name, or have impossible numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTransit;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stop {
     pub kind: StopKind,
