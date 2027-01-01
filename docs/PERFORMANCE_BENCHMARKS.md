@@ -301,6 +301,8 @@ What some systems took in their slowest tick, one run each:
 
 The city is the same after 50 ticks. No tick is below the goal of 150 ms yet. At normal speed, ten ticks should pass in a second, and about 1.5 do. An ordinary tick sends off journeys (about 230 ms, in every second tick), and moves cars (55), service vehicles (45) and streets (45) on.
 
+The program takes up to 3.2 GB for this, as before, and the save has 880 MB. A browser allows 4 GB, so a city cannot become much larger there.
+
 The work of rounds and months was not spread over more ticks. Ticks run beside the page, so a long one does not hold up a frame, and to spread them would add work to all: each group of travelers that sets off needs its own view of the traffic, for example. What counts is how long all ticks take together.
 
 ### Areas that are watched closely
