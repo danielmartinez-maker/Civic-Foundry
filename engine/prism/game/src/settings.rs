@@ -21,6 +21,7 @@ use prism_domain::flu::Distance;
 use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
 use prism_domain::nightlife::OpeningHours;
+use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
 
 use crate::panels::{
@@ -187,6 +188,10 @@ pub const SETTINGS: &[Setting] = &[
         |city, share| or(city.set_sewage_share(share), "Price for firms rejected"),
         "0.5" = 0.5; "1" = 1.0; "2" = 2.0;
         says |city| tariffs::chosen(city.sewage_charges().firm_share().value(), "sewage")),
+    setting!("social-tariff", "Water price for low incomes", City::social_tariff, City::set_social_tariff,
+        "full" = SocialTariff::Full, "Households with low incomes pay the same for water and sewage as others.";
+        "half" = SocialTariff::Half, "Households with low incomes now pay half for water and sewage.";
+        "free" = SocialTariff::Free, "Households with low incomes now pay nothing for water and sewage.";),
     setting!("water-reuse", "Treated wastewater", City::reuses_water, City::set_water_reuse,
         "discharge" = false, "Plants will discharge treated wastewater from the next pass.";
         "reclaim" = true, "Plants will reclaim treated wastewater from the next pass.";),

@@ -78,6 +78,7 @@ pub mod school_runs;
 pub mod sectors;
 pub mod sewage_charges;
 pub mod shelters;
+pub mod social_tariff;
 pub mod soil;
 mod spatial;
 pub mod specialties;

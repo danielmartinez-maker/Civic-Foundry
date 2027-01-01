@@ -145,6 +145,7 @@ use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::stress::Stress;
 use crate::subsidies::{InvalidSubsidies, Subsidies};
+use crate::tariffs::SocialTariff;
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
@@ -266,6 +267,7 @@ mod shelters;
 mod shortages;
 pub mod sights;
 mod slumps;
+mod social_tariff;
 mod specialties;
 mod stadium;
 mod step_free;
@@ -1294,6 +1296,8 @@ pub struct City {
     nearness: Nearness,
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
+    /// What households with low incomes pay for water and sewage.
+    social_tariff: SocialTariff,
     reserve_fund: ReserveFund,
     air: Air,
     soil: Soil,
@@ -1803,6 +1807,7 @@ impl City {
             nearness,
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
+            social_tariff: saved.social_tariff,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,

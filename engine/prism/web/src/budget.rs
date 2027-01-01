@@ -124,6 +124,10 @@ impl App {
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-water-tariffs]", &tariffs::of_water(city));
+        page::write(
+            "[data-social-tariff-status]",
+            &tariffs::of_low_incomes(city),
+        );
         page::write("[data-sewage-status]", &sewage::status(city));
         page::write("[data-reuse-reading]", &sewage::reuse_reading(city));
         page::write("[data-sewage-tariffs]", &tariffs::of_sewage(city));

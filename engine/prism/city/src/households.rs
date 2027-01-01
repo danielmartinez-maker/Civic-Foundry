@@ -612,6 +612,13 @@ impl Households {
         self.people_by_cell().get(&cell).copied().unwrap_or(0.0)
     }
 
+    /// How many people with low incomes live in a building.
+    pub(crate) fn low_incomes_at(&self, cell: usize) -> f64 {
+        let groups = self.groups_at(cell).iter();
+        let low = groups.filter(|it| it.home.band == Band::Lower);
+        low.fold(0.0, |sum, it| sum + it.people.count())
+    }
+
     /// How many people live in each building.
     pub(crate) fn people_by_cell(&self) -> &BTreeMap<usize, f64> {
         &self.residences().by_cell
@@ -1050,12 +1057,12 @@ impl Households {
     }
 
     /// Lets households pay for water or sewage from their savings, at a price for each
-    /// person in a cell, and borrow what they lack. Returns what all paid.
-    pub(crate) fn pay_for_each(&mut self, price: impl Fn(usize) -> f64) -> f64 {
+    /// person in a cell with this income, and borrow what they lack. Returns what all paid.
+    pub(crate) fn pay_for_each(&mut self, price: impl Fn(usize, Band) -> f64) -> f64 {
         let (mut paid, mut lost) = (0, 0);
         for household in self.money() {
             if let Some(home) = household.home() {
-                let due = cents(price(home.address.cell) * household.size());
+                let due = cents(price(home.address.cell, home.band) * household.size());
                 let before = household.savings - household.debt;
                 pay(household, due);
                 paid += due;
@@ -1454,7 +1461,7 @@ mod tests {
         let it = *households.find(number).unwrap();
         assert_eq!(it.savings, 0);
         assert_eq!(it.debt, cents(1e4 - working * 0.5) - cents(spare));
-        assert_eq!(households.pay_for_each(|_| 2.0), 2.0);
+        assert_eq!(households.pay_for_each(|_, _| 2.0), 2.0);
         assert_eq!(households.find(number).unwrap().debt, it.debt + 200);
     }
 

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::City;
 use crate::sewage_charges::{READINGS_PER_MONTH, SewageBill, SewageCharges, units_each};
+use crate::tariffs::SocialTariff;
 use crate::utility_board::PriceRefusal;
 
 impl City {
@@ -29,11 +30,16 @@ impl City {
         let people = self.households.people_at(cell);
         let taken = people + jobs;
         let units_each = units_each(sewage.collected_units, self.places_at(cell), taken);
-        let units = units_each * taken;
-        // Firms can pay another price.
-        let paid = units_each * (people + jobs * self.sewage_charges.firm_share().value());
+        // Firms can pay another price, and households with low incomes too.
+        let low_incomes = self.households.low_incomes_at(cell);
+        let spared = low_incomes * (1.0 - self.social_tariff.share());
+        let pays_nothing = self.social_tariff == SocialTariff::Free;
+        let units = units_each * (taken - if pays_nothing { low_incomes } else { 0.0 });
+        let price = self.sewage_charges.price() * READINGS_PER_MONTH;
+        let paid = units_each * (people - spared + jobs * self.sewage_charges.firm_share().value());
         Some(SewageBill {
-            monthly: paid * self.sewage_charges.price() * READINGS_PER_MONTH,
+            monthly: paid * price,
+            spared: units_each * spared * price,
             paid_share: if sewage.collected_units == 0 {
                 0.0
             } else {
@@ -61,7 +67,7 @@ impl City {
             })
             .collect();
         let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
-        let homes = self.households.pay_for_each(price_at);
+        let homes = self.pay_from_homes(price_at);
         let share = self.sewage_charges.firm_share().value();
         let firms = self.economy.pay_for_sewage(|cell| price_at(cell) * share) as f64 / 100.0;
         self.sewage_charges.collect(homes + firms);
