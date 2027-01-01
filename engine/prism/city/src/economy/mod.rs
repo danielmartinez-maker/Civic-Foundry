@@ -8,6 +8,7 @@ pub mod firms;
 pub mod input_stock;
 pub mod labor;
 pub mod markets;
+pub mod moving;
 pub mod names;
 pub mod orders;
 pub mod sector_books;
@@ -986,6 +987,13 @@ impl Economy {
         }
     }
 
+    /// Whether a firm failed in a building so lately that nobody else moves in.
+    fn holds_premises(&self, firm: &Firm, tick: u64) -> bool {
+        let premises = self.premises.get(&firm.cell);
+        premises.is_some_and(|premises| firm.was_in(premises))
+            && (firm.failure(tick)).is_some_and(|failure| tick < failure.relet_tick)
+    }
+
     /// Closes firms without a building, and lets founders look at empty ones.
     fn follow_buildings(&mut self, sites: &[Site], tick: u64, cores: &Cores) {
         let is_business = |site: &&Site| site.definition.zone != ZoneKind::Residential;
@@ -997,11 +1005,7 @@ impl Economy {
         let mut homeless = Vec::new();
         for firm in self.firms.iter() {
             if firm.is_closed() {
-                let premises = self.premises.get(&firm.cell);
-                let failure = firm.failure(tick);
-                let is_held = premises.is_some_and(|premises| firm.was_in(premises))
-                    && failure.is_some_and(|failure| tick < failure.relet_tick);
-                if is_held {
+                if self.holds_premises(firm, tick) {
                     taken.insert(firm.cell);
                 }
             } else if cells.binary_search(&firm.cell).is_ok() {

@@ -230,6 +230,7 @@ edits! {
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
     CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<LineNumber>;
     DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
+    ContinueAppeal continue_appeal do_continue_appeal() -> Result<Appeal, crate::appeals::ContinuanceRefusal>;
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
     DeleteLine delete_line do_delete_line(line: LineNumber) -> Option<f64>;
@@ -341,6 +342,7 @@ edits! {
     SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
     SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
+    LetTollsFollowTraffic let_tolls_follow_traffic do_let_tolls_follow_traffic(follows: bool) -> ();
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;

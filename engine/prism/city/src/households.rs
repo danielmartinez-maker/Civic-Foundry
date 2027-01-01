@@ -24,6 +24,7 @@ use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENUR
 use prism_domain::people::Month;
 
 use crate::household_books::{Books, Party};
+use crate::household_months::Months;
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
@@ -217,6 +218,8 @@ pub struct Households {
     pub(crate) are_new: bool,
     /// Where the money of everyone comes from and goes to.
     pub(crate) books: Books,
+    /// How everyone was at the ends of the last months.
+    pub(crate) months: Months,
 }
 
 /// How many households are one part of the work.
@@ -238,6 +241,7 @@ impl Households {
             seed,
             are_new: false,
             books: Books::default(),
+            months: Months::default(),
         }
     }
 
@@ -339,6 +343,7 @@ impl Households {
         if !numbers.is_sorted_by(|a, b| a < b) {
             return Err(Invalid("people"));
         }
+        loaded.months = Months::load(saved.months.clone(), tick)?;
         loaded.books = Books::load(saved.books.as_ref(), loaded.wealth())?;
         for home in loaded.housed().keys() {
             let room = room_at(home.address.cell).ok_or(Invalid("people"))?;
@@ -400,6 +405,7 @@ impl Households {
             last_month_tick: self.last_month_tick,
             last_settled_tick: self.last_settled_tick,
             books: self.books.saved(),
+            months: self.months.saved(),
         }
     }
 

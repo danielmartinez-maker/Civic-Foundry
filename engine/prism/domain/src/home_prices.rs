@@ -35,4 +35,9 @@ pub struct SavedHomePrice {
     pub services: f64,
     pub neighborhood: f64,
     pub utilities: f64,
+    /// How well schools and medical help reach it. Absent if that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schools: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clinics: Option<f64>,
 }

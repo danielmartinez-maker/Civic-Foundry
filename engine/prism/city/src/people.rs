@@ -8,7 +8,7 @@ use std::ops::{Deref, Range};
 use prism_domain::households::HouseholdKind;
 pub use prism_domain::people::Education;
 
-use crate::homes::{Address, Band, Home, Tenure};
+use crate::homes::{Address, Band, Home, Taste, Tenure};
 
 pub(crate) const TICKS_PER_YEAR: i64 = 600;
 /// No household has more people.
@@ -287,6 +287,11 @@ impl Household {
     pub(crate) fn count_ages(&mut self, tick: i64) {
         self.ages = Ages::of(&self.members, tick);
         self.kind = self.ages.kind();
+    }
+
+    /// What it looks for in a home more than others.
+    pub fn taste(&self) -> Taste {
+        Taste::of(self.kind)
     }
 
     pub fn size(&self) -> f64 {

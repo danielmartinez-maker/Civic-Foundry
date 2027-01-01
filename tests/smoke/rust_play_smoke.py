@@ -14,6 +14,9 @@ from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_game import ROOT, open_game
+from rust_appeal_continuance_smoke import check as check_appeal_continuance
+from rust_service_reach_smoke import main as check_service_reach
+from rust_service_appeal_independence_smoke import check as check_service_appeal_independence
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
@@ -407,6 +410,13 @@ def check_tolls(game) -> None:
     expect(status).to_contain_text("1 toll point.")
     game.call("inspect", 17, 12)
     expect(page.locator("#inspector-content")).to_contain_text("each traveler in a car pays $5")
+    assert "followsTraffic" not in tolls, tolls
+    mode = page.get_by_test_id("toll-mode")
+    mode.select_option("traffic")
+    expect(page.locator("#notification")).to_contain_text("half on quiet streets")
+    expect(status).to_contain_text("Cars pay $2.50 on quiet streets, $5 on others and $10 on busy ones.")
+    assert game.save()["transportation3R"]["tolls"]["followsTraffic"] is True
+    mode.select_option("fixed")
     page.get_by_test_id("tab-city").click()
     expect(status).to_be_hidden()
 
@@ -570,7 +580,7 @@ def check_protests() -> None:
         # People who are content would forgive the mayor.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("20")
+        tax.fill("25")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
@@ -1247,6 +1257,26 @@ def check_compensation() -> None:
         assert abs(paid - price) < 1, (paid, price)
         page.keyboard.press("Control+z")
         assert game.save() == before, "undo did not bring the home and the money back"
+
+
+def check_firm_moves() -> None:
+    """Players read what becomes of a firm before they tear down its building."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(630 - game.save()["clock"]["tick"])
+        firms = lambda: game.save()["economyDomain"]["firms"]["firms"]
+        firm = next(it for it in firms() if it["status"] != "closed" and it["filledJobs"])
+        x, y = (int(it) for it in firm["buildingId"].removeprefix("building:lot:").split(","))
+        game.call("inspect", x, y)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Without this building, the firm ")
+        page.get_by_test_id("tool-bulldoze").click()
+        page.mouse.move(*game.on_page(x, y))
+        expect(page.get_by_test_id("edit-preview")).to_contain_text("its firm closes")
+        page.mouse.click(*game.on_page(x, y))
+        after = next(it for it in firms() if it["id"] == firm["id"])
+        assert after["status"] == "closed", after
 
 
 def check_wind_and_sun() -> None:
@@ -2698,6 +2728,25 @@ def check_minimum_wage(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_household_months(game) -> None:
+    """Players see how households changed from month to month, also after loading."""
+    page = game.page
+    game.step(100)
+    page.get_by_test_id("tab-housing").click()
+    people = page.get_by_test_id("households-people-panel")
+    expect(people).to_contain_text("Last months of all households")
+    save = game.save()
+    months = save["residents"]["months"]
+    last = months[-1]
+    assert 0 <= save["clock"]["tick"] - last["tick"] < 50, last
+    assert len(months) <= 24, len(months)
+    text = f"{last['people']} people in {last['households']} households"
+    expect(people).to_contain_text(text)
+    expect(people).to_contain_text(f"Since month {max(months[0]['tick'], last['tick'] - 600) // 50}")
+    game.load(save)
+    expect(people).to_contain_text(text)
+
+
 def check_families(game) -> None:
     """The city supports families, and players see whom that helps."""
     page = game.page
@@ -3636,6 +3685,7 @@ def main() -> None:
         check_rent_limit(game)
         check_minimum_wage(game)
         check_families(game)
+        check_household_months(game)
         check_long_illness(game)
         check_justice(game)
         check_attendance(game)
@@ -3660,6 +3710,8 @@ def main() -> None:
     check_reputation()
     check_specialties()
     check_appeals()
+    for size in ((1600, 1000), (1024, 650)):
+        check_appeal_continuance(*size)
     check_leaving()
     check_counselors()
     check_opening_hours()
@@ -3674,6 +3726,9 @@ def main() -> None:
     check_unmatched()
     check_community()
     check_step_free()
+    check_service_reach()
+    for size in ((1600, 1000), (1024, 650)):
+        check_service_appeal_independence(*size)
     check_wells()
     check_park_lights()
     check_recruiting()
@@ -3712,6 +3767,7 @@ def main() -> None:
     check_rescue()
     check_newspapers()
     check_compensation()
+    check_firm_moves()
     check_wind_and_sun()
     check_heat_wave()
     check_drought()
