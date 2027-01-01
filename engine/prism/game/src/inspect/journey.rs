@@ -9,6 +9,7 @@ use prism_city::travel::journeys::Journey;
 use crate::numbers::{fixed, plain};
 
 const GENTLE_NOTE: &str = "Only street-to-stop slopes are checked. Other sidewalks and station interiors are not assessed.";
+const INTERIOR_NOTE: &str = "Checks modeled street approaches and assessed station interiors. Unassessed interiors and other sidewalks are not certified step-free.";
 
 fn fare(journey: &Journey) -> String {
     let changes = journey.rides.len().saturating_sub(1);
@@ -38,8 +39,8 @@ fn rides(city: &City, journey: &Journey) -> Vec<String> {
     rides.collect()
 }
 
-/// What a journey between two stops would take now. `is_gentle` is for people who cannot
-/// use steep ways.
+/// What a journey between two stops would take now. `is_gentle` excludes modeled street
+/// slopes and known interior barriers.
 pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Vec<String> {
     let [from, to] = stops.map(|stop| city.transit().stops().get(&stop));
     let (Some(from), Some(to)) = (from, to) else {
@@ -48,11 +49,18 @@ pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Ve
     if stops[0] == stops[1] {
         return vec!["Choose a different existing stop.".to_owned()];
     }
+    let has_interiors = is_gentle && super::station_interior::has_assessed_interiors(city);
     let mut lines = if is_gentle && ![from, to].iter().all(|it| city.has_gentle_way(it.cell)) {
         vec!["No low-gradient street connection at one or both stops.".to_owned()]
     } else {
         match city.journey_between_stops(stops, is_gentle) {
             Some(journey) => between_connected_stops(city, &journey),
+            None if has_interiors => {
+                vec![
+                    "No route between these stops without a modeled approach or interior barrier."
+                        .to_owned(),
+                ]
+            }
             None if is_gentle => {
                 vec!["No route between these stops using only low-gradient approaches.".to_owned()]
             }
@@ -60,7 +68,12 @@ pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Ve
         }
     };
     if is_gentle {
-        lines.push(GENTLE_NOTE.to_owned());
+        let note = if has_interiors {
+            INTERIOR_NOTE
+        } else {
+            GENTLE_NOTE
+        };
+        lines.push(note.to_owned());
     }
     lines
 }

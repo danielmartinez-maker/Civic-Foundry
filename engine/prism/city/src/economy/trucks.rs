@@ -2,6 +2,7 @@
 
 use prism_domain::economy::{
     Commodity, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks, TruckStatus,
+    WarehouseAdmission,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
@@ -70,6 +71,7 @@ pub struct InvalidTrucks;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trucks {
     pub(super) receiving_window: ReceivingWindow,
+    pub(super) warehouse_admission: WarehouseAdmission,
     /// In the order they left in. After loading, the order of names comes first.
     list: Vec<Truck>,
     next: u64,
@@ -98,6 +100,7 @@ impl Trucks {
             next,
             capacity: saved.dispatch_capacity,
             receiving_window: saved.receiving_window,
+            warehouse_admission: saved.warehouse_admission,
         })
     }
 
@@ -108,6 +111,7 @@ impl Trucks {
             next_vehicle_id: self.next,
             dispatch_capacity: self.capacity,
             receiving_window: self.receiving_window,
+            warehouse_admission: self.warehouse_admission,
             vehicles: trucks.map(|truck| save_truck(truck, network)).collect(),
         }
     }
@@ -466,6 +470,7 @@ mod tests {
         let gate = |cell| Partner::Gateway(crate::economy::names::Place::of(cell, 3));
         let mut trucks = Trucks {
             receiving_window: ReceivingWindow::Anytime,
+            warehouse_admission: Default::default(),
             list: Vec::new(),
             next: 1,
             capacity: 9,
