@@ -14,7 +14,7 @@ use prism_city::subsidies::Support as Subsidy;
 use prism_domain::advertising::Reach;
 use prism_domain::community::Support;
 use prism_domain::culture::Funding;
-use prism_domain::economy::{ReceivingWindow, Sector};
+use prism_domain::economy::{ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::family_allowance::Allowance;
 use prism_domain::flu::Distance;
@@ -156,6 +156,10 @@ pub const SETTINGS: &[Setting] = &[
         |city| city.economy().receiving_window(), City::set_receiving_window,
         "anytime" = ReceivingWindow::Anytime; "early" = ReceivingWindow::Early; "late" = ReceivingWindow::Late;
         says |_| "Freight receiving hours updated.".to_owned()),
+    setting!("warehouse-admission", "Warehouse receiving capacity",
+        |city| city.economy().warehouse_admission(), City::set_warehouse_admission,
+        "unrestricted" = WarehouseAdmission::Unrestricted; "shelfSpace" = WarehouseAdmission::ShelfSpace;
+        says |_| "Warehouse receiving capacity updated.".to_owned()),
     setting!("room-tax", "The room tax", |city| city.hotels().room_tax(),
         |city, dollars| or(city.set_room_tax(dollars), "Room tax rejected"),
         "0" = 0; "1" = 1; "2" = 2; "4" = 4; "6" = 6; "8" = 8;
@@ -393,6 +397,10 @@ pub const SETTINGS: &[Setting] = &[
     setting!("family-doctors", "Family doctors", |city| city.family_doctors().are_paid(), City::pay_family_doctors,
         "none" = false, "The city no longer pays family doctors.";
         "paid" = true, "The city pays family doctors.";),
+    setting!("specialist-referrals", "Specialist referrals",
+        |city| city.family_doctors().specialist_referrals(), City::choose_specialist_referrals,
+        "none" = false, "Family doctors no longer refer patients to hospital specialists.";
+        "offered" = true, "Family doctors can now refer patients to hospital specialists.";),
     setting!("counselors", "Counselors", |city| city.counselors().is_paid(), City::pay_counselors,
         "none" = false; "offered" = true;
         says |city| counselors::chosen(city.counselors().is_paid())),

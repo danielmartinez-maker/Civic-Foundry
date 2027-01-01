@@ -284,6 +284,7 @@ impl Transit {
                 kind: stop.kind,
                 x,
                 y,
+                interior_access: stop.interior_access,
             }
         });
         let lines = self.lines.iter().map(|(&number, line)| SavedLine {
@@ -417,8 +418,15 @@ fn read_stops(saved: &SavedLines, land: &Land) -> Option<BTreeMap<StopNumber, St
         let mut sides = land.grid.sides(cell);
         let is_beside_road = sides.any(|side| land.network.junction_at(side).is_some());
         let kind = stop.kind;
-        let is_new = stops.insert(number, Stop { kind, cell }).is_none() && cells.insert(cell);
-        if !is_beside_road || !is_new {
+        if !is_beside_road || (kind != StopKind::MetroStation && stop.interior_access.is_some()) {
+            return None;
+        }
+        let runtime = Stop {
+            kind,
+            cell,
+            interior_access: stop.interior_access,
+        };
+        if stops.insert(number, runtime).is_some() || !cells.insert(cell) {
             return None;
         }
     }

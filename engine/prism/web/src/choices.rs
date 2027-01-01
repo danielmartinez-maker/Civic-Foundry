@@ -20,7 +20,7 @@ const FIELDS: [(&str, &str); 9] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 64] = [
+const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -74,6 +74,10 @@ const DEEDS: [(&str, &str); 64] = [
     (r#"[data-action="append-transit-stop"]"#, "Added stop"),
     (r#"[data-action="remove-transit-stop"]"#, "Removed stop"),
     (r#"[data-action="dig-metro-tunnels"]"#, "Metro tunnels"),
+    (
+        r#"[data-testid="station-interior-action"]"#,
+        "Station interior access",
+    ),
     (r#"[data-action="delete-transit-line"]"#, "Deleted line"),
     (r#"[data-action="apply-transit-config"]"#, "Line settings"),
     (
@@ -141,7 +145,7 @@ fn choice(control: &Element) -> Option<Choice> {
         .map(|it| it.label)
         .or_else(|| find(&FIELDS));
     let has_value = value.is_some();
-    let label = value.or_else(|| find(&DEEDS))?;
+    let label = value.or_else(|| find(DEEDS))?;
     Some(Choice { label, has_value })
 }
 
