@@ -8,6 +8,8 @@ The city can charge for sewage. The panel **Budget → Sewage charges** has one 
 
 **What firms pay.** Players choose whether firms pay half the price of homes, the same or twice as much. The panel says what homes and firms pay each month, and what firms would pay with the other choices. If firms pay more, homes can pay less for the same income of the city. But firms with little profit can go bankrupt. It is a separate choice from that for water.
 
+**Low incomes.** Households with low incomes can pay half or nothing. See [Help with water bills](UTL09_SOCIAL_TARIFF.md).
+
 **From what money.** Everyone pays in whole cents from their own accounts:
 
 | Who        | Pays from | If that is not enough                           |
@@ -25,4 +27,4 @@ So the city always gets the whole bill, and unpaid bills turn into private debt 
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md).
 
-**Not there yet.** Different prices by district, a base fee, discounts for poor households, and cutting off those who do not pay. Water charges stay as they are; see [Water charges](UTL09_WATER_CHARGES.md).
+**Not there yet.** Different prices by district, a base fee, and cutting off those who do not pay. Water charges stay as they are; see [Water charges](UTL09_WATER_CHARGES.md).
