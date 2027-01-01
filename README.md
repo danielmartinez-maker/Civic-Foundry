@@ -193,7 +193,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
-- Education: **research at the college** — the city can pay researchers, and over the years factories make more. See [Research](docs/EDU03_RESEARCH.md).
+- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
 - Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).

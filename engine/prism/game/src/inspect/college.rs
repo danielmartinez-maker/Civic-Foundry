@@ -4,7 +4,10 @@ use prism_city::city::City;
 use prism_city::college::{
     COURSES, College, Course, LABEL, NoSuchFee, NoSuchPlaces, PLACES, TUITIONS, upkeep,
 };
-use prism_city::research::{EFFORTS, Effort, NoCollege, boost, in_the_end, price};
+use prism_city::research::{
+    EFFORTS, Effort, NoCollege, PATENT_STAGES, PatentRefusal, PatentStage, boost, in_the_end,
+    patent_remaining, price,
+};
 
 use super::Inspection;
 use super::controls::{option, short_dollars};
@@ -176,6 +179,92 @@ pub fn research(city: &City, cell: usize) -> String {
     )
 }
 
+/// The historical record is also available from Economy after a college closes.
+pub fn patent_register(city: &City) -> String {
+    let research = city.research();
+    let mut records = String::new();
+    for (stage, filed_at) in research.patents() {
+        let terms = stage.terms();
+        let remaining = patent_remaining(filed_at, city.tick);
+        let status = if remaining == 0 {
+            "Expired patent; public disclosure retained".to_owned()
+        } else {
+            format!("Active patent: {remaining} ticks remaining")
+        };
+        records.push_str(&format!(
+            r#"<p data-testid="research-patent-record"><strong>{}</strong>: filed at tick {}; fee {}. {}.</p>"#,
+            terms.label, filed_at, short_dollars(terms.fee), status,
+        ));
+    }
+    if records.is_empty() {
+        return records;
+    }
+    format!(
+        r#"<div data-testid="research-patent-register"><p><strong>{}% retained</strong> knowledge from public disclosures. It remains even after patent expiry or college closure.</p>{records}</div>"#,
+        whole(research.published_floor() * 100.0)
+    )
+}
+
+fn patent_refusal(refusal: PatentRefusal) -> &'static str {
+    match refusal {
+        PatentRefusal::NoCollege => "A college is required to file.",
+        PatentRefusal::AlreadyFiled => "This milestone was already filed.",
+        PatentRefusal::OutOfOrder => "File the prior milestone first.",
+        PatentRefusal::Knowledge => "More research must be earned before filing.",
+        PatentRefusal::SameTick => "Advance time before the next filing.",
+        PatentRefusal::InsufficientFunds => "The city cannot pay the filing fee.",
+    }
+}
+
+/// One next milestone; quotes and reasons come from the city owner.
+pub fn research_patents(city: &City, cell: usize) -> String {
+    if city
+        .training()
+        .college()
+        .is_none_or(|college| college.cell != cell)
+    {
+        return String::new();
+    }
+    let catalog = patent_register(city);
+    let current = city.research().knowledge();
+    let next = city.research().next_patent().map_or_else(
+        || "<p>All three public disclosures have been filed.</p>".to_owned(),
+        |stage| {
+            let terms = stage.terms();
+            let action = match city.patent_quote(stage) {
+                Ok(_) => format!(
+                    r#"<button class="plate-btn" type="button" data-testid="research-file-patent" data-patent="{}" aria-describedby="research-patent-quote">File research patent</button>"#,
+                    terms.label,
+                ),
+                Err(refusal) => format!("<p>{}</p>", patent_refusal(refusal)),
+            };
+            format!(
+                r#"<p id="research-patent-quote">Next: {}. Requires {}% knowledge; currently {}%. One-time fee {}. Keeps at least {}% knowledge after filing.</p>{action}"#,
+                terms.label, whole(terms.threshold * 100.0), fixed(current * 100.0, 1),
+                short_dollars(terms.fee), whole(terms.floor * 100.0)
+            )
+        },
+    );
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="research-patents" aria-labelledby="research-patents-heading"><h4 id="research-patents-heading" tabindex="-1">Research patents</h4><p>File earned research to publish it. The patent term is 20 simulated years; documentation remains public afterwards. Filing does not grant knowledge or royalties.</p>{catalog}{next}</section>"#
+    )
+}
+
+pub fn patent_stage(label: &str) -> Option<PatentStage> {
+    PATENT_STAGES
+        .into_iter()
+        .find(|stage| stage.terms().label == label)
+}
+
+pub fn patent_filed(
+    stage: PatentStage,
+    result: Result<f64, PatentRefusal>,
+) -> Result<String, String> {
+    result
+        .map(|fee| format!("{} filed for {}.", stage.terms().label, short_dollars(fee)))
+        .map_err(|refusal| patent_refusal(refusal).to_owned())
+}
+
 /// The effort with this name.
 pub fn effort(label: &str) -> Option<Effort> {
     EFFORTS.into_iter().find(|it| name(*it) == label)
@@ -184,9 +273,9 @@ pub fn effort(label: &str) -> Option<Effort> {
 /// What the player reads after changing the research.
 pub fn funded(effort: Effort, result: Result<(), NoCollege>) -> Result<String, String> {
     match result {
-        Ok(()) if effort == Effort::None => {
-            Ok("The city no longer pays for research. What is known fades slowly.".to_owned())
-        }
+        Ok(()) if effort == Effort::None => Ok(
+            "The city no longer pays for research. Unpublished knowledge fades slowly.".to_owned(),
+        ),
         Ok(()) => Ok(format!(
             "The city pays {} each month for research.",
             short_dollars(price(effort))

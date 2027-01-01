@@ -80,7 +80,7 @@ use crate::public_homes::{HomesRefusal, Plan};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
-use crate::research::NoCollege;
+use crate::research::{NoCollege, PatentRefusal, PatentStage};
 use crate::reserve_fund::InvalidReserveFund;
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
@@ -240,6 +240,7 @@ edits! {
     EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
+    FileResearchPatent file_research_patent do_file_research_patent(stage: PatentStage) -> Result<f64, PatentRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();

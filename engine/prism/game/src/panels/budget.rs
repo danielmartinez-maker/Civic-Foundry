@@ -20,6 +20,7 @@ use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
 use prism_city::rescue::{HELP, REPAYMENT};
+use prism_city::research::PATENT_FILING;
 use prism_city::reserve_fund::{FROM_FUND, INTO_FUND};
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
@@ -196,7 +197,9 @@ impl Category {
             {
                 Self::Operations
             }
-            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
+            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL | PATENT_FILING if is_debit => {
+                Self::Operations
+            }
             FROM_FUND if is_credit => Self::Reserve,
             INTO_FUND if is_debit => Self::Reserve,
             BOND_ISSUE | HELP if is_credit => Self::Borrowing,

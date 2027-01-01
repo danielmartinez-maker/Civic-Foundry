@@ -47,6 +47,7 @@ const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const TUITION: &str = "#tuition-heading";
 const RESEARCH: &str = "#research-heading";
+const PATENTS: &str = "#research-patents-heading";
 const HERITAGE: &str = "#heritage-heading";
 const AREA: &str = "#area-heading";
 const OPENING: &str = "#library-heading";
@@ -218,6 +219,7 @@ impl App {
         html += &college::courses(&self.city, at);
         html += &college::tuition(&self.city, at);
         html += &college::research(&self.city, at);
+        html += &college::research_patents(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
         html += &source::form(&self.city, at);
@@ -506,6 +508,13 @@ impl App {
             let Ok(fee) = fee else { return };
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
+        } else if name == "research-file-patent" {
+            let label = button.get_attribute("data-patent").unwrap_or_default();
+            let Some(stage) = college::patent_stage(&label) else {
+                return;
+            };
+            let result = self.city.file_research_patent(stage);
+            self.after_edit(college::patent_filed(stage, result), &[PATENTS]);
         } else if name == "research-fund" {
             let effort = college::effort(&page::value(r#"[data-testid="research-effort"]"#));
             let Some(effort) = effort else { return };

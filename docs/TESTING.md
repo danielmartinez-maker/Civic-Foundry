@@ -138,3 +138,7 @@ python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
+
+### Public research patents (EDU-03)
+
+Native research tests cover the exact paid threshold, one-time posting, refusals, bounded sequence, corrupt saves, expiration and retained knowledge, typed replay, and continuation. Run `python tests/smoke/rust_public_patents_smoke.py` on the production bundle for keyboard filing, exact charge, undo/redo, college removal and deterministic reload at 1600×1000 and 1024×650.

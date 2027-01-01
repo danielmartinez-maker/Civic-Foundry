@@ -254,6 +254,8 @@
 
 **Knowledge** — what researchers at the college found out, from 0 to 1. It grows and fades slowly, and factories make more with it.
 
+**Research patent** — a paid public disclosure of an earned milestone. Its legal term lasts twenty simulated years; its published knowledge floor endures.
+
 **Winter market** — a market that the city holds each winter, so that more visitors want to come in the quiet months.
 
 **Traditions** — what clubs, choirs and theater groups build in a district over the years if the city gives them money.
