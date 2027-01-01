@@ -14,6 +14,7 @@ from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_game import ROOT, open_game
+from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 
 ROAD = '[data-testid="tool-road-local"]'
@@ -3639,6 +3640,7 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_specialist_referrals()
     check_unmatched()
     check_community()
     check_step_free()

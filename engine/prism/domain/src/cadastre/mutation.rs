@@ -145,7 +145,7 @@ fn split_parcel_candidate(
     );
     let mut lineage = before.lineage.clone();
     lineage.push(lineage_event);
-    let candidate_snapshot = rebuild_snapshot(&before, specs, lineage, &[])?;
+    let candidate_snapshot = rebuild_snapshot(&before, specs, lineage)?;
     let candidate = CadastralGraph::try_from_snapshot(candidate_snapshot).map_err(error_reason)?;
 
     Ok((
@@ -180,7 +180,6 @@ fn rebuild_snapshot(
     before: &CadastralSnapshot,
     raw_specs: Vec<ParcelGeometrySpec>,
     lineage: Vec<ParcelLineageEvent>,
-    right_of_way_boundaries: &[PolygonRing],
 ) -> Result<CadastralSnapshot, String> {
     let mut old_nodes_by_point = BTreeMap::new();
     for node in &before.nodes {
@@ -281,14 +280,8 @@ fn rebuild_snapshot(
         } else {
             find_containing_old_edge(first.from, first.to, &before.edges, &old_nodes_by_id)
         };
-        let dedicated_boundary = !shared
-            && right_of_way_boundaries
-                .iter()
-                .any(|boundary| segment_on_boundary(first.from, first.to, boundary));
         let kind = if shared {
             ParcelEdgeKind::PropertyBoundary
-        } else if dedicated_boundary {
-            ParcelEdgeKind::RightOfWay
         } else {
             inherited
                 .map(|edge| edge.kind)
@@ -550,16 +543,6 @@ fn find_containing_old_edge<'a>(
     })
 }
 
-fn segment_on_boundary(from: WorldPoint, to: WorldPoint, ring: &[WorldPoint]) -> bool {
-    point_on_boundary(from, ring)
-        && point_on_boundary(to, ring)
-        && normalize_point(WorldPoint {
-            x: (from.x + to.x) / 2.0,
-            y: (from.y + to.y) / 2.0,
-        })
-        .is_ok_and(|midpoint| point_on_boundary(midpoint, ring))
-}
-
 fn point_on_boundary(point: WorldPoint, ring: &[WorldPoint]) -> bool {
     let Ok(normalized) = normalize_ring(ring) else {
         return false;
@@ -723,7 +706,6 @@ fn error_reason(error: P2AError) -> String {
     match error {
         P2AError::Decode { message } | P2AError::InvalidSaveMarkers { message } => message,
         P2AError::UnsupportedSaveFormat { found } => format!("unsupported-save-format:{found}"),
-        P2AError::UnsupportedSchema { found } => format!("unsupported-schema:{found}"),
         P2AError::UnsupportedSourceVersion {
             save_version,
             game_version,
@@ -733,7 +715,5 @@ fn error_reason(error: P2AError) -> String {
         | P2AError::Geometry { code, entity_id } => {
             entity_id.map_or_else(|| code.to_owned(), |id| format!("{code}:{id}"))
         }
-        P2AError::MutationRejected { reasons } => reasons.join(";"),
-        P2AError::ParityMismatch { section, detail } => format!("{section}:{detail}"),
     }
 }

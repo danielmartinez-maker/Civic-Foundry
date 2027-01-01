@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::error::P2AError;
+use crate::js_math::JS_MAX_SAFE_INTEGER_U64;
 use crate::spatial::{Bounds, BoundsIndex};
 
 use super::geometry::{normalize_ring, polygon_area, polygon_intersection, ring_self_intersects};

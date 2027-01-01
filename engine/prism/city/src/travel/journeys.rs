@@ -76,7 +76,8 @@ struct Step {
     to: usize,
     ticks: f64,
     fare: f64,
-    is_steep: bool,
+    /// A modeled street approach or interior that a step-free itinerary cannot use.
+    blocks_step_free: bool,
 }
 
 /// A whole journey. Times are in ticks.
@@ -89,8 +90,8 @@ pub struct Journey {
     pub riding: f64,
     pub fare: f64,
     pub rides: Vec<Leg>,
-    /// Whether some people cannot use a way to a stop on it.
-    pub is_steep: bool,
+    /// Whether this journey uses a known step-free barrier.
+    pub blocks_step_free: bool,
 }
 
 /// A change from one line to another.
@@ -101,8 +102,10 @@ pub struct Transfer {
     pub to_stop: StopNumber,
     /// For the way between the stops.
     pub ticks: f64,
-    /// Whether some people cannot use that way.
+    /// Whether the modeled street connection is too steep.
     pub is_steep: bool,
+    /// Either station has an assessed interior without an operating lift.
+    pub interior_blocks_step_free: bool,
 }
 
 /// All ways to get around by transit at one moment.
@@ -199,8 +202,16 @@ impl TransitMap {
             for &stop in &line.stops {
                 let wait = line.headway as f64 / 2.0;
                 let ends = [Node::Stop(stop), platform(stop)];
-                map.add(ends[0], ends[1], StepKind::Board, wait, line.fare, false);
-                map.add(ends[1], ends[0], StepKind::Alight, ALIGHT_TICKS, 0.0, false);
+                let barrier = transit.stops()[&stop].interior_blocks_step_free();
+                map.add(ends[0], ends[1], StepKind::Board, wait, line.fare, barrier);
+                map.add(
+                    ends[1],
+                    ends[0],
+                    StepKind::Alight,
+                    ALIGHT_TICKS,
+                    0.0,
+                    barrier,
+                );
             }
             let cell = |stop: StopNumber| transit.stops()[&stop].cell;
             for (at, &from) in line.stops.iter().enumerate() {
@@ -257,7 +268,7 @@ impl TransitMap {
                         to,
                         ticks: DOOR_TICKS + (cells * WALK_TICKS) as f64,
                         fare: 0.0,
-                        is_steep: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
+                        blocks_step_free: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
                     };
                     self.walks.push(junction, step);
                 }
@@ -297,7 +308,15 @@ impl TransitMap {
             .map_or(Node::Junction(at), |other| self.others[other])
     }
 
-    fn add(&mut self, from: Node, to: Node, kind: StepKind, ticks: f64, fare: f64, is_steep: bool) {
+    fn add(
+        &mut self,
+        from: Node,
+        to: Node,
+        kind: StepKind,
+        ticks: f64,
+        fare: f64,
+        blocks_step_free: bool,
+    ) {
         let [from, to] = [from, to].map(|node| self.at(node));
         self.has_incoming[to] = true;
         let step = Step {
@@ -305,7 +324,7 @@ impl TransitMap {
             to,
             ticks,
             fare,
-            is_steep,
+            blocks_step_free,
         };
         self.steps.push(from, step);
     }
@@ -320,7 +339,7 @@ impl TransitMap {
     ) -> Option<Journey> {
         // Most junctions are not by a stop. Reject impossible trips before
         // allocating seven search states for every node on the map.
-        let can_walk = |step: &Step| !(avoids_slopes && step.is_steep);
+        let can_walk = |step: &Step| !(avoids_slopes && step.blocks_step_free);
         let is_far = |node: usize| !self.walks_at(node).iter().any(can_walk);
         let cannot_start = !self.steps.from(start).iter().any(can_walk) && is_far(start);
         let cannot_end = !self.has_incoming[end] && is_far(end);
@@ -373,7 +392,7 @@ impl TransitMap {
                 if let Node::Stop(other) = self.node(second.to)
                     && other != stop
                 {
-                    let is_steep = first.is_steep || second.is_steep;
+                    let is_steep = first.blocks_step_free || second.blocks_step_free;
                     *near.entry(other).or_insert(true) &= is_steep;
                 }
             }
@@ -382,7 +401,10 @@ impl TransitMap {
         let near = near.map(|(other, is_steep)| (other, 2.0 * DOOR_TICKS, is_steep));
         let mode = |line: LineNumber| transit.lines()[&line].mode;
         let mut transfers = Vec::new();
+        let from_barrier = transit.stops()[&stop].interior_blocks_step_free();
         for (to_stop, ticks, is_steep) in std::iter::once((stop, 0.0, false)).chain(near) {
+            let interior_blocks_step_free =
+                from_barrier || transit.stops()[&to_stop].interior_blocks_step_free();
             let onward: Vec<_> = boards(to_stop)
                 .filter(|&(_, platform)| self.steps.from(platform).iter().any(is_ride))
                 .collect();
@@ -395,6 +417,7 @@ impl TransitMap {
                             to_stop,
                             ticks,
                             is_steep,
+                            interior_blocks_step_free,
                         });
                     }
                 }
@@ -478,7 +501,7 @@ impl TransitMap {
             for step in self.steps.from(node).iter().chain(walks) {
                 let is_boarding = step.kind == StepKind::Board;
                 let boardings_then = boardings + usize::from(is_boarding);
-                if avoids_slopes && step.is_steep || boardings_then > MOST_BOARDINGS {
+                if avoids_slopes && step.blocks_step_free || boardings_then > MOST_BOARDINGS {
                     continue;
                 }
                 let mut ticks = step.ticks;
@@ -567,7 +590,7 @@ fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
         riding: ticks(&[StepKind::Ride]),
         fare: path.iter().fold(0.0, |sum, (.., step)| sum + step.fare),
         rides,
-        is_steep: path.iter().any(|(.., step)| step.is_steep),
+        blocks_step_free: path.iter().any(|(.., step)| step.blocks_step_free),
     }
 }
 

@@ -12,7 +12,7 @@ use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
     self, Inspection, area, college, controls, festival, fleet, heritage, household, journey, land,
-    library, parcel, property, public_homes, shelter, source, stadium,
+    library, parcel, property, public_homes, shelter, source, stadium, station_interior,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -200,6 +200,7 @@ impl App {
             html += &closed("development-auction", "Developer competition");
             html += &closed("candidate-crew-fit", "Construction crew fit");
         }
+        html += &station_interior::controls(&self.city, at);
         html += &controls::stop_journey(&self.city, at);
         html += &controls::assessment(&self.city, at);
         html += &controls::renewals(&self.city, at);
@@ -541,6 +542,8 @@ impl App {
             self.districts_click(&districts, button);
         } else if page::closest::<Element>(button, LOANS).is_some() {
             self.loans_click(at, button);
+        } else if name == "station-interior-action" {
+            self.edit_station_interior(at, &action);
         } else if action == "sample-terminal-capacity" {
             if let Some((&stop, _)) = self
                 .city
@@ -564,6 +567,25 @@ impl App {
                 let lines = paragraphs(&transfers(&self.city, own));
                 page::write_html(r#"[data-testid="intermodal-transfer-result"]"#, &lines);
             }
+        }
+    }
+
+    fn edit_station_interior(&mut self, at: usize, action: &str) {
+        let Some((stop, _)) = station_interior::at(&self.city, at) else {
+            return;
+        };
+        let Some(edit) = station_interior::action(action) else {
+            return;
+        };
+        let result = self.city.set_station_interior(stop, edit);
+        let feedback = station_interior::feedback(edit, result);
+        let button = r#"[data-testid="station-interior-action"]"#;
+        if feedback.is_ok() {
+            self.after_edit(feedback, &[button]);
+        } else {
+            self.tell(feedback);
+            self.show_inspector();
+            focus_first(&[button]);
         }
     }
 
