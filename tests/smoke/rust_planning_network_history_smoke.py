@@ -106,14 +106,14 @@ def check(width: int, height: int) -> None:
 
         # Cancelling the chooser must leave both read-only surfaces and city intact.
         show_economy()
-        expect(network).to_have_text(snapshot)
+        expect(network).to_have_text(snapshot, use_inner_text=True)
         history.click()
         expect(dialog).to_be_visible()
         dialog.get_by_role("button", name="Close", exact=True).click()
         expect(dialog).to_be_hidden()
         expect(history).to_be_focused()
         assert game.save() == edited
-        expect(network).to_have_text(snapshot)
+        expect(network).to_have_text(snapshot, use_inner_text=True)
         ruler_holds()
 
         # Actually restore a prior city: the transient report is now stale,
