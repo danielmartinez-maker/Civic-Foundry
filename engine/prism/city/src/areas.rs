@@ -101,6 +101,17 @@ impl Areas {
         area.map_or_default(|area| area.rules)
     }
 
+    /// An open home or school is in group 0. Other group numbers are actual policy areas.
+    pub(crate) fn school_district(&self, cell: usize) -> u32 {
+        self.at(cell)
+            .filter(|number| self.list[number].rules.local_schools)
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn has_school_districts(&self) -> bool {
+        self.list.values().any(|area| area.rules.local_schools)
+    }
+
     /// By how much the taxes of the city are multiplied at a cell.
     pub(crate) fn tax_factor(&self, cell: usize, bounds: TaxBounds) -> f64 {
         let taxes = self.rules_at(cell).taxes;
@@ -228,6 +239,7 @@ mod tests {
             funding: 50,
             is_calm: true,
             is_watched: true,
+            local_schools: true,
             limit: Some(Limit::Small),
         };
         areas.set_rules(1, rules).unwrap();

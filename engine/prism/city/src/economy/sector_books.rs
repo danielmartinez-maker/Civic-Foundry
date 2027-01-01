@@ -52,6 +52,12 @@ impl SectorBooks {
         &mut self.0.open.entry(sector).or_default().flows
     }
 
+    /// What has already been spent in this sector's open period. A posting
+    /// must fit the save's exact whole-cent range.
+    pub(crate) fn spent(&self, sector: Sector) -> i64 {
+        self.0.open.get(&sector).map_or(0, |book| book.flows.spent)
+    }
+
     /// Ends a time and starts the next one, with what firms have now.
     pub(crate) fn close<'a>(&mut self, firms: impl Iterator<Item = &'a Firm>) {
         self.0.last = self.with(firms);

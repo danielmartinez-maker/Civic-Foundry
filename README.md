@@ -202,6 +202,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Transport: **full streets and tunnels** — full streets hold others back, trucks queue like cars, metro lines need tunnels, and lines and stops can be removed. See [Full streets, tunnels and lines that end](docs/TRN08_STREETS.md).
 - Transport: **access by place** — journeys count where they begin and end, people walk to stops, and nobody waits for a bus forever. See [How good journeys are, place by place](docs/TRN08_ACCESS.md).
 - Services: **capacity that runs out** — a clinic, station or school helps only as many as it can, and players choose how many vehicles it has. See [Services that run out](docs/CIV06_SHARED_CAPACITY.md).
+- Education: **school districts** — reserve elementary and high-school seats for the residents of a drawn area. [School districts](docs/EDU01_SCHOOL_DISTRICTS.md).
 - Education: **high schools** — children from 14 to 17 need a seat of their own, and finish school more often with one nearby. See [High schools](docs/CIV06_HIGH_SCHOOLS.md).
 - Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
 - Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).
@@ -409,6 +410,8 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 ## Roadmap
 
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
+
+**Factory equipment:** Open an operating manufacturer's Inspector to buy firm-funded equipment. It adds up to 25% rated output, wears over 20 productive shifts, and respects the firm's base payroll reserve and existing stock limits. [Factory equipment](docs/ECO02_FIRM_EQUIPMENT.md).
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
 

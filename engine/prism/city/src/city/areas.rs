@@ -16,8 +16,9 @@ impl City {
     ) -> Result<u32, AreaRefusal> {
         let all = self.world.terrain().grid.len();
         let cells: Vec<_> = cells.iter().copied().filter(|&cell| cell < all).collect();
+        let had_school_districts = self.areas.has_school_districts();
         let number = self.areas.draw(area, &cells)?;
-        self.follow_areas();
+        self.follow_areas(had_school_districts);
         Ok(number)
     }
 
@@ -26,21 +27,27 @@ impl City {
         area: u32,
         rules: AreaRules,
     ) -> Result<(), AreaRefusal> {
+        let had_school_districts = self.areas.has_school_districts();
         self.areas.set_rules(area, rules)?;
-        self.follow_areas();
+        self.follow_areas(had_school_districts);
         Ok(())
     }
 
     /// The cells follow the rules of the city again.
     pub(super) fn do_remove_area(&mut self, area: u32) -> Result<(), AreaRefusal> {
+        let had_school_districts = self.areas.has_school_districts();
         self.areas.remove(area)?;
-        self.follow_areas();
+        self.follow_areas(had_school_districts);
         Ok(())
     }
 
-    /// Tells services what they can spend.
-    fn follow_areas(&mut self) {
+    /// Tells services what they can spend. An opt-in school boundary may have changed
+    /// even if its former district has just disappeared.
+    fn follow_areas(&mut self, had_school_districts: bool) {
         self.services.set_local_funding(self.areas.funding());
+        if had_school_districts || self.areas.has_school_districts() {
+            self.school_runs = None;
+        }
     }
 
     /// What the area of a cell makes of the city's taxes.

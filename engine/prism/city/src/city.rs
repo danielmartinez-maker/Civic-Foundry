@@ -44,7 +44,8 @@ use crate::college::Training;
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::CoolingCenters;
 use crate::coverage::{
-    Access, Classes, Enrollment, Reach, Served, Streets, Unserved, Work, access, schooling,
+    Access, Classes, Enrollment, Reach, SchoolAccess, Served, Streets, Unserved, Work, access,
+    schooling,
 };
 use crate::credit_history::CreditHistory;
 use crate::culture::Culture;
@@ -749,9 +750,14 @@ impl City {
         buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
+        let areas = Areas::load(saved.areas, grid.len())?;
+        let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
+            let permitted = !check_school_boundary
+                || areas.school_district(home) == areas.school_district(school);
             let school = services.at(school).map(|at| &services.list()[at]);
-            buildings.on_lots().contains_key(&home)
+            permitted
+                && buildings.on_lots().contains_key(&home)
                 && school.is_some_and(|it| it.definition.department == Department::Education)
         };
         let school_runs = saved.school_runs.as_deref();
@@ -1099,7 +1105,7 @@ impl City {
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,
-            areas: Areas::load(saved.areas, grid.len())?,
+            areas,
             definitions,
             promise: crate::promises::load(saved.promise, tick)?,
             family_allowance: FamilyAllowance::load(saved.family_allowance)?,
@@ -1737,7 +1743,7 @@ impl City {
             kind,
             &places,
             &pupils,
-            to_school,
+            SchoolAccess::new(to_school, &self.areas),
         );
         let high_schools = self.high_schools(&places);
         let schooling = enrollment.report;
@@ -1938,6 +1944,18 @@ impl City {
 
     pub fn households(&self) -> &Households {
         &self.households
+    }
+
+    /// Buys equipment only on the terms last shown for this firm.
+    pub(super) fn do_buy_firm_equipment(
+        &mut self,
+        cell: usize,
+        firm_id: &str,
+        price_cents: i64,
+        reserve_cents: i64,
+    ) -> Result<(), economy::equipment::EquipmentRefusal> {
+        self.economy
+            .buy_firm_equipment(cell, firm_id, price_cents, reserve_cents)
     }
 
     pub(super) fn do_set_receiving_window(
@@ -2496,7 +2514,7 @@ impl City {
             kind,
             places,
             &wants,
-            to_school,
+            SchoolAccess::new(to_school, &self.areas),
         )
     }
 

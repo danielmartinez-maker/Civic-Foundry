@@ -6,7 +6,7 @@ use std::sync::Arc;
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, used_lots};
-use crate::coverage::{Served, schooling};
+use crate::coverage::{SchoolAccess, Served, schooling};
 use crate::economy::names::FirmNumber;
 use crate::economy::names::Place;
 use crate::homes::Address;
@@ -344,7 +344,7 @@ impl City {
             kind,
             &places,
             &wants,
-            to_school,
+            SchoolAccess::new(to_school, &self.areas),
         );
         let mut runs = schools.runs;
         runs.extend(self.high_schools(&places).runs);
