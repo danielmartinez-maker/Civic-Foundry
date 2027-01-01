@@ -30,6 +30,7 @@ impl City {
     pub(super) fn lending_terms(&self) -> Terms {
         let mut terms = self.credit_history.terms();
         terms.premium -= self.reserve_fund.discount(self.monthly_costs());
+        terms.claims = self.pensions.as_debt();
         terms
     }
 

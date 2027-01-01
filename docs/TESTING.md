@@ -73,6 +73,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 ## Who wants which home
 
+`cargo test -p prism-city --lib pensions` checks [pensions](GOV04_PENSIONS.md): what a promise saves and costs, the fund, and how lenders count claims.
+
 `cargo test -p prism-city --lib brain_drain` checks how many [graduates leave](EDU04_GRADUATES_LEAVE.md), what it costs to keep them, and saves.
 `cargo test -p prism-city --lib renewal_budget` checks what the [budget for renewals](CIV02_RENEWAL_BUDGET.md) pays for and in which order, that it never spends more or takes money that bills need, and saves.
 

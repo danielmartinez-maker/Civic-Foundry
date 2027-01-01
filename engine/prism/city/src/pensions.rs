@@ -13,6 +13,8 @@ pub const EARNED: f64 = 0.08;
 pub const DUE: f64 = 1.0 / 120.0;
 /// What the fund earns each month.
 pub const INTEREST: f64 = 0.003;
+/// The share of the claims without money that lenders count as debt. They are due over years.
+pub const AS_DEBT: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pensions(SavedPensions);
@@ -71,6 +73,11 @@ impl Pensions {
     /// Claims that no money is there for.
     pub fn missing(&self) -> f64 {
         f64::max(0.0, self.0.owed - self.0.fund)
+    }
+
+    /// What lenders count as debt of the city.
+    pub fn as_debt(&self) -> f64 {
+        AS_DEBT * self.missing()
     }
 
     pub(crate) fn promise(&mut self, is_promised: bool) {

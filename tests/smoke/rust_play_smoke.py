@@ -3527,6 +3527,10 @@ def check_pensions() -> None:
         assert save["pensions"]["owed"] > 0
         game.load(save)
         expect(page.get_by_test_id("pension-fund")).to_have_value("all")
+        assert "Lenders count" not in status.inner_text()
+        save["pensions"]["fund"] = 0
+        game.load(save)
+        expect(status).to_contain_text("of what is missing in the fund as debt")
         page.get_by_test_id("pensions").select_option("none")
         expect(page.locator("#notification")).to_contain_text("What they earned stays theirs")
 

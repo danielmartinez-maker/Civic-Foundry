@@ -184,7 +184,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
 - Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
 - Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
-- Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
+- Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. Lenders count part of what is missing in the fund as debt. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
 - Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
