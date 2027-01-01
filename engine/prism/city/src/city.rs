@@ -45,7 +45,7 @@ use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::coverage::{
-    Access, Classes, Enrollment, Reach, Streets, Unserved, Work, access, schooling,
+    Access, Classes, Enrollment, Reach, Served, Streets, Unserved, Work, access, schooling,
 };
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
@@ -1796,9 +1796,11 @@ impl City {
         &self,
         sites: &[Site],
         people: &People,
-        at: impl Fn(usize) -> Situation,
+        at: impl Fn(usize) -> Situation + Sync,
     ) -> Vec<Needs> {
-        let mut needs = needs(sites, people, at, |cell| self.access.get(&cell));
+        let mut needs = needs(&self.cores, sites, people, at, |cell| {
+            self.access.get(&cell)
+        });
         let crime = self.crime();
         for needs in &mut needs {
             needs.police *= crime;
@@ -1824,17 +1826,18 @@ impl City {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
         let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
+        let places = Served::of(&self.cores, &streets, sites);
         let kind = ServiceKind::ElementarySchool;
         let enrollment = schooling(
             &self.cores,
             streets,
             &self.services,
             kind,
-            sites,
+            &places,
             &pupils,
             to_school,
         );
-        let high_schools = self.high_schools(sites);
+        let high_schools = self.high_schools(&places);
         let schooling = enrollment.report;
         let Reach {
             access,
@@ -1844,7 +1847,7 @@ impl City {
             &self.cores,
             streets,
             &self.services,
-            sites,
+            &places,
             &needs,
             open_calls,
             &enrollment.access,
@@ -1936,6 +1939,7 @@ impl City {
         let field = &mut self.field_services;
         field.collection.call_trucks(&sites, &mut field.calls, tick);
         send_waiting(
+            &self.cores,
             &mut field.calls,
             &mut field.responders,
             &self.services,
@@ -1979,11 +1983,14 @@ impl City {
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
         self.field_services.step(
-            Streets {
-                network: &self.network,
-                grid: self.world.terrain().grid,
-                costs: &self.street_costs,
-            },
+            (
+                &self.cores,
+                Streets {
+                    network: &self.network,
+                    grid: self.world.terrain().grid,
+                    costs: &self.street_costs,
+                },
+            ),
             &mut self.junctions,
             &mut self.services,
             |cell| self.buildings.in_use(cell),
@@ -2065,6 +2072,7 @@ impl City {
         let households = &self.households;
         let (areas, bounds) = (&self.areas, self.tax_bounds());
         let around = economy::Surroundings {
+            cores: &self.cores,
             localities: &localities,
             tax_factor: &|cell| areas.tax_factor(cell, bounds),
             network: &self.network,
@@ -2334,26 +2342,26 @@ impl City {
     }
 
     /// Works out what land and homes cost now.
-    pub fn price_homes(&mut self, person_accessibility: f64) {
+    /// Returns what it found near the places of the city.
+    pub fn price_homes(&mut self, person_accessibility: f64) -> Leisure {
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.appraise_homes(person_accessibility);
+        let leisure = self.leisure();
+        self.appraise_homes(person_accessibility, &leisure);
         self.follow_rents();
+        leisure
     }
 
     /// Works out what homes cost at the last prices for land. Landlords ask for the
     /// premiums that they found.
-    fn appraise_homes(&mut self, person_accessibility: f64) {
+    fn appraise_homes(&mut self, person_accessibility: f64, leisure: &Leisure) {
         let prices = self.outlook.prices;
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
         let sites = self.sites();
-        let leisure = self.leisure();
-        let quotes = homes(&sites).filter_map(|site| {
-            let lot = self.lot_conditions(
-                self.plots.lot_at(site.cell)?,
-                person_accessibility,
-                &leisure,
-            );
+        let sites: Vec<_> = homes(&sites).collect();
+        let quotes = self.cores.each(&sites, |site| {
+            let lot =
+                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, leisure);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -2374,10 +2382,10 @@ impl City {
         });
         let rate = interest_rate(&self.conditions.settlement);
         let help = self.rent_help();
-        let market = Market::with_aid(rate, quotes.collect(), help, self.incomes(), |cell| {
-            self.public_homes.is_at(cell)
-        })
-        .expect("all prices are numbers");
+        let quotes = quotes.into_iter().flatten().collect();
+        let is_public = |cell| self.public_homes.is_at(cell);
+        let market = Market::with_aid(&self.cores, rate, quotes, help, self.incomes(), is_public)
+            .expect("all prices are numbers");
         self.market = market.into();
     }
 
@@ -2408,7 +2416,9 @@ impl City {
         self.conditions.revenue = self.taxes.assessed_revenue(buildings);
         self.buildings.close_assessments();
 
-        let affordability = self.residents.affordability(&self.households, &self.market);
+        let affordability =
+            self.residents
+                .affordability(&self.cores, &self.households, &self.market);
         let employment = *self.economy.employment();
         self.conditions.demand = demand(&DemandInput {
             population: self.population(),
@@ -2515,9 +2525,10 @@ impl City {
     fn run_moves(&mut self, tick: u64, person_accessibility: f64) {
         self.tick = tick;
         self.hear_of_districts();
-        self.price_homes(person_accessibility);
+        let leisure = self.price_homes(person_accessibility);
         self.settle_residents(Moves::Free);
-        self.review_homes(person_accessibility);
+        let leisure = self.leisure_after_moves(leisure);
+        self.review_homes_near(person_accessibility, &leisure);
     }
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.
@@ -2567,10 +2578,10 @@ impl City {
     }
 
     /// Which older children go to which high school.
-    fn high_schools(&self, sites: &[Site]) -> Enrollment {
+    fn high_schools(&self, places: &Served) -> Enrollment {
         let teenagers = self.households.teenagers();
         let at = |site: &Site| teenagers.get(&site.cell).copied().unwrap_or(0.0);
-        let wants: Vec<_> = sites.iter().map(at).collect();
+        let wants: Vec<_> = places.sites().iter().map(at).collect();
         let (kind, to_school) = (
             ServiceKind::HighSchool,
             self.school_attendance.way_to_school(),
@@ -2581,7 +2592,7 @@ impl City {
             streets,
             &self.services,
             kind,
-            sites,
+            places,
             &wants,
             to_school,
         )
@@ -2618,7 +2629,8 @@ impl City {
             unburied: crate::funerals::harm(waiting.get(&home.address.cell).copied().unwrap_or(0)),
         };
         let sites = self.sites();
-        let seats = self.high_schools(&sites).access;
+        let places = Served::of(&self.cores, &self.streets(), &sites);
+        let seats = self.high_schools(&places).access;
         let cells = sites.iter().map(|site| site.cell);
         let seats: HashMap<_, _> = cells.zip(seats).collect();
         // Nobody is taught much without a seat, but there are schools in other towns.
@@ -2978,9 +2990,9 @@ impl City {
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
             tolls: &self.tolls.prices(network),
         };
-        let tolls = self
-            .traffic
-            .step(network, &mut self.junctions, tick, &around);
+        let tolls =
+            self.traffic
+                .step_with(&self.cores, network, &mut self.junctions, tick, &around);
         self.tolls.collect(tolls);
         let report = self.traffic.report(network);
         self.traffic_report = report;

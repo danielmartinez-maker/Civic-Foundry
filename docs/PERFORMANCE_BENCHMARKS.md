@@ -278,6 +278,33 @@ So such a city is not playable yet: the target is 150 ms for every tick. The slo
 
 In a city of 48,000, where each home used to look at every shop, travel stays as it was: trips not made 39.9% (39.5% before), by car 16.0% (16.4%), on foot or by bicycle 44.1% (44.2%), median commute 503 ticks (488), and 16,559 people without work (16,167). These are means of the last two thirds of 240 ticks, one run each. Cities below 30,000 people develop as before, to the last bit.
 
+### All ticks of a large city
+
+On 2027-01-01, for SIM-06. A grown city of 425,000 people with firms, 50 ticks, four threads of a shared machine with four processors, two runs each, from a build without link-time optimization. In ms:
+
+| | Before | After |
+| --- | --- | --- |
+| Median tick | 778 and 815 | 467 and 460 |
+| Mean tick | 984 and 1,028 | 655 and 659 |
+| Slowest tick after the first | – | 1,361 and 1,312 |
+| First tick after loading | 5,123 and 5,052 | 4,370 and 4,455 |
+
+What some systems took in their slowest tick, one run each:
+
+| | Before | After |
+| --- | --- | --- |
+| Firms look for suppliers | 3,013 | 949 |
+| Calls find vehicles | 1,014 | 448 |
+| Developers build | 721 | 330 |
+| People move | 993 | 714 |
+| Reach of services is measured | 1,013 | 817 |
+
+The city is the same after 50 ticks. No tick is below the goal of 150 ms yet. At normal speed, ten ticks should pass in a second, and about 1.5 do. An ordinary tick sends off journeys (about 230 ms, in every second tick), and moves cars (55), service vehicles (45) and streets (45) on.
+
+The program takes up to 3.2 GB for this, as before, and the save has 880 MB. A browser allows 4 GB, so a city cannot become much larger there.
+
+The work of rounds and months was not spread over more ticks. Ticks run beside the page, so a long one does not hold up a frame, and to spread them would add work to all: each group of travelers that sets off needs its own view of the traffic, for example. What counts is how long all ticks take together.
+
 ### Areas that are watched closely
 
 On 2026-12-31, for SIM-01. The city of 405,000 people from above with 113,920 junctions, 24 ticks, four threads, one run each. The watched junctions are those around the busiest street:

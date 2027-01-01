@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::building_types::{Definition, Intensity};
 use crate::economy::sectors::{Profile, SKILLS};
+use crate::ecs::Workers;
 use crate::lots::lot_cell;
 use crate::public_homes;
 use crate::rent_assistance::{Help, aid};
@@ -451,6 +452,7 @@ impl Market {
         buildings: Vec<(Address, &'static Definition, Quote)>,
     ) -> Result<Self, InvalidMarket> {
         Self::with_aid(
+            &Workers::default(),
             interest_rate,
             buildings,
             Help::None,
@@ -462,6 +464,7 @@ impl Market {
     /// The city helps people with low incomes to pay their rent, and owns the buildings in
     /// some cells.
     pub fn with_aid(
+        cores: &Workers,
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
         help: Help,
@@ -513,7 +516,18 @@ impl Market {
             })
         });
         let offers: Vec<_> = offers.collect();
-        let ranked = BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted)));
+        let lists = BANDS.len() * TENURES.len();
+        let ranked = cores.map(
+            lists,
+            || (),
+            |(), at| {
+                let (band, wanted) = (BANDS[at / TENURES.len()], TENURES[at % TENURES.len()]);
+                rank(&offers, band, wanted)
+            },
+        );
+        let mut ranked = ranked.into_iter();
+        let mut next = || ranked.next().expect("there is a list for each");
+        let ranked = BANDS.map(|_| TENURES.map(|_| next()));
         let positions = ranked.each_ref().map(|by_tenure| {
             by_tenure.each_ref().map(|ranked| {
                 let mut positions = vec![CLOSED; offers.len()];
@@ -580,6 +594,7 @@ impl Market {
         });
         let buildings = buildings.collect::<Result<_, _>>()?;
         Self::with_aid(
+            &Workers::default(),
             saved.interest_rate,
             buildings,
             saved.help,

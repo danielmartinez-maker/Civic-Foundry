@@ -1,7 +1,7 @@
 //! Tests of how far services go around in a whole city, and of the size of their fleets.
 
 use super::City;
-use crate::coverage::{access, schooling};
+use crate::coverage::{Served, access, schooling};
 use crate::ecs::Workers;
 use prism_domain::compat::city_save::SavedCallStatus;
 
@@ -74,7 +74,7 @@ fn twice_the_need_is_served_worse_and_never_better() {
             &Workers::default(),
             city.streets(),
             &city.services,
-            &sites,
+            &Served::of(&Workers::default(), &city.streets(), &sites),
             &needs,
             &busy,
             &schools,
@@ -303,7 +303,7 @@ fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
         city.streets(),
         &city.services,
         kind,
-        &sites,
+        &Served::of(&Workers::default(), &city.streets(), &sites),
         &wants,
         1.0,
     );

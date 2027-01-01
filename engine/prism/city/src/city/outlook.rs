@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::City;
+use super::libraries::Leisure;
 use crate::homes::Market;
 use crate::land_prices::LandPrices;
 use crate::redevelopment::Redevelopment;
@@ -24,12 +25,19 @@ impl City {
 
     /// Finds out who can afford their home, and which homes could make way for others.
     pub(super) fn review_homes(&mut self, person_accessibility: f64) {
-        let affordability = self.residents.affordability(&self.households, &self.market);
+        self.review_homes_near(person_accessibility, &self.leisure());
+    }
+
+    /// The same, if someone already asked what is near.
+    pub(super) fn review_homes_near(&mut self, person_accessibility: f64, leisure: &Leisure) {
+        let affordability =
+            self.residents
+                .affordability(&self.cores, &self.households, &self.market);
         let redevelopment = self.redevelopment_at(
             &self.outlook.prices,
             &affordability,
             person_accessibility,
-            &self.leisure(),
+            leisure,
         );
         self.outlook.redevelopment = Arc::new(redevelopment);
         self.outlook.affordability = affordability;
@@ -39,7 +47,7 @@ impl City {
     pub(super) fn look_around(&mut self) {
         let person_accessibility = self.person_accessibility();
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.appraise_homes(person_accessibility);
+        self.appraise_homes(person_accessibility, &self.leisure());
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(person_accessibility);
     }
