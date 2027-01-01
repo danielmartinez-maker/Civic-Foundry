@@ -11,14 +11,14 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 ## Where tests go
 
-| What changed | Test |
-| --- | --- |
-| A rule of the simulation | A test in the module that owns it, in `engine/prism/city` or `world`, or in that crate's `tests/` |
-| Text of a panel, a tool or what the map shows | `engine/prism/game` |
-| A saved field, or how saves are read | `engine/prism/domain/tests`, and `game/tests/played/saves.rs` |
-| How systems work together over time | `game/tests/played/futures.rs` notices it. Add a test that names the rule too |
-| The page itself: buttons, keys, menus, drawing | A smoke in `tests/smoke/rust_*.py` |
-| The build, the desktop host, repository rules | `tests/*.test.mjs` |
+| What changed                                   | Test                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A rule of the simulation                       | A test in the module that owns it, in `engine/prism/city` or `world`, or in that crate's `tests/` |
+| Text of a panel, a tool or what the map shows  | `engine/prism/game`                                                                               |
+| A saved field, or how saves are read           | `engine/prism/domain/tests`, and `game/tests/played/saves.rs`                                     |
+| How systems work together over time            | `game/tests/played/futures.rs` notices it. Add a test that names the rule too                     |
+| The page itself: buttons, keys, menus, drawing | A smoke in `tests/smoke/rust_*.py`                                                                |
+| The build, the desktop host, repository rules  | `tests/*.test.mjs`                                                                                |
 
 The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-boundary tests and a two-viewport Chromium smoke comparing the forecast with an actual intake tick after save/load.
 

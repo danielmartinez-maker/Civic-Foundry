@@ -1352,7 +1352,6 @@ The saved stop owns the profile; queues, vehicles and fare entries keep their ex
 shape and hydrate without rerouting trips already admitted. Keep a copy before opening
 an assessed city in an older build: it ignores the profile and will omit it when saving.
 
-
 ## Integrated transit fares
 
 Format 2 optionally stores `transit.network.integratedFares` (true; omitted means

@@ -440,7 +440,6 @@ Open **Search** (/) and type a street or two cross streets to locate actual road
 
 In City → Justice, hire criminal judges, follow the waiting lists for prison and training, or wind down hearings. [Court staffing](docs/LAW05_JUSTICE.md).
 
-
 In Transit, toggle **Integrated transfer fares** to offer half-price onward
 boarding within 30 ticks of a completed ride. The estimate reflects expected
 waits; actual boarding determines eligibility and payment. [Integrated fare
