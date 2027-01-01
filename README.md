@@ -48,6 +48,8 @@ Inspect an operating shop, warehouse or factory to see its input stock outlook. 
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
+Place a college beside a staffed cluster, fund research in its Inspector, and promote the nearby firms’ trade in **Economy**. The existing promotion can build trade know-how faster with a [college partnership](docs/IDN01_CLUSTERS.md#college-partnerships).
+
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
 At a transit stop, select **Check boarding capacity** to see whether waiting riders lack an open vehicle, seats in their direction, or platform throughput. [Reading the stop report](docs/MOB08_TERMINAL_CAPACITY.md).
@@ -302,7 +304,7 @@ A new city can be easy, normal or hard, or a sandbox in which money does not run
 
 ### Undo and redo
 
-Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. Open History to compare the available checkpoints and restore one directly. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
 
@@ -448,3 +450,7 @@ In Transit, toggle **Integrated transfer fares** to offer half-price onward
 boarding within 30 ticks of a completed ride. The estimate reflects expected
 waits; actual boarding determines eligibility and payment. [Integrated fare
 policy](docs/MOB10_INTEGRATED_FARES.md).
+
+In Transit, choose a receiving metro line and apply a **Timed metro connection**
+limit to keep its doors open for a real in-flight transfer when spare seats and
+the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).

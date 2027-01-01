@@ -21,7 +21,9 @@ use prism_game::tools::{TOOLS, ToolSpec};
 use prism_game::undo::Undo;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::{HtmlCanvasElement, HtmlElement, HtmlImageElement, MediaQueryList};
+use web_sys::{
+    HtmlCanvasElement, HtmlDialogElement, HtmlElement, HtmlImageElement, MediaQueryList,
+};
 
 use crate::events;
 use crate::gl::Painter;
@@ -105,6 +107,7 @@ pub struct App {
     pub note: Note,
     pub offers: Offers,
     pub undo: Undo,
+    pub history_dialog: HtmlDialogElement,
     pub slots: Slots,
     /// The moment at which the player last saved this city or opened it.
     pub kept_at: (u64, u64),
@@ -191,6 +194,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         note: Note::default(),
         offers: Offers::default(),
         undo: Undo::default(),
+        history_dialog: page::find("#action-history").ok_or("no action history on the page")?,
         slots: Slots::default(),
         kept_at: (0, 0),
         opening: None,
@@ -397,7 +401,7 @@ impl App {
     }
 
     fn is_running(&self) -> bool {
-        self.city.speed() > 0.0 && !menu::is_menu_open()
+        self.city.speed() > 0.0 && !menu::is_menu_open() && !self.history_dialog.open()
     }
 
     /// Writes what follows from the city alone. Ticks and edits are all that change it, and

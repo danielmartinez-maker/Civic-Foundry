@@ -36,6 +36,35 @@ pub const GAIN: f64 = 0.1;
 /// What it costs to promote a trade each month: fairs, courses and advice.
 pub const PROMOTION_PRICE: f64 = 300.0;
 
+/// One college working with an actual cluster, not another source of know-how.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CollegeLearning {
+    pub firms: usize,
+    pub local_jobs: u64,
+    pub trade_jobs: u64,
+    pub knowledge: f64,
+}
+
+impl CollegeLearning {
+    /// In addition to the normal multiplier for trade promotion, up to 1x.
+    pub fn extra_pace(self) -> f64 {
+        self.knowledge * (self.local_jobs as f64 / self.trade_jobs as f64)
+    }
+
+    /// Learning compared to the same trade without either promotion or the college.
+    pub fn pace(self) -> f64 {
+        PROMOTED + self.extra_pace()
+    }
+}
+
+/// What the player needs before the college can help the promoted trade.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CollegePartnership {
+    ResearchStarting,
+    NoStaffedCluster,
+    Active(CollegeLearning),
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Specialties(SavedSpecialties);
 
@@ -103,7 +132,11 @@ impl Specialties {
     }
 
     /// The end of a month in which so many people worked in each trade.
-    pub(crate) fn pass_month(&mut self, jobs: &BTreeMap<Sector, u64>) {
+    pub(crate) fn pass_month(
+        &mut self,
+        jobs: &BTreeMap<Sector, u64>,
+        college: Option<CollegeLearning>,
+    ) {
         let count = |it: Sector| jobs.get(&it).copied().unwrap_or(0) as f64;
         let all = TRADES
             .iter()
@@ -114,7 +147,7 @@ impl Specialties {
             let pace = if goal < now {
                 FORGOTTEN
             } else if self.0.promoted == Some(sector) {
-                LEARNED * PROMOTED
+                LEARNED * college.map_or(PROMOTED, CollegeLearning::pace)
             } else {
                 LEARNED
             };
@@ -137,7 +170,7 @@ mod tests {
     fn after(mut specialties: Specialties, jobs: &[(Sector, u64)], months: u64) -> Specialties {
         let jobs = jobs.iter().copied().collect();
         for _ in 0..months {
-            specialties.pass_month(&jobs);
+            specialties.pass_month(&jobs, None);
         }
         specialties
     }
