@@ -610,6 +610,7 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         limit: [None, Some(Limit::Small), Some(Limit::Medium)][random.next_below(3)],
         is_calm: false,
         is_watched: false,
+        local_schools: false,
     };
     // One number for both, so that players go on as they did before areas could be watched.
     let traffic = random.next_below(4);

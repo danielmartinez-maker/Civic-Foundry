@@ -174,6 +174,7 @@ pub struct Firm {
     pub margin: f64,
     pub trouble: Option<Trouble>,
     pub stocks: Stocks,
+    pub(super) equipment_shifts: Option<u8>,
     /// Since the last settlement.
     pub financials: Option<Financials>,
     /// Those that are open have one.
@@ -208,6 +209,7 @@ impl Firm {
             margin: 0.0,
             trouble: None,
             stocks: Stocks::default(),
+            equipment_shifts: None,
             financials: None,
             account: None,
             supplier: None,
@@ -238,6 +240,7 @@ impl Firm {
     pub fn close(&mut self, tick: u64, trouble: Trouble) {
         self.status = FirmStatus::Closed;
         self.closure_tick = Some(tick);
+        self.equipment_shifts = None;
         self.filled_jobs = 0;
         self.vacancies = 0;
         self.trouble = Some(trouble);

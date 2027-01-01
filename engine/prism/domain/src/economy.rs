@@ -177,6 +177,9 @@ pub struct SavedFirm {
     /// Its line of business, if that is one of a mod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<String>,
+    /// Remaining productive shifts of purchased equipment; absent at usual capacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment_shifts: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
