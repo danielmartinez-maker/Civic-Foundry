@@ -3154,6 +3154,115 @@ mod supplier_index_tests {
     }
 
     #[test]
+    fn loading_overflow_returns_real_cargo_then_retries_without_settlement() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let good = Commodity::ConsumerGoods;
+            let buyer = FirmNumber::new(2);
+            economy.orders.add(good, 5.0, Partner::Firm(buyer), None, 1);
+            economy.books.close(economy.firms.iter());
+            let total = economy.goods_accounted();
+            let before_accounts = economy.saved_accounts();
+            let mut saved = serde_json::to_value(economy.trucks.saved(around.network)).unwrap();
+            saved["loadingOverflow"] = serde_json::json!("returnAndRetry");
+            saved["dispatchCapacity"] = serde_json::json!(1);
+            economy.trucks = Trucks::load(
+                serde_json::from_value(saved).unwrap(),
+                &economy.grid,
+                around.network,
+            )
+            .unwrap();
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 1);
+            let original = economy.trucks.list()[0].shipment;
+            assert_ne!(
+                original.ends[0], original.ends[1],
+                "fixture must have a real road leg"
+            );
+            let buyer_stock = economy.firms[buyer].stocks.get(good).on_hand;
+            let mut replay = economy.clone();
+            replay.trucks = Trucks::load(
+                economy.trucks.saved(around.network),
+                &economy.grid,
+                around.network,
+            )
+            .unwrap();
+            for version in [&mut economy, &mut replay] {
+                let mut junctions = Junctions::default();
+                for tick in 13..113 {
+                    version.move_trucks(tick, around, &mut junctions, |_, _| Bay::Full);
+                }
+                assert_eq!(
+                    version.totals.deliveries, 0,
+                    "full bay must not settle a load"
+                );
+                assert_eq!(version.saved_accounts(), before_accounts);
+                assert_eq!(version.goods_accounted(), total);
+                assert_eq!(version.firms[buyer].stocks.get(good).on_hand, buyer_stock);
+                assert_eq!(version.trucks.left(), 1);
+                let retried = version.orders.get(original.order).unwrap();
+                assert_eq!(retried.status, OrderStatus::Waiting);
+                assert_eq!(retried.created_tick, 1);
+                assert_eq!(retried.quantity, original.quantity);
+                assert!(retried.shipment.is_none());
+                assert!(version.are_shipments_right());
+                assert!(
+                    version
+                        .open_books()
+                        .values()
+                        .all(crate::economy::sector_books::adds_up)
+                );
+                version.send_trucks(212, around);
+                assert_eq!(version.trucks.list().len(), 1);
+                let second = version.trucks.list()[0].shipment;
+                assert_eq!(second.order, original.order);
+                assert_ne!(second.number, original.number);
+                for tick in 213..313 {
+                    version.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+                }
+                assert_eq!(version.totals.deliveries, 1);
+                assert_eq!(
+                    version.orders.get(original.order).unwrap().status,
+                    OrderStatus::Delivered
+                );
+                assert_eq!(version.goods_accounted(), total);
+                assert_eq!(
+                    version.firms[buyer].stocks.get(good).on_hand,
+                    buyer_stock + 5.0
+                );
+                assert!(version.are_shipments_right());
+                assert!(
+                    version
+                        .open_books()
+                        .values()
+                        .all(crate::economy::sector_books::adds_up)
+                );
+            }
+            assert_eq!(economy.saved(around.network), replay.saved(around.network));
+        });
+    }
+
+    #[test]
+    fn loading_overflow_save_roundtrip_and_invalid_policy() {
+        use crate::city::City;
+        let city = City::living().ok().unwrap();
+        let before = city.save_file().unwrap();
+        assert!(!String::from_utf8_lossy(&before).contains("loadingOverflow"));
+        let mut saved: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        saved["economyDomain"]["freightVehicles"]["loadingOverflow"] =
+            serde_json::json!("returnAndRetry");
+        let loaded = City::load(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        let exact: serde_json::Value =
+            serde_json::from_slice(&loaded.save_file().unwrap()).unwrap();
+        assert_eq!(
+            exact["economyDomain"]["freightVehicles"]["loadingOverflow"],
+            "returnAndRetry"
+        );
+        saved["economyDomain"]["freightVehicles"]["loadingOverflow"] = serde_json::json!("invalid");
+        assert!(City::load(&serde_json::to_vec(&saved).unwrap()).is_err());
+    }
+
+    #[test]
     fn warehouse_admission_does_not_double_book_the_last_five_units() {
         with_freight_fixture(|mut economy, around| {
             let buyer = warehouse_fixture(&mut economy, around.network, 10.0);
