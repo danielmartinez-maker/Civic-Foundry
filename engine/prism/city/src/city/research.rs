@@ -1,11 +1,34 @@
 //! Research that the city pays for at its college.
 
 use super::City;
-use crate::research::{Effort, NoCollege, Research};
+use crate::research::{Effort, NoCollege, PATENT_FILING, PatentRefusal, PatentStage, Research};
 
 impl City {
     pub fn research(&self) -> &Research {
         &self.research
+    }
+
+    /// Quotes a filing without advancing research or spending city cash.
+    pub fn patent_quote(&self, stage: PatentStage) -> Result<f64, PatentRefusal> {
+        self.training.college().ok_or(PatentRefusal::NoCollege)?;
+        let fee = self.research.patent_quote(stage, self.tick)?;
+        if fee > self.treasury.balance() {
+            return Err(PatentRefusal::InsufficientFunds);
+        }
+        Ok(fee)
+    }
+
+    /// Records a public disclosure only after the exact fee was paid.
+    pub(super) fn do_file_research_patent(
+        &mut self,
+        stage: PatentStage,
+    ) -> Result<f64, PatentRefusal> {
+        let fee = self.patent_quote(stage)?;
+        self.treasury
+            .try_debit(fee, PATENT_FILING.to_owned())
+            .map_err(|_| PatentRefusal::InsufficientFunds)?;
+        self.research.file_patent(stage, self.tick);
+        Ok(fee)
     }
 
     /// Pays for so much research each month from now on.
@@ -78,8 +101,10 @@ mod tests {
             Some(prism_domain::research::SavedResearch {
                 effort: Effort::Leading,
                 knowledge: 1.0,
+                ..Default::default()
             }),
             true,
+            city.tick,
         )
         .unwrap();
         let total = |city: &City, what: &str| {
@@ -95,6 +120,181 @@ mod tests {
         let more = gain(&city) / gain(&other);
         assert!(more > 1.0 && more <= boost(1.0) + 1e-9, "{more}");
         assert_eq!(total(&city, "retailSales"), total(&other, "retailSales"));
+    }
+
+    #[test]
+    fn published_research_is_retained_after_the_college_closes() {
+        let mut city = with_college();
+        pass(&mut city, 1);
+        let cell = city.training().college().unwrap().cell;
+        city.clear(cell).unwrap();
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        saved["research"] = serde_json::json!({
+            "knowledge": 0.25,
+            "patents": [1, null, null],
+        });
+        let mut loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            serde_json::to_value(loaded.saved()).unwrap()["research"]["patents"],
+            serde_json::json!([1, null, null]),
+            "a public disclosure survives the university closing"
+        );
+        for _ in 0..1_000 {
+            assert_eq!(loaded.research.pass_month(), 0.0);
+        }
+        assert_eq!(loaded.research().knowledge(), 0.05);
+        assert!((boost(loaded.research().knowledge()) - 1.004).abs() < 1e-12);
+    }
+
+    fn known_city(knowledge: f64) -> City {
+        let mut city = with_college();
+        pass(&mut city, 1);
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        saved["research"] = serde_json::json!({"knowledge": knowledge});
+        City::load(saved.to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn patent_filing_earns_knowledge_and_posts_the_exact_fee_once() {
+        use crate::city::edits::Edit;
+        let first = PatentStage::WorkshopMethods;
+        let mut city = known_city(0.24);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.file_research_patent(first),
+            Err(PatentRefusal::Knowledge)
+        );
+        assert_eq!(save(&city), unchanged);
+        city.fund_research(Effort::Leading).unwrap();
+        pass(&mut city, 50);
+        assert!((0.25..0.5).contains(&city.research().knowledge()));
+        let mut replay = city.clone();
+        let balance = city.treasury.balance();
+        let known = city.research().knowledge();
+        assert_eq!(city.patent_quote(first), Ok(1500.0));
+        assert_eq!(city.file_research_patent(first), Ok(1500.0));
+        assert_eq!(city.treasury.balance(), balance - 1500.0);
+        let posted = city.treasury.postings().last().unwrap();
+        assert_eq!(posted.amount, -1500.0);
+        assert_eq!(posted.reason, PATENT_FILING);
+        assert_eq!(city.research().knowledge(), known);
+        assert_eq!(city.research().published_floor(), 0.05);
+        assert!(replay.redo(&Edit::FileResearchPatent { stage: first }));
+        assert_eq!(save(&replay), save(&city));
+        let unchanged = save(&city);
+        assert_eq!(
+            city.file_research_patent(first),
+            Err(PatentRefusal::AlreadyFiled)
+        );
+        assert_eq!(save(&city), unchanged);
+        let mut reloaded = City::load(&unchanged).unwrap();
+        pass(&mut reloaded, 50);
+        pass(&mut city, 50);
+        assert_eq!(save(&reloaded), save(&city));
+    }
+
+    #[test]
+    fn patent_refusals_preserve_cash_and_sequence() {
+        let first = PatentStage::WorkshopMethods;
+        let second = PatentStage::PrecisionTooling;
+        let mut city = known_city(0.8);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.file_research_patent(second),
+            Err(PatentRefusal::OutOfOrder)
+        );
+        assert_eq!(save(&city), unchanged);
+        let cash = city.treasury.balance();
+        city.treasury
+            .try_debit(cash, "Test cash exhaustion".into())
+            .unwrap();
+        let unchanged = save(&city);
+        assert_eq!(
+            city.file_research_patent(first),
+            Err(PatentRefusal::InsufficientFunds)
+        );
+        assert_eq!(save(&city), unchanged);
+        let mut city = known_city(0.8);
+        let cell = city.training().college().unwrap().cell;
+        city.clear(cell).unwrap();
+        let unchanged = save(&city);
+        assert_eq!(
+            city.file_research_patent(first),
+            Err(PatentRefusal::NoCollege)
+        );
+        assert_eq!(save(&city), unchanged);
+    }
+
+    #[test]
+    fn all_three_disclosures_are_bounded_and_expiry_does_not_erase_knowledge() {
+        use crate::research::{PATENT_STAGES, PATENT_TERM, patent_remaining};
+        let mut city = known_city(0.8);
+        for (index, stage) in PATENT_STAGES.into_iter().enumerate() {
+            let tick = city.tick;
+            let cash = city.treasury.balance();
+            let fee = [1500., 4000., 9000.][index];
+            assert_eq!(city.file_research_patent(stage), Ok(fee));
+            assert_eq!(city.treasury.balance(), cash - fee);
+            assert_eq!(city.research().published_floor(), [0.05, 0.10, 0.15][index]);
+            assert_eq!(city.research().patent_filed_at(stage), Some(tick));
+            assert_eq!(patent_remaining(tick, tick + PATENT_TERM - 1), 1);
+            assert_eq!(patent_remaining(tick, tick + PATENT_TERM), 0);
+            if let Some(&next) = PATENT_STAGES.get(index + 1) {
+                let unchanged = save(&city);
+                assert_eq!(
+                    city.file_research_patent(next),
+                    Err(PatentRefusal::SameTick)
+                );
+                assert_eq!(save(&city), unchanged);
+                pass(&mut city, 1);
+            }
+        }
+        assert_eq!(city.research().next_patent(), None);
+        let saved = save(&city);
+        let reloaded = City::load(&saved).unwrap();
+        assert_eq!(save(&reloaded), saved);
+        let mut expired =
+            Research::load(reloaded.research.saved(), false, city.tick + PATENT_TERM).unwrap();
+        for _ in 0..1_000 {
+            assert_eq!(expired.pass_month(), 0.0);
+        }
+        assert_eq!(expired.knowledge(), 0.15);
+        assert!((boost(expired.knowledge()) - 1.012).abs() < 1e-12);
+    }
+
+    #[test]
+    fn impossible_patent_registers_refuse_the_whole_city() {
+        let city = known_city(0.8);
+        let base = serde_json::to_value(city.saved()).unwrap();
+        for (knowledge, records) in [
+            (0.80, serde_json::json!([null, 1, null])),
+            (0.80, serde_json::json!([1, 1, null])),
+            (0.80, serde_json::json!([2, 1, null])),
+            (0.80, serde_json::json!([city.tick + 1, null, null])),
+            (0.80, serde_json::json!([0, null, null])),
+            (0.80, serde_json::json!([1, null, 2])),
+            (0.80, serde_json::json!([1])),
+            (0.80, serde_json::json!([1, null, null, null])),
+            (0.80, serde_json::json!([-1, null, null])),
+            (0.80, serde_json::json!(null)),
+            (0.04, serde_json::json!([1, null, null])),
+        ] {
+            let mut draft = base.clone();
+            draft["research"] = serde_json::json!({"knowledge": knowledge, "patents": records});
+            assert!(City::load(draft.to_string().as_bytes()).is_err(), "{draft}");
+        }
+        let mut semantic_damage = base.clone();
+        semantic_damage["research"] = serde_json::json!({
+            "knowledge": 0.04,
+            "patents": [1, null, null],
+        });
+        assert_eq!(
+            City::load(semantic_damage.to_string().as_bytes()).err(),
+            Some(CityError::Damaged("research")),
+        );
+        let restored = City::load(base.to_string().as_bytes()).unwrap();
+        assert_eq!(save(&restored), save(&city));
+        assert!(base["research"].get("patents").is_none());
     }
 
     #[test]

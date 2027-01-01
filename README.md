@@ -194,7 +194,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
-- Education: **research at the college** — the city can pay researchers, and over the years factories make more. See [Research](docs/EDU03_RESEARCH.md).
+- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
 - Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).
@@ -259,6 +259,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
 - Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
+- Business: **banks** — see what people, firms and owners have saved and owe, and in which sectors loans cost more because firms did not repay them. See [Banks](docs/FIN01_BANKS.md).
 - Business: **firms that move** — a firm that loses its building moves to an empty one nearby with its workers, if there is one and it can pay. See [Firms that lose their building](docs/URB05_FIRM_MOVES.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
@@ -429,6 +430,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
 
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
+
+**Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
 
 ## Street directory
 

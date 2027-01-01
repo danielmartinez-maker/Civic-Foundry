@@ -5,6 +5,7 @@ pub mod air;
 pub mod appeals;
 pub mod apprentices;
 pub mod attendance;
+pub mod banks;
 pub mod bonds;
 pub mod budget;
 pub mod campaign;

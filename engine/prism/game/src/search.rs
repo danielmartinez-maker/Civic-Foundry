@@ -519,6 +519,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "lobby business tax promise trust founders",
     ),
     (
+        "Banks",
+        "economy",
+        Some("banks"),
+        "interest savings deposits mortgages lending risk",
+    ),
+    (
         "Sectors",
         "economy",
         Some("sectors"),
