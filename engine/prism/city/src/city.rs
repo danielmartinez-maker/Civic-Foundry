@@ -2521,8 +2521,23 @@ impl City {
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.
     pub fn settle_residents(&mut self, moves: Moves) {
-        self.residents
-            .settle(&mut self.households, &self.market, moves, self.tick);
+        let priority = if moves == Moves::Free {
+            self.stress_move_snapshot()
+        } else {
+            None
+        };
+        if let Some(priority) = &priority {
+            self.residents.settle_with_stress(
+                &mut self.households,
+                &self.market,
+                moves,
+                self.tick,
+                Some(priority),
+            );
+        } else {
+            self.residents
+                .settle(&mut self.households, &self.market, moves, self.tick);
+        }
     }
 
     /// What a household gets and pays in a month as things are now. The next month brings just
