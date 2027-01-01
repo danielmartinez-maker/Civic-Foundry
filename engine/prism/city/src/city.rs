@@ -2221,7 +2221,11 @@ impl City {
     pub fn park_access(&self) -> ParkAccess {
         let residents = self.residents_by_cell();
         let upkeep = self.services.payment_ratio() * self.parks_during_flu();
-        ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
+        let hotels = self.hotels.list();
+        let guests: Vec<_> = hotels
+            .map(|(cell, it)| (cell, f64::from(it.guests())))
+            .collect();
+        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, upkeep)
     }
 
     /// How many live in each cell, in the order of the cells.
