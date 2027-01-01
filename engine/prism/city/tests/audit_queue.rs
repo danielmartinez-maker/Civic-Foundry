@@ -35,7 +35,8 @@ fn base() -> (City, LineNumber, StopNumber, StopNumber) {
         transfers: vec![],
         destination: 36 * 120 + 54,
         waiting_since: 0,
-        paid: None
+        paid: None,
+        transfer_since: None
     }));
     (c, l, a, b)
 }
@@ -113,7 +114,8 @@ fn route_edit_reorients_a_future_transfer_without_moving_the_current_queue() {
         }],
         destination: 36 * 120 + 50,
         waiting_since: 0,
-        paid: None
+        paid: None,
+        transfer_since: None
     }));
     city.set_line_stops(second, &[b, a]).unwrap();
     let q = &city.transit().queues().list()[0];
