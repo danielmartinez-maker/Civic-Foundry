@@ -32,15 +32,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_paid: bool) -> &'static str {
-    if are_paid {
-        "The city pays for medicines from now on."
-    } else {
-        "The ill pay for their medicines themselves again."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +47,5 @@ mod tests {
         let text = status(&city);
         assert!(text.contains("under control instead of"), "{text}");
         assert!(text.contains("That costs $"), "{text}");
-        assert_ne!(chosen(true), chosen(false));
     }
 }

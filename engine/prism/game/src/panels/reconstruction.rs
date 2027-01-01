@@ -129,6 +129,22 @@ pub fn at(city: &City, cell: usize) -> Vec<String> {
     lines
 }
 
+/// What players read after they chose.
+pub fn chosen(city: &City) -> String {
+    let plan = city.reconstruction();
+    let who = match plan.first() {
+        None => return "The city does not repair what floods and earthquakes damage.".to_owned(),
+        Some(First::Homes) => "homes first",
+        Some(First::Firms) => "firms first",
+    };
+    let stronger = if plan.is_stronger() {
+        ", and makes it stronger"
+    } else {
+        ""
+    };
+    format!("The city repairs what floods and earthquakes damage, {who}{stronger}.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

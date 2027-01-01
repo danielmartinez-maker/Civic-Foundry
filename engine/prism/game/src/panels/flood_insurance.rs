@@ -70,6 +70,22 @@ pub fn at(city: &City, cell: usize) -> Option<String> {
     Some(format!("Insurers repair the damage of the flood {when}."))
 }
 
+/// What players read after they chose.
+pub fn chosen(city: &City) -> String {
+    let insurance = city.flood_insurance();
+    let cover = match insurance.chosen() {
+        Cover::None => return "Buildings are not insured against floods.".to_owned(),
+        Cover::Half => "half of the damage of floods",
+        Cover::Full => "all damage of floods",
+    };
+    match insurance.coming() {
+        Some((_, tick)) => {
+            format!("Insurers will cover {cover} in {} ticks.", tick - city.tick)
+        }
+        None => format!("Insurers cover {cover}."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

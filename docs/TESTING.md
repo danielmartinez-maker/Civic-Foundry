@@ -124,4 +124,15 @@ For the Housing mortgage collateral report, run `python tests/smoke/rust_collate
 
 Criminal benches: `cargo test -p prism-city bench_tests`, `cargo test -p prism-game staffing_round_trips`, and `python tests/smoke/rust_court_bench_smoke.py` against the packaged runtime.
 
+School districts: `cargo test -p prism-city school_district_` checks funded seats and school trips on both sides of a boundary, area removal, and format-2 continuation. `python3 tests/smoke/rust_school_district_smoke.py` exercises the actual policy form and trips at both viewport sizes.
+
+### Factory equipment (ECO-02)
+
+From engine/prism, run cargo test -p prism-city --lib equipment_lifecycle and
+cargo test -p prism-game --test firm_equipment. Cover productive shifts, no-input,
+power and storage checks, exact firm/region cents, refusal, journal redo, and
+format-2 save continuation. From the repository root, run npm run build and
+python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
+at desktop and compact widths, via keyboard, with a balanced save fixture.
+
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.

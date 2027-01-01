@@ -7,26 +7,6 @@ use prism_city::homes::{Band, Incomes, MinimumWage};
 use super::rows::{Row, money, percent, rows_html};
 use crate::numbers::fixed;
 
-/// The choices on the page.
-const CHOICES: [(&str, Option<MinimumWage>); 4] = [
-    ("none", None),
-    ("ten", Some(MinimumWage::TenPercent)),
-    ("twenty", Some(MinimumWage::TwentyPercent)),
-    ("thirty", Some(MinimumWage::ThirtyPercent)),
-];
-
-pub fn of_choice(choice: &str) -> Option<Option<MinimumWage>> {
-    CHOICES.iter().find(|it| it.0 == choice).map(|it| it.1)
-}
-
-pub fn choice(city: &City) -> &'static str {
-    let wage = city.minimum_wage();
-    CHOICES
-        .iter()
-        .find(|it| it.1 == wage)
-        .map_or("none", |it| it.0)
-}
-
 /// What people with low incomes earn with it.
 fn income(wage: Option<MinimumWage>) -> String {
     money(Incomes::with(wage).of(Band::Lower))
@@ -70,8 +50,14 @@ pub fn html(city: &City) -> String {
     if now.households <= 0.0 {
         return String::new();
     }
-    let others = CHOICES.iter().filter(|it| it.1 != city.minimum_wage());
-    let rows = others.map(|&(_, wage)| {
+    let all = [
+        None,
+        Some(MinimumWage::TenPercent),
+        Some(MinimumWage::TwentyPercent),
+        Some(MinimumWage::ThirtyPercent),
+    ];
+    let others = all.into_iter().filter(|&it| it != city.minimum_wage());
+    let rows = others.map(|wage| {
         let label = match wage {
             None => "Without".to_owned(),
             Some(_) => {
@@ -115,16 +101,7 @@ mod tests {
         }
         city.set_minimum_wage(Some(MinimumWage::TwentyPercent));
         assert!(status(&city).contains("at least $1,800 a month"));
-        assert_eq!(choice(&city), "twenty");
         let text = html(&city);
         assert!(text.contains("Without") && text.contains("less in wages"));
-    }
-
-    #[test]
-    fn every_choice_has_a_name() {
-        for (name, wage) in CHOICES {
-            assert_eq!(of_choice(name), Some(wage));
-        }
-        assert_eq!(of_choice("double"), None);
     }
 }

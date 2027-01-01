@@ -13,6 +13,7 @@ pub mod reading;
 pub mod save_files;
 pub mod scene;
 pub mod search;
+pub mod settings;
 pub mod slots;
 pub mod sound;
 mod street_directory;
