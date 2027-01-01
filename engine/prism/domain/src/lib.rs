@@ -25,6 +25,7 @@ pub mod counselors;
 pub mod credit_history;
 pub mod culture;
 pub mod deadlines;
+pub mod debt_advice;
 pub mod debt_rule;
 pub mod difficulty;
 pub mod economy;

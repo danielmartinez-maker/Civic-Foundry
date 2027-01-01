@@ -25,6 +25,7 @@ use crate::counselors::SavedCounselors;
 use crate::credit_history::SavedCreditHistory;
 use crate::culture::SavedCulture;
 use crate::deadlines::SavedDeadlines;
+use crate::debt_advice::SavedDebtAdvice;
 use crate::debt_rule::SavedDebtRule;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
@@ -418,6 +419,9 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if the city does not help with debts and owes nothing for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt_advice: Option<SavedDebtAdvice>,
     /// Absent if the city has no rule on debt and never gave one up, or lenders forgot that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt_rule: Option<SavedDebtRule>,
@@ -1922,6 +1926,7 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub debt_advice: Option<SavedDebtAdvice>,
     pub debt_rule: Option<SavedDebtRule>,
     pub image_campaign: Option<SavedImageCampaign>,
     pub apprentice_wages: Option<SavedApprenticeWages>,
@@ -2346,6 +2351,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        debt_advice: save.debt_advice,
         debt_rule: save.debt_rule,
         image_campaign: save.image_campaign,
         apprentice_wages: save.apprentice_wages,

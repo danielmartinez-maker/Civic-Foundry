@@ -699,6 +699,7 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.offer_debt_advice(are_planted);
     // Refused if it owes too much.
     let _ = city.keep_debt_rule(are_planted);
     city.run_image_campaign(are_planted);

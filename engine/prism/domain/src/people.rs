@@ -82,6 +82,9 @@ pub struct Month {
     /// What the city took from wages. Absent if it was nothing.
     #[serde(skip_serializing_if = "is_zero")]
     pub wage_tax: i64,
+    /// What the city paid back of their debts. Absent if it was nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub debt_help: i64,
 }
 
 impl Month {
@@ -100,6 +103,7 @@ impl Month {
         self.interest += other.interest;
         self.car_tax += other.car_tax;
         self.wage_tax += other.wage_tax;
+        self.debt_help += other.debt_help;
     }
 }
 

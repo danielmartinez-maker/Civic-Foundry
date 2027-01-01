@@ -508,6 +508,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("debt-rule", "Rule on debt", |city| city.debt_rule().is_kept(), keep_debt_rule,
         "none" = false, "The city can owe as much as lenders allow.";
         "half" = true, "The city promises to owe half of what lenders allow at most.";),
+    setting!("debt-advice", "Plans for debts", |city| city.debt_advice().is_offered(), City::offer_debt_advice,
+        "none" = false, "Households pay their debts back alone.";
+        "plans" = true, "The city adds to what households pay back of their debts.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

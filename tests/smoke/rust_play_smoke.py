@@ -3516,6 +3516,7 @@ def check_wages_and_names() -> None:
             ("wage-tax", "wageTax", "high", "People pay 3% of their wages.", {"rate": "high", "collected": 0}),
             ("apprentice-wages", "apprenticeWages", "raised", "The city adds $80", {"areRaised": True}),
             ("image-campaign", "imageCampaign", "runs", "The city tells people", {"isRun": True}),
+            ("debt-advice", "debtAdvice", "plans", "The city adds to what", {"isOffered": True, "owed": 0}),
             ("debt-rule", "debtRule", "half", "The city promises to owe half", {"isKept": True}),
         ]:
             assert field not in before

@@ -891,14 +891,18 @@ impl Households {
             } += own.home_cost;
             let left = own.left();
             let before = household.savings - household.debt;
+            let mut helped = 0;
             if left >= 0 {
                 let repaid = household.debt.min(left);
                 household.debt -= repaid;
                 household.savings = MOST_MONEY.min(household.savings + left - repaid);
+                helped = repaid.min(others.debt_help).min(household.debt);
+                household.debt -= helped;
+                month.debt_help += helped;
             } else {
                 pay(household, -left);
             }
-            *lost += before + left - (household.savings - household.debt);
+            *lost += before + left + helped - (household.savings - household.debt);
         };
         let (mut month, mut lost) = (Month::default(), 0);
         // These are whole cents, so it does not matter that they are added in parts.
@@ -1206,6 +1210,8 @@ pub struct Others {
     pub cars: CarShares,
     /// The share of wages that the city takes.
     pub wage_tax: f64,
+    /// The city adds as much as a household pays back of its debts, up to this, in cents.
+    pub debt_help: i64,
 }
 
 /// What one household gets and pays in a month, in cents.

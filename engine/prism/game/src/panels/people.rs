@@ -36,6 +36,9 @@ fn month(city: &City) -> String {
     if month.wage_tax > 0 {
         text += &format!(" · {} of tax on wages", dollars(month.wage_tax));
     }
+    if month.debt_help > 0 {
+        text += &format!(" · {} of debts paid by the city", dollars(month.debt_help));
+    }
     if month.bankruptcies > 0 {
         text += &format!(
             " · {} owners went bankrupt, and banks lost {}",

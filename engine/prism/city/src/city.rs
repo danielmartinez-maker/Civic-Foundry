@@ -195,6 +195,7 @@ mod credit_history;
 mod crowds;
 mod culture;
 mod deadlines;
+pub mod debt_advice;
 pub mod debt_rule;
 mod demography;
 mod difficulty;
@@ -2608,6 +2609,7 @@ impl City {
         let month = self.households.books().month;
         self.features.car_tax.collect(month.car_tax);
         self.features.wage_tax.collect(month.wage_tax);
+        self.features.debt_advice.owe(month.debt_help);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();

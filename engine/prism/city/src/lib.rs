@@ -186,6 +186,7 @@ pub mod zoning_rules;
 pub use city::apprentice_wages;
 pub use city::car_tax;
 pub use city::city_radio;
+pub use city::debt_advice;
 pub use city::debt_rule;
 pub use city::electric_cars;
 pub use city::family_doctors;
