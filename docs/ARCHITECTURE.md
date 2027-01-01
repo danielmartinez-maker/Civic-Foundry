@@ -51,6 +51,7 @@ The First city guide owns its presentation language. Each lesson has one action 
 - **`City` connects owners.** An owner does not know the others. The files in `city/src/city/` read from some and tell others. So a rule about parks is in `parks.rs`, and what parks do to prices is in the file of `City` that asks for prices.
 - **What can be worked out is not kept.** Stress, public opinion, noise, poverty and the weather have no owner. If working something out takes long, a cache may keep it, which is never saved and never decides anything.
 - **Optional factory tooling wears in the existing economy work shift.** Firm state owns the remaining productive shifts; it is separate from reusable base equipment owned by each account. The economy checks purchase terms against the firm and posts firm cash to the regional account through the existing ledger, with no treasury money or new tick stage. SectorBooks records the same purchase once as spent cash without changing base-plant stock. A factory without inputs, services, staff, or output room makes nothing and consumes no equipment life.
+- **Municipal rental covenants are rent limits.** The existing RentLimit owns them by stable building identity. Its single effective ceiling feeds Market, existing tenant aid and both property and household books; it expires on the ordinary reappraisal following the last covered bill. Removal of a building retires its covenant; a replacement cannot inherit it.
 - **Money moves by posting.** `Treasury` has the money of the city, `accounts.rs` that of firms, the property `Ledger` that of owners and lenders, and `Books` that of households. Whoever pays says who gets it.
 - **Buildings have an identity** that is never used again: `BuildingId`, from the `Store` in `city/src/kernel/`. A map cell is a place and not a building. Other things have numbers that their owners never give out twice, with a type for each kind, such as `StopNumber` in `city/src/economy/names.rs`. See [ADR 0008](adr/0008-kernel-authority.md) and [Entity counters](KRN01_ENTITY_COUNTERS.md).
 - **Columns of entities** are in `city/src/ecs/` ([ADR 0010](adr/0010-entity-component-system.md)). A `Column` shares blocks between copies of a city and notes what changed, and a `Kept` list reads only what changed. Kinds that already have numbers of their own, which are never used again, are `Numbered`: `Households` and the firms of `Economy` (`economy/directory.rs`) are. Who lives in which building, and what follows from that, is counted by `residences.rs`, again only for buildings where something changed, and never decides anything. Buildings that stand are in a column, in the order of their identifiers, and are found by cell without a search. The other owners of today stay as they are. Service calls, emergencies (`records.rs`) and the payments of the treasury are kept in columns by their owners, so that copies of a city share them.
@@ -93,7 +94,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
-| Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md) |
+| Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
@@ -306,3 +307,16 @@ a rider cohort, pay a fare, advance a vehicle or reserve capacity. See
 ### Residential mortgage collateral
 
 Housing can request an on-demand collateral report from `Property.mortgages` against the current residential `Market`. Each active loan uses its building's per-home appraisal, the same source as the building inspector. The optional 10% and 20% declines are scenarios, not changes to prices or underwriting. Round the base appraisal to cents, then round the stressed price to the nearest cent. Sum positive shortfalls for individual loans; never offset a borrower's shortfall with another borrower's equity. Missing or invalid appraisals contribute to outstanding and unpriced principal but never to a measured shortfall. The report uses fixed-size citywide and origination-band accumulators, without copying or sorting the loan book. No simulation tick, cash posting, save field, or migration depends on the report.
+
+
+### Integrated transit fares
+
+Transit owns both the optional fare policy and each cohort's prior completed-ride
+timestamp; it uses the existing City journal, queue split and vehicle boarding/
+refund pipeline, and Treasury's existing settlement cursor. The planner prices
+estimated eligible connections via its existing boarding-count search, with an
+extra monotonic-ride phase only while the policy is enabled, so no phantom
+Board/Alight loop can reduce a fare. Actual boarding evaluates elapsed ticks and
+stores the amount actually paid, independently of the route estimate. Normal
+ride completion renews a connection right; forced removal/retry does not.
+No extra simulation phase or fiscal ledger is introduced.

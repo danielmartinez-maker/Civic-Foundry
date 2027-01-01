@@ -66,6 +66,9 @@ pub struct SavedLines {
     pub next_stop_id: u64,
     pub next_line_id: u64,
     pub stops: Vec<SavedStop>,
+    /// Optional citywide connecting-fare policy. Absent means legacy separate fares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integrated_fares: Option<bool>,
     pub lines: Vec<SavedLine>,
     /// Between two metro stations each, by their names. Absent without metro stations, and from
     /// saves in which nobody had to dig: there every metro line has its tunnels.
@@ -132,6 +135,9 @@ pub struct SavedCohort {
     /// What they paid all together for the ride they are on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paid_fare: Option<f64>,
+    /// Tick at which the preceding ride actually ended, for the next connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_since: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

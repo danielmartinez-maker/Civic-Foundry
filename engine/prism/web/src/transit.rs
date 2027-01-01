@@ -5,7 +5,7 @@ use prism_domain::transit::TransitMode;
 use prism_game::inspect::transit as inspect;
 use prism_game::panels::lines::{self, Form, Settings};
 use prism_game::panels::transit::{fare_settlement, operations_html};
-use web_sys::HtmlInputElement;
+use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
 use crate::hud::Mood;
@@ -49,6 +49,14 @@ impl App {
 
     /// Shows what the player chose in the list of lines.
     pub fn show_line(&mut self) {
+        if let Some(button) = page::find::<Element>(r#"[data-testid="integrated-fares-toggle"]"#) {
+            let value = if self.city.transit().integrated_fares() {
+                "true"
+            } else {
+                "false"
+            };
+            page::set_attribute(&button, "aria-pressed", value);
+        }
         let form = Form::of(&self.city, chosen_line());
         for (list, chosen) in [(FROM, &form.first), (TO, &form.last)] {
             page::write_html(list, &form.ends);
@@ -109,6 +117,15 @@ impl App {
     /// Whether a button was for public transport.
     pub fn transit_click(&mut self, action: &str) -> bool {
         match action {
+            "toggle-integrated-fares" => {
+                let enabled = !self.city.transit().integrated_fares();
+                self.city.set_integrated_fares(enabled);
+                self.after_line(Ok(if enabled {
+                    "Integrated transfer fares enabled.".to_owned()
+                } else {
+                    "Integrated transfer fares disabled; outstanding rights ended.".to_owned()
+                }));
+            }
             "sample-transit-fare" => {
                 page::write("[data-transit-fare-result]", &fare_settlement(&self.city));
             }
