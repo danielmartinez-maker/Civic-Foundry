@@ -84,4 +84,4 @@ The next two were part of phase 1. They come here because flows change how much 
 
 ## Phase 8 — 400,000 people
 
-- [ ] `pace -- grow 400000` before and after all phases: slowest tick, memory, save. Whatever is still over 150 ms becomes its own task.
+- [x] Measure a city of 400,000 before and after: slowest tick, memory, save. See [the benchmarks](../../PERFORMANCE_BENCHMARKS.md#all-ticks-of-a-large-city). It is a grown city with firms, which `pace -- grow 400000` does not make. The goal of 150 ms is not met: a tick takes 657 ms on average. The rest becomes a task of its own.

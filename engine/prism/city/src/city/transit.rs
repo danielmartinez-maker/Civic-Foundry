@@ -176,7 +176,8 @@ impl City {
             grid: terrain.grid,
             costs: &self.street_costs,
         };
-        let map = TransitMap::of(&self.transit, &streets, terrain).with_strolls(&streets);
+        let map =
+            TransitMap::of(&self.cores, &self.transit, &streets, terrain).with_strolls(&streets);
         let walking = self.transit.replan(stranded, |transit, stop, end| {
             let end = streets.network.junction_at(end);
             end.map_or_else(Vec::new, |end| map.rides_from(transit, stop, end))
@@ -725,6 +726,129 @@ mod tests {
                 .completed_passenger_weight,
             7.0
         );
+    }
+
+    #[test]
+    fn integrated_fares_worker_count_preserves_routes_and_live_charges() {
+        use crate::ecs::Workers;
+        use crate::roads::RoadKind;
+        use crate::routes::Board;
+        use crate::transit::{Cohort, Leg};
+        use prism_domain::transit::Direction;
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        let world = World::generate(86391, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 300_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 9.0, 13.0, 17.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        let [a, b, c, d] = [stops[0], stops[1], stops[2], stops[3]];
+        let first = line(&mut city, TransitMode::Metro, &[a, b, c]);
+        let second = line(&mut city, TransitMode::Metro, &[c, d]);
+        for (route, fare) in [(first, 4.0), (second, 6.0)] {
+            city.dig_tunnels(route).unwrap();
+            city.set_line_service(
+                route,
+                LineService {
+                    headway: 20.0,
+                    fare,
+                    fleet: 3.0,
+                    is_enabled: true,
+                },
+            );
+        }
+        let cell = |stop| city.transit().stops()[&stop].cell;
+        let road_cell = |stop| {
+            city.world
+                .terrain()
+                .grid
+                .sides(cell(stop))
+                .find(|&side| city.network().junction_at(side).is_some())
+                .unwrap()
+        };
+        let end = road_cell(d);
+        let endpoints = [road_cell(a), end].map(|it| city.network().junction_at(it).unwrap());
+        let saved = city.save_file().unwrap();
+        for enabled in [false, true] {
+            let mut serial = City::load(&saved).unwrap();
+            let mut parallel = City::load(&saved).unwrap();
+            serial.set_integrated_fares(enabled);
+            parallel.set_integrated_fares(enabled);
+            serial.set_workers(Workers::threads(1));
+            parallel.set_workers(Workers::threads(4));
+
+            // Forward and reverse plans exercise the direction index from the
+            // ordered parallel ride construction, with and without the fare phase.
+            for (from, to, expected) in [
+                (a, d, if enabled { 7.0 } else { 10.0 }),
+                (d, a, if enabled { 8.0 } else { 10.0 }),
+            ] {
+                let one = serial.journey_between_stops([from, to], false).unwrap();
+                let many = parallel.journey_between_stops([from, to], false).unwrap();
+                assert_eq!(one, many);
+                assert_eq!(one.rides.len(), 2);
+                assert_eq!(one.fare, expected);
+                let direction = if from == a {
+                    Direction::Forward
+                } else {
+                    Direction::Reverse
+                };
+                assert!(one.rides.iter().all(|leg| leg.direction == direction));
+            }
+
+            // Compare parallel walking connector assembly as well as direct stops.
+            let read = |workers: &Workers| {
+                let transit = serial.transit();
+                let streets = serial.streets();
+                let terrain = serial.world.terrain();
+                let map = TransitMap::of(workers, transit, &streets, terrain)
+                    .with_walks(workers, transit, &streets, terrain);
+                [false, true]
+                    .map(|gentle| map.plan(&mut Board::default(), transit, endpoints, gentle))
+            };
+            assert_eq!(read(&Workers::threads(1)), read(&Workers::threads(4)));
+
+            let leg = |line, boarding, alighting| Leg {
+                line,
+                boarding,
+                alighting,
+                direction: Direction::Forward,
+            };
+            for city in [&mut serial, &mut parallel] {
+                assert!(city.transit_mut().queue(Cohort {
+                    name: "worker-parity".into(),
+                    trip: "worker-trip".into(),
+                    weight: 7.0,
+                    leg: leg(first, a, c),
+                    transfers: vec![leg(second, c, d)],
+                    destination: end,
+                    waiting_since: 0,
+                    paid: None,
+                    transfer_since: None,
+                }));
+                run(city, 150);
+                assert_eq!(travelers(city), 0.0);
+                assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 28.0);
+                assert_eq!(
+                    city.transit().lines()[&second].ledger.fare_revenue,
+                    if enabled { 21.0 } else { 42.0 }
+                );
+                assert_eq!(
+                    city.transit().lines()[&second]
+                        .ledger
+                        .completed_passenger_weight,
+                    7.0
+                );
+            }
+            assert_eq!(
+                serial.save_file(),
+                parallel.save_file(),
+                "worker count cannot change fare or city state"
+            );
+        }
     }
 
     #[test]

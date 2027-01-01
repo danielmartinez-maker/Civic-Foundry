@@ -373,6 +373,10 @@ impl Developers {
     /// Returns their awards.
     pub fn collect(&mut self, tick: u64) -> Vec<String> {
         let mut awards = Vec::new();
+        let mut all = self.commitments.values();
+        if all.all(|it| it.release_tick > tick) {
+            return awards;
+        }
         for cell in self.by_release() {
             if self.commitments[&cell].release_tick > tick {
                 break;

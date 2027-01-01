@@ -2,7 +2,7 @@
 //! more than others, and not everyone has a car or can walk far.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
@@ -167,13 +167,13 @@ pub(crate) struct Demand {
 }
 
 impl Demand {
-    /// Knows how people travel from the cells for which `leaves` is true. In a large city that
-    /// is few of all in a tick.
-    pub fn of(households: &Households, leaves: impl Fn(usize) -> bool) -> Self {
+    /// Knows how people travel from these cells. In a large city that is few of all in a tick.
+    pub fn of(households: &Households, cells: impl IntoIterator<Item = usize>) -> Self {
+        let cells = cells.into_iter().collect();
         let bands = BANDS.map(BandHabits::of);
-        let (mixes, city_mix) = mixes(households, &leaves);
+        let (mixes, city_mix) = mixes(households, &cells);
         Self {
-            buildings: buildings(households, &bands, &leaves),
+            buildings: buildings(households, &bands, &cells),
             bands,
             mixes,
             city_mix,
@@ -276,7 +276,7 @@ fn usual_segments(mix: &[f64; 3]) -> Vec<Segment> {
 fn buildings(
     households: &Households,
     bands: &[BandHabits; 3],
-    leaves: impl Fn(usize) -> bool,
+    cells: &BTreeSet<usize>,
 ) -> BTreeMap<usize, Building> {
     /// Trips by the people in a building, and by as many of the usual kinds.
     #[derive(Default)]
@@ -286,8 +286,8 @@ fn buildings(
         usual_shopping: f64,
         groups: Vec<Group>,
     }
-    let groups = households.groups();
-    let mut groups: Vec<_> = groups.filter(|it| leaves(it.home.address.cell)).collect();
+    let cells = cells.iter();
+    let mut groups: Vec<_> = cells.flat_map(|&cell| households.groups_at(cell)).collect();
     // Only the order within a building matters.
     groups.sort_by_key(|it| {
         let home = it.home;
@@ -330,29 +330,23 @@ fn buildings(
         .collect()
 }
 
-/// Of the buildings for which `leaves` is true, and of the whole city.
+/// Of the buildings on these cells, and of the whole city.
 fn mixes(
     households: &Households,
-    leaves: impl Fn(usize) -> bool,
+    cells: &BTreeSet<usize>,
 ) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
-    let mut city = [0.0; 3];
-    // These are whole people, so that their order does not matter.
-    for (home, residents) in households.housed() {
-        city[home.band as usize] += residents;
-    }
-    let homes = households.housed().iter();
-    let mut homes: Vec<_> = homes
-        .filter(|(home, _)| leaves(home.address.cell))
-        .collect();
-    homes.sort_by_key(|(home, _)| (home.address, home.band, owner_first(home.tenure)));
-    let mut by_building: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
-    for (home, residents) in homes {
-        let building = by_building.entry(home.address.cell).or_insert([0.0; 3]);
-        building[home.band as usize] += residents;
-    }
-    let mixes = by_building.into_iter();
+    let mixes = cells.iter().map(|&cell| {
+        let mut people = [0.0; 3];
+        for group in households.groups_at(cell) {
+            people[group.home.band as usize] += group.people.count();
+        }
+        (cell, people)
+    });
     let mixes = mixes.filter_map(|(cell, people)| Some((cell, mix(people)?)));
-    (mixes.collect(), mix(city).unwrap_or(USUAL_MIX))
+    (
+        mixes.collect(),
+        mix(households.in_bands()).unwrap_or(USUAL_MIX),
+    )
 }
 
 /// `None` if there is nobody.
