@@ -269,10 +269,20 @@ impl City {
         if uses_transit {
             return Err(WorksRefusal::ActiveTransitRoute);
         }
-        let loads = self.other_loads();
-        if [way, self.network.opposite(way)]
+        let directions = [way, self.network.opposite(way)];
+        // A truck occupies its actual link even if its recorded shipment weight is zero.
+        let has_truck = self.economy.trucks().any(|truck| {
+            truck
+                .way(&self.network)
+                .is_some_and(|here| directions.contains(&here))
+        });
+        if has_truck {
+            return Err(WorksRefusal::Occupied);
+        }
+        let responder_loads = self.field_services.responders.loads(&self.network);
+        if directions
             .iter()
-            .any(|&direction| loads[direction] > 0.0)
+            .any(|&direction| responder_loads[direction] > 0.0)
         {
             return Err(WorksRefusal::Occupied);
         }
@@ -441,6 +451,46 @@ mod tests {
         let cells = selected.expect("a moving bus with a possible physical detour");
         let before = serde_json::to_vec(&city.saved()).unwrap();
         assert!(!city.redo(&construction_order(cells, 10.0)));
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
+    #[test]
+    fn construction_closure_refuses_a_real_truck_on_the_link() {
+        let mut city = City::living().ok().expect("living city");
+        let mut found = None;
+        for _ in 0..600 {
+            // Select an actually traveling truck on a link with a physical alternate,
+            // excluding links also needed by a road transit vehicle.
+            found = city.economy.trucks().find_map(|truck| {
+                let way = truck.way(&city.network)?;
+                let cells = city.network.ends_of(way);
+                let has_alternate = city
+                    .detours(cells)?
+                    .iter()
+                    .all(|it| matches!(it, Detour::Alternate(_)));
+                let has_bus = city.transit.vehicles().values().any(|vehicle| {
+                    let crate::transit::Duty::Driving { route, step, .. } = &vehicle.duty else {
+                        return false;
+                    };
+                    route.get(*step..).is_some_and(|remaining| {
+                        remaining
+                            .windows(2)
+                            .any(|link| link == cells || link == [cells[1], cells[0]])
+                    })
+                });
+                (has_alternate && !has_bus).then_some(cells)
+            });
+            if found.is_some() {
+                break;
+            }
+            city.step().unwrap();
+        }
+        let cells = found.expect("a real freight truck on an otherwise closable road link");
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert_eq!(
+            city.start_construction_closure(cells, 10.0),
+            Err(WorksRefusal::Occupied)
+        );
         assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
     }
 

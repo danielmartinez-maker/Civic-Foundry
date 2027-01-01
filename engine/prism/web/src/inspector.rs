@@ -330,15 +330,35 @@ impl App {
         let duration = page::value(&format!("{WORKS} select"));
         let active = page::document().active_element();
         let street = active.filter(|it| old.contains(Some(it)));
+        let was_complete = street
+            .as_ref()
+            .is_some_and(|it| it.has_attribute("data-construction-closure-segment"));
         let street = street.and_then(|it| {
             it.get_attribute("data-work-zone-segment")
                 .or_else(|| it.get_attribute("data-construction-closure-segment"))
         });
         old.set_outer_html(&html);
         page::set_value(&format!("{WORKS} select"), &duration);
-        for button in page::all::<HtmlElement>("[data-work-zone-segment]") {
-            if street.is_some() && button.get_attribute("data-work-zone-segment") == street {
+        let Some(street) = street else { return };
+        // A refused full closure keeps its own button focused; a successful one
+        // replaces that button with the existing clear control.
+        for attribute in if was_complete {
+            [
+                "data-construction-closure-segment",
+                "data-work-zone-segment",
+            ]
+        } else {
+            [
+                "data-work-zone-segment",
+                "data-construction-closure-segment",
+            ]
+        } {
+            let button = page::all::<HtmlElement>(&format!("[{attribute}]"))
+                .into_iter()
+                .find(|it| it.get_attribute(attribute).as_deref() == Some(street.as_str()));
+            if let Some(button) = button {
                 page::focus_on(&button);
+                break;
             }
         }
     }

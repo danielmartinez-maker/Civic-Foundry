@@ -31,6 +31,7 @@ def check(width: int, height: int) -> None:
         refusal = works.get_by_role("button", name="Start complete closure toward (5, 6)")
         refusal.press("Enter")
         expect(notice).to_contain_text("known physical alternate road path")
+        expect(refusal).to_be_focused()
         assert game.save() == before
         preview = works.get_by_role("button", name="Preview closure toward (7, 6)")
         preview.click()
@@ -40,6 +41,7 @@ def check(width: int, height: int) -> None:
         start.press("Enter")
         expect(notice).to_contain_text("Complete construction closure started.")
         expect(works).to_contain_text("completely closed until tick")
+        expect(works.get_by_role("button", name="Clear work toward (7, 6)")).to_be_focused()
         closed = game.save()
         records = active_works(closed)
         assert len(records) == 1 and records[0]["capacityMultiplier"] == 0, records
