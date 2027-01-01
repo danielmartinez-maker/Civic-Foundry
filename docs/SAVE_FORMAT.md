@@ -162,6 +162,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Medicines.** `medicines` in `longIllness` is true if the city pays for them, and absent if not. See [Medicines](HLT04_MEDICINES.md).
 
+<a id="renewal-budget"></a>
+
+**Budget for renewals.** `renewalBudget` has the `monthly` dollars that the city may spend, 2000, 5000, 10000, 20000 or 50000, and what it `spent` in the last month on how many buildings and fleets (`renewed`). It is absent if there is no budget. Other amounts, or money without renewals, make a save invalid. See [Budget for renewals](CIV02_RENEWAL_BUDGET.md).
+
 <a id="reserve-fund"></a>
 
 **Reserve fund.** `reserveFund` has how many `months` of costs the fund is meant to hold, 1, 3 or 6, and its `balance`. It is absent if the city has no fund. Another size, or a balance below 0, makes a save invalid. See [Reserve fund](FIN02_RESERVE_FUND.md).

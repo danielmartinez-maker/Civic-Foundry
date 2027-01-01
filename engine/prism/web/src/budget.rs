@@ -8,8 +8,8 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, bonds, budget, credit_history, crowds, elections, neighbors, pensions, profit_tax,
-    rescue, reserve_fund, road_appropriation, room_tax, seasons, sewage, subsidies, tariffs,
-    utility_board, water,
+    renewal_budget, rescue, reserve_fund, road_appropriation, room_tax, seasons, sewage, subsidies,
+    tariffs, utility_board, water,
 };
 use prism_game::settings::{SETTINGS, Setting};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
@@ -139,6 +139,10 @@ impl App {
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
+        page::write(
+            "[data-renewal-budget-status]",
+            &renewal_budget::status(city),
+        );
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
         self.show_road_appropriation();
         page::write("[data-utility-board-status]", &utility_board::status(city));

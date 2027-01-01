@@ -67,6 +67,7 @@ pub mod protests;
 pub mod reconstruction;
 pub mod recruiting;
 pub mod referendum;
+pub mod renewal_budget;
 pub mod rent_assistance;
 pub mod rent_limit;
 pub mod reputation;
