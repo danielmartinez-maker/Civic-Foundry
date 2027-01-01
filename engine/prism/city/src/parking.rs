@@ -910,4 +910,21 @@ mod tests {
         assert_eq!(rooms(&second), [Some(4), Some(2)]);
         assert!(Arc::ptr_eq(&first.facilities.all, &second.facilities.all));
     }
+
+    #[test]
+    fn who_holds_a_place_is_known_after_a_survey() {
+        let mut city = crate::city::City::living().ok().unwrap();
+        let mut held = 0;
+        for _ in 0..120 {
+            city.step().unwrap();
+            assert_eq!(city.parking().held(), city.parking().count_held());
+            held = held.max(city.parking().held().len());
+        }
+        assert!(held > 0);
+        // A save can have more that are taken than vehicles hold. That ends with a survey.
+        let mut parking = city.parking().clone();
+        let free = parking.facilities.occupied.iter().position(|&it| it == 0);
+        parking.facilities.occupied[free.unwrap()] = 1;
+        assert_eq!(parking.held(), city.parking().held());
+    }
 }
