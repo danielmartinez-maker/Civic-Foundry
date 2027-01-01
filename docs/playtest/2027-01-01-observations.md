@@ -123,4 +123,4 @@ Severity: **High** = blocks or badly misleads normal play; **Medium** = recurrin
 
 ## Evidence screenshots (same folder)
 
-Menu/start: `00-menu.png`, `01-populated-start.png` · Panels: `run1-panel-*.png` · Inspector: `run1-inspect-*.png` · Overlays: `run1-overlay-*.png` · Growth: `run1b-*.png`, `run1c-*.png`, `run1d-*.png` · Stress: `run2-*.png`, `run2b-*.png`. 78 screenshots total.
+Menu/start: `00-menu.png`, `01-populated-start.png` · Panels: `run1-panel-*.png` · Inspector: `run1-inspect-*.png` · Overlays: `run1-overlay-*.png` · Growth: `run1b-*.png`, `run1c-*.png`, `run1d-*.png` · Stress: `run2-*.png`, `run2b-*.png`. 81 screenshots total.
