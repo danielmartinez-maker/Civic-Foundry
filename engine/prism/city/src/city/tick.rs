@@ -227,6 +227,7 @@ impl City {
         Round "stronger buildings" => |city, _| city.strengthen_buildings();
         Round "people hurt" => |city, tick| city.hurt_people(tick);
         Round "floods in buildings" => |city, _| city.soak_buildings();
+        Round "floods and storms in parks" => |city, _| city.damage_parks();
         Round "earthquakes at buildings" => |city, tick| city.shake_buildings(tick);
         Tick "standing buildings" => |city, _| city.settle_buildings();
         // Births, deaths, evictions and income mobility can change residents after the market

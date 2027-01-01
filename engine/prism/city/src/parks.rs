@@ -207,6 +207,13 @@ impl Parks {
         }
     }
 
+    /// Wears down a park at once, if there is one.
+    pub(crate) fn damage(&mut self, cell: usize, more: f64) {
+        if let Some(park) = self.by_cell.get_mut(&cell) {
+            park.wear = clamp01(park.wear + more);
+        }
+    }
+
     /// What a month does to all parks.
     pub(crate) fn wear_down(&mut self, uses: &[ParkUse]) {
         for it in uses {

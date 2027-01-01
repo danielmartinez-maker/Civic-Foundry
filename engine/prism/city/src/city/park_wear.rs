@@ -4,7 +4,31 @@ use super::City;
 use crate::breakdowns::CareRefusal;
 use crate::parks::WornPark;
 
+/// How much a round under deep water wears down a park, and how deep that is, in meters.
+const FLOODED: f64 = 0.06;
+const DEEPEST: f64 = 2.0;
+/// The same for a round of the worst storm, which breaks trees everywhere.
+const STORM: f64 = 0.04;
+
 impl City {
+    /// What water and wind do to the parks in a round of a flood or storm.
+    pub(super) fn damage_parks(&mut self) {
+        if self.parks.list().next().is_none() {
+            return;
+        }
+        let flooded = self.flooded();
+        let wind = self.storm().map_or(0.0, |it| it.strength * STORM);
+        if flooded.is_empty() && wind == 0.0 {
+            return;
+        }
+        let cells: Vec<_> = self.parks.list().map(|(cell, _)| cell).collect();
+        for cell in cells {
+            let depth = flooded.get(&cell).copied().unwrap_or(0.0);
+            let water = f64::min(1.0, depth / DEEPEST) * FLOODED;
+            self.parks.damage(cell, water + wind);
+        }
+    }
+
     /// What weather and visitors do to the parks in a month.
     pub(super) fn wear_parks(&mut self) {
         let access = self.park_access();
@@ -108,6 +132,46 @@ mod tests {
         let price = city.parks().worn_at(cells[1]).unwrap().cost;
         let result = city.renew_park(cells[1], price);
         assert_eq!(result, Err(CareRefusal::InsufficientFunds));
+    }
+
+    #[test]
+    fn only_parks_under_water_suffer_in_a_flood() {
+        let mut city = super::super::floods::tests::before_flood();
+        let width = city.world.terrain().grid.width;
+        let risks = city.flood_risks();
+        let all = 0..city.world.terrain().grid.len();
+        let mut place = |is_low: bool| {
+            let mut cells = all.clone().filter(|it| risks.contains_key(it) == is_low);
+            let cell = cells.find(|&it| {
+                let (x, y) = ((it % width) as f64, (it / width) as f64);
+                city.place_park(ParkKind::PocketPark, x, y).is_ok()
+            });
+            cell.unwrap()
+        };
+        let (low, high) = (place(true), place(false));
+        while !city.flooded().contains_key(&low) {
+            city.tick += 1;
+            assert!(city.tick < 200_000, "it stays dry");
+        }
+        city.damage_parks();
+        assert!(city.parks().wear(low) > 0.0);
+        assert_eq!(city.parks().wear(high), 0.0);
+    }
+
+    #[test]
+    fn storms_wear_all_parks_and_calm_days_none() {
+        let (mut city, cells) = city();
+        city.damage_parks();
+        assert!(cells.iter().all(|&it| city.parks().wear(it) == 0.0));
+        while city.storm().is_none() {
+            city.tick += 1;
+            assert!(city.tick < 100_000, "no storm");
+        }
+        let strength = city.storm().unwrap().strength;
+        city.damage_parks();
+        for cell in cells {
+            assert!(city.parks().wear(cell) >= strength * STORM);
+        }
     }
 
     #[test]

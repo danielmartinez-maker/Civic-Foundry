@@ -84,7 +84,7 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 `cargo test -p prism-city --lib brain_drain` checks how many [graduates leave](EDU04_GRADUATES_LEAVE.md), what it costs to keep them, and saves.
 `cargo test -p prism-city --lib renewal_budget` checks what the [budget for renewals](CIV02_RENEWAL_BUDGET.md) pays for and in which order, that it never spends more or takes money that bills need, and saves.
 
-`cargo test -p prism-city --lib park` checks how weather and visitors [wear parks down](PUB01_PARK_WEAR.md), what a worn park is worth, and that a renewal costs what was agreed or changes nothing. `check_park_wear` of the play smoke renews one in the Inspector.
+`cargo test -p prism-city --lib park` checks how weather and visitors [wear parks down](PUB01_PARK_WEAR.md), what a worn park is worth, and that a renewal costs what was agreed or changes nothing. `check_park_wear` of the play smoke renews one in the Inspector. It also checks that only parks under water suffer in a flood, and all of them in a storm.
 
 `cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.
 

@@ -237,7 +237,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
 - Money: a **budget for renewals** — each month, the city overhauls worn buildings and replaces worn vehicles of its services by itself, as far as this money goes. See [Budget for renewals](docs/CIV02_RENEWAL_BUDGET.md).
-- Parks: **wear** — weather and visitors wear parks down, a worn park is worth less to the homes near it, and the city can renew it in the Inspector or from the budget for renewals. See [Parks that wear](docs/PUB01_PARK_WEAR.md).
+- Parks: **wear** — weather and visitors wear parks down, and floods and storms damage them. A worn park is worth less to the homes near it, and the city can renew it in the Inspector or from the budget for renewals. See [Parks that wear](docs/PUB01_PARK_WEAR.md).
 - Money: a **reserve fund** — the city sets money aside, which pays bills in bad months. See [Reserve fund](docs/FIN02_RESERVE_FUND.md).
 - Health: **medicines** — the city pays for them, so that more of the ill can work. See [Medicines](docs/HLT04_MEDICINES.md).
 - Leisure: **opening hours** — shops and bars can stay open late, with more visitors, noise and crime. See [Opening hours](docs/LIF01_OPENING_HOURS.md).

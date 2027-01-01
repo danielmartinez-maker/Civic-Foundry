@@ -22,7 +22,7 @@ pub fn news(city: &City) -> Option<String> {
     };
     Some(if is_here {
         format!(
-            "{} for another {}. Trees may fall onto streets, and worn power stations and water plants may break down.",
+            "{} for another {}. Trees may fall onto streets, parks suffer, and worn power stations and water plants may break down.",
             capitalized(strength),
             ticks(storm.end - city.tick)
         )

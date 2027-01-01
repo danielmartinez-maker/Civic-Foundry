@@ -13,6 +13,7 @@ On the map of the valley, which has 8,640 tiles, a mild flood covers about 380 o
 | Streets                        | closed to all, also to buses and responders, until the water is lower                                         |
 | Power stations, water plants   | stop, and the crew needs up to 60 ticks once the water is gone. A hired crew cannot start sooner than that    |
 | Other buildings, in each round | lose up to 0.5% of the condition of their structure, 2.5% of that of their systems and 1.5% of their exterior |
+| Parks, in each round           | lose up to 6% of their condition, see [Parks that wear](PUB01_PARK_WEAR.md)                                   |
 
 Buildings lose the most from a meter of water on. In the longest flood that is up to about 12 points of their condition, which the renewal of buildings then has to make up for.
 
@@ -31,4 +32,4 @@ Buildings lose the most from a meter of water on. In the longest flood that is u
 
 **Who owns it.** `Flood` in `engine/prism/city/src/floods.rs` works out floods from the seed of the map and the year, and `depths` the water on land from the ground, so nothing about them is saved, and forecasts are always right. `Obstructions` owns closed streets, `Health` in `breakdowns.rs` the state of stations and plants, and `Lifecycle` the condition of buildings. `FloodBarriers` owns whether barriers are put up and what is owed for them; see [the save format](SAVE_FORMAT.md).
 
-**Not there yet.** People who are hurt or leave their homes, evacuation routes, damage to roads and parks, storm surges on the coast, rain that floods streets away from rivers, barriers for a part of the city only, and dikes as something to build.
+**Not there yet.** People who are hurt or leave their homes, evacuation routes, damage to roads, storm surges on the coast, rain that floods streets away from rivers, barriers for a part of the city only, and dikes as something to build.
