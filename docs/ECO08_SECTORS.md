@@ -15,6 +15,12 @@
 - With a share *e* of its equipment, a firm gets *e*<sup>0.3</sup> of its work done: 93% with 80%, 81% with half. The rest is made up for by repairs and longer ways.
 - A firm that loses jobs keeps its equipment, and buys none until it has worn down to what it needs. What a closed firm leaves behind is worth nothing.
 
+Optional [factory tooling](ECO02_FIRM_EQUIPMENT.md) increases rated
+manufacturing output for a limited number of productive shifts. It is a
+separate short-lived enhancement, not replacement base equipment. Its price
+counts once as sector cash spent and ledger capital expenditure; it does not
+change the base-equipment stock or its wear and investment.
+
 **What holds a firm back.** Work needs workers who are not ill, power and water, and city services. Only the scarcest of these counts, as before. Then come goods, room in the store and buyers. The shares of all reasons and of the work that got done add up to one.
 
 ## What always adds up

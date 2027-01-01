@@ -13,7 +13,7 @@ use super::validator::validate_with_bounds;
 /// The parcels of a city.
 ///
 /// Rows and the lists inside them keep the order the save gave them, because
-/// the game's edits depend on that order. Canonical hashing sorts for itself.
+/// the game's edits depend on that order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CadastralGraph {
     snapshot: CadastralSnapshot,
@@ -21,7 +21,6 @@ pub struct CadastralGraph {
     edges: HashMap<String, usize>,
     blocks: HashMap<String, usize>,
     parcels: HashMap<String, usize>,
-    easements: HashMap<String, usize>,
     parcel_index: BoundsIndex<String>,
 }
 
@@ -47,7 +46,6 @@ impl CadastralGraph {
             edges: positions(&snapshot.edges, |row| &row.id),
             blocks: positions(&snapshot.blocks, |row| &row.id),
             parcels: positions(&snapshot.parcels, |row| &row.id),
-            easements: positions(&snapshot.easements, |row| &row.id),
             snapshot,
         })
     }
@@ -69,9 +67,7 @@ impl CadastralGraph {
 
     #[must_use]
     pub fn get_easement(&self, id: &str) -> Option<&Easement> {
-        self.easements
-            .get(id)
-            .map(|&row| &self.snapshot.easements[row])
+        self.list_easements().iter().find(|it| it.id == id)
     }
 
     #[must_use]

@@ -1,44 +1,11 @@
 //! Inspectors who check buildings, and what owners have to repair.
 
 use prism_city::city::City;
-use prism_city::inspections::{
-    Strictness, TIME, Visits, least_condition, most_fine, visits_a_month,
-};
+use prism_city::inspections::{TIME, Visits, least_condition, most_fine, visits_a_month};
 
 use super::budget::plural;
 use super::rows::money;
 use crate::numbers::whole;
-
-/// The choices on the page.
-const VISITS: [(&str, Visits); 3] = [
-    ("none", Visits::None),
-    ("few", Visits::Few),
-    ("many", Visits::Many),
-];
-const STRICTNESS: [(&str, Strictness); 3] = [
-    ("lenient", Strictness::Lenient),
-    ("normal", Strictness::Usual),
-    ("strict", Strictness::Strict),
-];
-
-pub fn visits_of(choice: &str) -> Option<Visits> {
-    VISITS.iter().find(|it| it.0 == choice).map(|it| it.1)
-}
-
-pub fn strictness_of(choice: &str) -> Option<Strictness> {
-    STRICTNESS.iter().find(|it| it.0 == choice).map(|it| it.1)
-}
-
-/// How the page calls what the player chose.
-pub fn choices(city: &City) -> [&'static str; 2] {
-    let plan = city.inspections();
-    let visits = VISITS.iter().find(|it| it.1 == plan.visits());
-    let strictness = STRICTNESS.iter().find(|it| it.1 == plan.strictness());
-    [
-        visits.map_or("none", |it| it.0),
-        strictness.map_or("normal", |it| it.0),
-    ]
-}
 
 /// What inspectors do or would do, and what that costs.
 pub fn status(city: &City) -> String {
@@ -107,6 +74,7 @@ pub fn at(city: &City, cell: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prism_city::inspections::Strictness;
 
     #[test]
     fn players_read_what_inspectors_would_cost_and_what_they_found() {
@@ -117,9 +85,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Inspectors could make owners repair them."));
-        assert_eq!(choices(&city), ["none", "normal"]);
         city.plan_inspections(Visits::Many, Strictness::Strict);
-        assert_eq!(choices(&city), ["many", "strict"]);
         let text = status(&city);
         assert!(
             text.contains("Inspectors check 7 buildings each month for $420."),
@@ -162,16 +128,5 @@ mod tests {
             text.contains("<dt>Unclassified postings</dt><dd>In $0.00"),
             "{text}"
         );
-    }
-
-    #[test]
-    fn every_choice_has_a_name() {
-        for (name, visits) in VISITS {
-            assert_eq!(visits_of(name), Some(visits));
-        }
-        for (name, strictness) in STRICTNESS {
-            assert_eq!(strictness_of(name), Some(strictness));
-        }
-        assert_eq!((visits_of("all"), strictness_of("")), (None, None));
     }
 }

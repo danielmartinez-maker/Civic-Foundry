@@ -1,7 +1,7 @@
 //! Tests of how far services go around in a whole city, and of the size of their fleets.
 
 use super::City;
-use crate::coverage::{Served, access, schooling};
+use crate::coverage::{SchoolAccess, Served, access, schooling};
 use crate::ecs::Workers;
 use prism_domain::compat::city_save::SavedCallStatus;
 
@@ -305,7 +305,7 @@ fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
         kind,
         &Served::of(&Workers::default(), &city.streets(), &sites),
         &wants,
-        1.0,
+        SchoolAccess::new(1.0, city.areas()),
     );
     assert!(many.report.enrolled <= many.report.effective_seats);
     assert!(many.report.without_seat > 0.0);
@@ -320,4 +320,113 @@ fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
             .clone()
             .any(|(&access, &want)| want > 0.0 && access > 0.0)
     );
+}
+
+fn school_district_fixture() -> (City, usize, usize, usize) {
+    let mut city = town();
+    city.do_place_service(ServiceKind::HighSchool, 58.0, 42.0)
+        .unwrap();
+    go_on(&mut city);
+    let elementary = city.services.of_kind(ServiceKind::ElementarySchool)[0].cell;
+    let secondary = city.services.of_kind(ServiceKind::HighSchool)[0].cell;
+    let runs = city.known_school_runs().unwrap();
+    let home = runs
+        .iter()
+        .find_map(|&(home, school, _)| {
+            (school == elementary && runs.iter().any(|it| it.0 == home && it.1 == secondary))
+                .then_some(home)
+        })
+        .expect("the fixture has a home sending children to both schools");
+    (city, home, elementary, secondary)
+}
+
+#[test]
+fn school_district_reserves_both_school_kinds_and_restores_open_enrollment_on_removal() {
+    let (mut city, home, elementary, secondary) = school_district_fixture();
+    let boundary = city
+        .draw_area(None, &[home, elementary, secondary])
+        .unwrap();
+    let mut save = serde_json::to_value(city.saved()).unwrap();
+    // Exercise the public format-2 policy even against a build which does not yet know it.
+    save["areas"][0]["localSchools"] = true.into();
+    assert_eq!(
+        City::load(&serde_json::to_vec(&save).unwrap()).err(),
+        Some(super::CityError::SchoolRuns),
+        "a save cannot pair a restricted district with a cross-boundary school trip"
+    );
+    save.as_object_mut().unwrap().remove("schoolRuns");
+    let mut city = City::load(&serde_json::to_vec(&save).unwrap()).unwrap();
+    go_on(&mut city);
+    let school_runs = city.known_school_runs().unwrap();
+    assert!(
+        school_runs
+            .iter()
+            .any(|&(source, school, _)| source == home && school == elementary)
+    );
+    assert!(
+        school_runs
+            .iter()
+            .any(|&(source, school, _)| source == home && school == secondary)
+    );
+    assert!(
+        school_runs.iter().all(
+            |&(source, school, _)| source == home || ![elementary, secondary].contains(&school)
+        ),
+        "a child outside the district used the reserved schools"
+    );
+    assert!(city.schooling().enrolled < city.schooling().pupils);
+    let secondary_report = city.high_schooling().unwrap();
+    assert!(secondary_report.enrolled < secondary_report.pupils);
+    for school in [elementary, secondary] {
+        let work = city.work_at(school).unwrap();
+        let trips = school_runs
+            .iter()
+            .filter(|it| it.1 == school)
+            .map(|it| it.2)
+            .sum::<f64>();
+        assert!(trips > 0.0 && trips <= work.possible);
+        assert!((trips - work.done).abs() < 1e-9);
+    }
+
+    let mut restored = City::load(&city.save_file().unwrap()).unwrap();
+    assert_eq!(restored.known_school_runs(), city.known_school_runs());
+    go_on(&mut city);
+    go_on(&mut restored);
+    assert!(restored.save_file().unwrap() == city.save_file().unwrap());
+
+    city.remove_area(boundary).unwrap();
+    assert!(city.known_school_runs().is_none());
+    go_on(&mut city);
+    assert!(
+        city.known_school_runs()
+            .unwrap()
+            .iter()
+            .any(|&(source, school, _)| source != home && school == secondary)
+    );
+}
+
+#[test]
+fn school_district_without_its_own_school_does_not_borrow_an_outside_seat() {
+    let (mut city, home, _, secondary) = school_district_fixture();
+    city.draw_area(None, &[home]).unwrap();
+    let mut save = serde_json::to_value(city.saved()).unwrap();
+    save["areas"][0]["localSchools"] = true.into();
+    save.as_object_mut().unwrap().remove("schoolRuns");
+    let mut city = City::load(&serde_json::to_vec(&save).unwrap()).unwrap();
+    go_on(&mut city);
+    assert!(
+        city.known_school_runs()
+            .unwrap()
+            .iter()
+            .all(|&(source, _, _)| source != home)
+    );
+    let sites = city.sites();
+    let places = Served::of(&Workers::default(), &city.streets(), &sites);
+    assert_eq!(
+        city.high_schools(&places).access
+            [city.sites().iter().position(|it| it.cell == home).unwrap()],
+        0.0
+    );
+    let outside_school = city.work_at(secondary).unwrap();
+    assert!(outside_school.done > 0.0 && outside_school.done < outside_school.possible);
 }

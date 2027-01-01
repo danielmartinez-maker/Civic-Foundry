@@ -8,25 +8,6 @@ use prism_domain::emission_tax::EmissionRate;
 
 use crate::numbers::{dollars, whole};
 
-/// The names of the choices.
-pub const RATES: [(EmissionRate, &str); 4] = [
-    (EmissionRate::None, "none"),
-    (EmissionRate::Low, "low"),
-    (EmissionRate::Medium, "medium"),
-    (EmissionRate::High, "high"),
-];
-
-pub fn choice(rate: EmissionRate) -> &'static str {
-    RATES
-        .iter()
-        .find(|it| it.0 == rate)
-        .map_or("none", |it| it.1)
-}
-
-pub fn of_choice(name: &str) -> Option<EmissionRate> {
-    RATES.iter().find(|it| it.1 == name).map(|it| it.0)
-}
-
 pub fn status(city: &City) -> String {
     let rules = city.emission_rules();
     let has_tax = rules.rate != EmissionRate::None;
@@ -124,13 +105,5 @@ mod tests {
         assert!(status(&city).contains(" Paid so far: $"));
         let text = crate::panels::budget::cash_statement(&city);
         assert!(text.contains("<dt>Unclassified postings</dt><dd>In $0.00"));
-    }
-
-    #[test]
-    fn choices_have_names() {
-        for (rate, name) in RATES {
-            assert_eq!((choice(rate), of_choice(name)), (name, Some(rate)));
-        }
-        assert_eq!(of_choice("huge"), None);
     }
 }
