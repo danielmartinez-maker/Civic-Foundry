@@ -836,7 +836,7 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
-        let research = Research::load(saved.research, training.college().is_some())?;
+        let research = Research::load(saved.research, training.college().is_some(), tick)?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
