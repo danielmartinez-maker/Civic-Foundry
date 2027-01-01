@@ -517,6 +517,10 @@ mod tests {
         let first = line(&mut city, TransitMode::Metro, &[a, b]);
         let second = line(&mut city, TransitMode::Metro, &[b, c]);
         let third = line(&mut city, TransitMode::Metro, &[c, d]);
+        // Three services at three units each require more than the six regional
+        // contract vehicles. Build a genuine rail yard rather than assume infinite
+        // fleets. Its eight owned slots plus six contract units support all nine.
+        city.place_depot(DepotKind::RailYard, 20.0, 8.0).unwrap();
         for (route, fare) in [(first, 0.0), (second, 6.0), (third, 8.0)] {
             city.dig_tunnels(route).unwrap();
             city.set_line_service(
@@ -588,6 +592,17 @@ mod tests {
         assert_eq!(travelers(&city), 0.0);
         assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 0.0);
         assert_eq!(city.transit().lines()[&second].ledger.fare_revenue, 21.0);
+        for route in [first, second, third] {
+            let ledger = &city.transit().lines()[&route].ledger;
+            assert!(
+                ledger.dispatched_runs > 0,
+                "fixture must dispatch every service"
+            );
+            assert_eq!(
+                ledger.boardings, 7.0,
+                "each rider boards each real leg once"
+            );
+        }
         assert_eq!(city.transit().lines()[&third].ledger.fare_revenue, 28.0);
         assert_eq!(
             city.transit().lines()[&third]
@@ -745,7 +760,7 @@ mod tests {
         passengers(&mut city, bus, [stops[0], stops[1]], 7.0);
         let plain = city.save_file().unwrap();
         let mut save: serde_json::Value = serde_json::from_slice(&plain).unwrap();
-        let queues = save["transit"]["passengers"]["queues"]
+        let queues = save["transit"]["mobility"]["passengers"]["queues"]
             .as_array_mut()
             .unwrap();
         let queue = queues
@@ -770,7 +785,7 @@ mod tests {
                 .flat_map(|q| &q.cohorts)
                 .any(|c| c.name == "test:7" && c.transfer_since == Some(city.tick))
         );
-        let queues = save["transit"]["passengers"]["queues"]
+        let queues = save["transit"]["mobility"]["passengers"]["queues"]
             .as_array_mut()
             .unwrap();
         let queue = queues
