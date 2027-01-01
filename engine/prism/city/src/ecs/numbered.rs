@@ -30,7 +30,7 @@ impl<T, N> Default for Numbered<T, N> {
     }
 }
 
-impl<T, N: Copy + Ord> Numbered<T, N> {
+impl<T, N: Copy + Ord + Into<u64>> Numbered<T, N> {
     /// How many there are, without holes.
     pub fn count(&self) -> usize {
         self.count
@@ -52,7 +52,15 @@ impl<T, N: Copy + Ord> Numbered<T, N> {
 
     /// Where the one with this number is.
     pub fn entry_of(&self, number: N) -> Option<usize> {
-        let (mut first, mut end) = (0, self.numbers.len());
+        let len = self.numbers.len();
+        let numbers = [self.numbers.get(0)?, self.numbers.get(len - 1)?];
+        // Each number is higher than the one before, so few are possible, and only one if none
+        // was left out.
+        let [below, above] = numbers.map(|&it| it.into());
+        let wanted = number.into();
+        let most = wanted.checked_sub(below)?.min(len as u64 - 1) as usize;
+        let after = above.checked_sub(wanted)?.min(len as u64 - 1) as usize;
+        let (mut first, mut end) = (len - 1 - after, most + 1);
         while first < end {
             let middle = first.midpoint(end);
             if self.numbers[middle] < number {
@@ -77,7 +85,7 @@ impl<T, N: Copy + Ord> Numbered<T, N> {
     }
 }
 
-impl<T: Clone, N: Copy + Debug + Ord> Numbered<T, N> {
+impl<T: Clone, N: Copy + Debug + Ord + Into<u64>> Numbered<T, N> {
     /// Adds one after all others, and returns where it is.
     ///
     /// # Panics
@@ -145,7 +153,7 @@ impl<T: Clone, N: Copy + Debug + Ord> Numbered<T, N> {
 }
 
 /// Where the holes are makes no difference.
-impl<T: PartialEq, N: Copy + Ord> PartialEq for Numbered<T, N> {
+impl<T: PartialEq, N: Copy + Ord + Into<u64>> PartialEq for Numbered<T, N> {
     fn eq(&self, other: &Self) -> bool {
         self.iter().eq(other.iter())
     }

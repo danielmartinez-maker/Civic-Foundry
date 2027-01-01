@@ -127,6 +127,17 @@ impl Workers {
 
 /// How many of many small things make a part.
 const CHUNK: usize = 64;
+/// And how many of those that are done in no time.
+const MANY: usize = 512;
+
+/// All of them one after another.
+fn joined<T>(parts: Vec<Vec<T>>) -> Vec<T> {
+    let mut all = Vec::with_capacity(parts.iter().map(Vec::len).sum());
+    for mut part in parts {
+        all.append(&mut part);
+    }
+    all
+}
 
 impl Workers {
     /// What `find` says of each of these, in their order.
@@ -139,8 +150,25 @@ impl Workers {
             let chunk = &items[at * CHUNK..items.len().min((at + 1) * CHUNK)];
             chunk.iter().map(&find).collect::<Vec<_>>()
         };
-        let parts = self.map(items.len().div_ceil(CHUNK), || (), part);
-        parts.into_iter().flatten().collect()
+        joined(self.map(items.len().div_ceil(CHUNK), || (), part))
+    }
+
+    /// Changes each of these, given its position. Returns what `change` has to say, in their
+    /// order.
+    pub(crate) fn change<I: Send, T: Send>(
+        &self,
+        items: &mut [I],
+        change: impl Fn(usize, &mut I) -> Option<T> + Sync,
+    ) -> Vec<T> {
+        let parts: Vec<_> = items.chunks_mut(MANY).map(Mutex::new).collect();
+        let part = |(): &mut (), at: usize| {
+            // Nobody else has this part, so the lock is only to say so.
+            let mut chunk = parts[at].lock().unwrap_or_else(PoisonError::into_inner);
+            let items = (at * MANY..).zip(chunk.iter_mut());
+            let said = items.filter_map(|(at, it)| change(at, it));
+            said.collect::<Vec<_>>()
+        };
+        joined(self.map(parts.len(), || (), part))
     }
 }
 
@@ -169,6 +197,20 @@ mod tests {
             let items: Vec<_> = (0..count).collect();
             let answers = Workers::threads(3).each(&items, |it| it + 1);
             assert_eq!(answers, (1..=count).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn many_things_are_changed_in_their_order() {
+        for count in [0, 1, MANY, 3 * MANY + 7] {
+            let workers = Workers::threads(3);
+            let mut items: Vec<_> = (0..count).map(|at| at * 2).collect();
+            let odd = workers.change(&mut items, |at, it| {
+                *it += at;
+                (*it % 2 == 1).then_some(at)
+            });
+            assert_eq!(items, (0..count).map(|at| at * 3).collect::<Vec<_>>());
+            assert_eq!(odd, (0..count).filter(|at| at % 2 == 1).collect::<Vec<_>>());
         }
     }
 

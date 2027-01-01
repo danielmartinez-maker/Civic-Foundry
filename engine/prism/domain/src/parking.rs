@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::compat::city_save::not_null;
 
 /// What the kerb is for, in the order of the names.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CurbRule {
     Loading,
