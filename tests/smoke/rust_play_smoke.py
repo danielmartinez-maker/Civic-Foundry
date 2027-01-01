@@ -2811,6 +2811,9 @@ def check_household_months(game) -> None:
 def check_families(game) -> None:
     """The city supports families, and players see whom that helps."""
     page = game.page
+    # At the end of a month, the city would owe families something, which saves keep.
+    speed = game.state()["speed"]
+    game.call("setSpeed", 0)
     page.get_by_test_id("tab-housing").click()
     status = page.get_by_test_id("families-status")
     expect(status).to_contain_text("Families get nothing for their children.")
@@ -2833,6 +2836,7 @@ def check_families(game) -> None:
     families.select_option("none")
     assert "familyAllowance" not in game.save()
     page.get_by_test_id("tab-housing").click()
+    game.call("setSpeed", speed)
 
 
 def check_evictions(game) -> None:
