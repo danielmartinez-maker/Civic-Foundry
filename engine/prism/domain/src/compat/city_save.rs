@@ -24,7 +24,7 @@ use crate::culture::SavedCulture;
 use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
-use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
+use crate::elections::{SavedCampaign, SavedCouncilBondVote, SavedElection, SavedOpponent};
 use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
@@ -552,6 +552,13 @@ pub struct SavedCity {
     /// Absent unless an opponent won the last election.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub council_leader: Option<SavedOpponent>,
+    /// Absent when the council has not held a bond motion in this term.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub council_bond_vote: Option<SavedCouncilBondVote>,
     /// Absent unless the mayor asked voters since the last election.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referendums: Option<Vec<SavedReferendum>>,
@@ -1796,6 +1803,7 @@ pub struct ImportedCity {
     pub campaign: Option<SavedCampaign>,
     pub opponent: Option<SavedOpponent>,
     pub council_leader: Option<SavedOpponent>,
+    pub council_bond_vote: Option<SavedCouncilBondVote>,
     pub referendums: Vec<SavedReferendum>,
     pub water_charges: Option<SavedWaterCharges>,
     pub sewage_charges: Option<SavedSewageCharges>,
@@ -1957,6 +1965,21 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let marker = read_marker(header)?;
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
+    if save.council_bond_vote.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "councilBondVote requires save format 2".into(),
+        });
+    }
+    if save
+        .council_bond_vote
+        .is_some_and(|vote| vote.eligible > JS_MAX_SAFE_INTEGER_U64)
+    {
+        return Err(P2AError::Decode {
+            message: "invalid councilBondVote electorate".into(),
+        });
+    }
     if save.clock.tick > JS_MAX_SAFE_INTEGER_U64 {
         return Err(P2AError::Decode {
             message: "clock.tick must be a safe integer".into(),
@@ -2161,6 +2184,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         campaign: save.campaign,
         opponent: save.opponent,
         council_leader: save.council_leader,
+        council_bond_vote: save.council_bond_vote,
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,

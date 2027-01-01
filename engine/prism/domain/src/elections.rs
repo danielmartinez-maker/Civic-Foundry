@@ -61,3 +61,14 @@ pub struct SavedOpponent {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_answered: bool,
 }
+
+/// The resident bond-question poll taken when elected councillors voted.
+/// Seat counts and the outcome are derived from the last election and this poll.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedCouncilBondVote {
+    pub tick: u64,
+    pub eligible: u64,
+    pub yes: u64,
+    pub no: u64,
+}
