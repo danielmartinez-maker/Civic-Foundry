@@ -3130,6 +3130,17 @@ def check_park_wear() -> None:
         assert "wear" not in game.save()["parks"][0]
 
 
+def check_population_outlook() -> None:
+    """The Housing panel says how the city would age."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-housing").click()
+        outlook = game.page.get_by_test_id("population-outlook")
+        expect(outlook).to_contain_text("If nobody moved in or out")
+        expect(outlook).to_contain_text("In 20 years")
+        expect(outlook).to_contain_text("for each 100 of working age")
+
+
 def check_wells() -> None:
     """Water plants pump ground water, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -3823,6 +3834,7 @@ def main() -> None:
     check_service_reach()
     for size in ((1600, 1000), (1024, 650)):
         check_service_appeal_independence(*size)
+    check_population_outlook()
     check_wells()
     check_park_lights()
     check_park_wear()

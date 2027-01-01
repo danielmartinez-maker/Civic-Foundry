@@ -96,6 +96,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
 
+`cargo test -p prism-city --lib demography` compares the [outlook for the population](HOU05_POPULATION_OUTLOOK.md) with a town that lives for five years, and checks that it counts everyone. `check_population_outlook` of the play smoke reads it in the Housing panel.
+
 ## Tolls
 
 `cargo test -p prism-city --lib tolls` checks points, rates, what cars pay, [prices that follow traffic](TRN05_BUSY_TOLLS.md) and saves. The play smoke (`check_tolls`) does the same in the browser.

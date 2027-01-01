@@ -37,6 +37,7 @@ pub mod culture;
 pub mod deadlines;
 pub mod definitions;
 pub mod demand;
+pub mod demography;
 pub mod developers;
 pub mod difficulty;
 pub mod dispatch;

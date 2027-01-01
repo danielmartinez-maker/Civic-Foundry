@@ -192,6 +192,7 @@ mod credit_history;
 mod crowds;
 mod culture;
 mod deadlines;
+mod demography;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
