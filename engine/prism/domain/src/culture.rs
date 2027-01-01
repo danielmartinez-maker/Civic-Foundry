@@ -19,6 +19,15 @@ impl Funding {
     }
 }
 
+/// When a city holds its month of culture each year.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CultureMonth {
+    Spring,
+    Summer,
+    Autumn,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedTraditions {
     /// The first district is 1. Not checked here.
@@ -35,4 +44,7 @@ pub struct SavedCulture {
     /// By district.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub traditions: Vec<SavedTraditions>,
+    /// Absent if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub month: Option<CultureMonth>,
 }

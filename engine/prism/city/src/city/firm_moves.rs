@@ -11,8 +11,8 @@ impl City {
     /// What would become of the firm in a building if that were torn down or replaced now.
     /// `None` if none is open there.
     pub fn firm_removal(&self, cell: usize) -> Option<Removal> {
-        self.economy
-            .removal_at(cell, self.tick, &self.sites_for_firms())
+        let (sites, help) = (self.sites_for_firms(), self.subsidies.moving());
+        self.economy.removal_at(cell, self.tick, &sites, help)
     }
 
     /// Shops, offices and factories in use that a road connects with the world outside. Nobody
@@ -41,6 +41,7 @@ mod tests {
     use crate::economy::firms::Firm;
     use crate::economy::moving::Move;
     use crate::invariants::violations;
+    use crate::subsidies::MovingHelp;
     use prism_domain::economy::SavedAccounts;
 
     fn town() -> City {
@@ -124,6 +125,30 @@ mod tests {
         let after = city.economy().saved_accounts();
         assert_eq!(money(&after), money(&before));
         assert!(violations(&city).is_empty(), "{:?}", violations(&city));
+    }
+
+    #[test]
+    fn the_city_pays_its_part_of_a_move() {
+        let (mut city, firm, there) = with_choice();
+        let before = city.economy().saved_accounts();
+        city.help_to_move(MovingHelp::Half);
+        city.clear(firm.cell).unwrap();
+        let moved = city.economy().firm_at(there.to).unwrap();
+        let (old, new) = (firm.account.unwrap(), moved.account.unwrap());
+        let paid = old.cash - old.debt - (new.cash - new.debt);
+        let help = there.price_cents / 2;
+        assert_eq!(paid, there.price_cents - help);
+        let after = city.economy().saved_accounts();
+        assert_eq!(money(&after), money(&before));
+        assert_eq!(before.balances.municipal - after.balances.municipal, help);
+        // The treasury pays at the next settlement.
+        let saved = city.saved().city.subsidies.unwrap();
+        assert_eq!(saved.owed, help as f64 / 100.0);
+        assert!(violations(&city).is_empty(), "{:?}", violations(&city));
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        assert_eq!(city.saved().city.subsidies.unwrap().owed, 0.0);
     }
 
     #[test]

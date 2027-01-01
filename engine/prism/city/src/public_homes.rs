@@ -7,6 +7,7 @@ use crate::Invalid;
 use std::collections::BTreeSet;
 use std::mem;
 
+pub use prism_domain::public_homes::PublicRent;
 use prism_domain::public_homes::{SavedPlace, SavedPublicHomes};
 use prism_world::world::World;
 
@@ -18,8 +19,10 @@ pub const CONSTRUCTION: &str = "Build public homes";
 /// The reason for the money from those who live there.
 pub const RENTS: &str = "Rents of public homes";
 
-/// What a household pays each month, less than what people with low incomes can afford.
+/// What a household usually pays each month, less than what people with low incomes can afford.
 pub const RENT: f64 = 500.0;
+pub const PUBLIC_RENTS: [PublicRent; 3] =
+    [PublicRent::Half, PublicRent::Reduced, PublicRent::Usual];
 /// What each home costs the city each month, also if nobody lives there.
 pub const UPKEEP: f64 = 450.0;
 
@@ -45,6 +48,15 @@ pub struct Plan {
     pub cost: f64,
 }
 
+/// What a household pays each month at most.
+pub fn most(rent: PublicRent) -> f64 {
+    match rent {
+        PublicRent::Half => 250.0,
+        PublicRent::Reduced => 375.0,
+        PublicRent::Usual => RENT,
+    }
+}
+
 /// How many homes a building has.
 pub fn homes_in(definition: &Definition) -> i64 {
     homes_for(f64::from(definition.resident_capacity))
@@ -59,6 +71,7 @@ pub fn upkeep(definition: &Definition) -> f64 {
 pub struct PublicHomes {
     cells: BTreeSet<usize>,
     collected: f64,
+    rent: PublicRent,
 }
 
 impl PublicHomes {
@@ -81,7 +94,11 @@ impl PublicHomes {
         }
         let collected = saved.collected;
         (collected.is_finite() && collected >= 0.0)
-            .then_some(Self { cells, collected })
+            .then_some(Self {
+                cells,
+                collected,
+                rent: saved.rent,
+            })
             .ok_or(Invalid("public homes"))
     }
 
@@ -93,12 +110,27 @@ impl PublicHomes {
         (*self != Self::default()).then(|| SavedPublicHomes {
             buildings: self.cells.iter().map(place).collect(),
             collected: self.collected,
+            rent: self.rent,
         })
     }
 
     /// Whether the building in a cell belongs to the city.
     pub fn is_at(&self, cell: usize) -> bool {
         self.cells.contains(&cell)
+    }
+
+    pub fn rent(&self) -> PublicRent {
+        self.rent
+    }
+
+    pub(crate) fn ask(&mut self, rent: PublicRent) {
+        self.rent = rent;
+    }
+
+    /// What a household pays at most in a cell. `None` for what others own, and for the usual
+    /// rent.
+    pub(crate) fn unusual_rent_at(&self, cell: usize) -> Option<f64> {
+        (self.rent != PublicRent::Usual && self.is_at(cell)).then(|| most(self.rent))
     }
 
     /// The cells of the buildings, in order.

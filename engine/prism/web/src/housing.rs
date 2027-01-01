@@ -2,6 +2,7 @@
 
 use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
+use prism_game::inspect::public_homes;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
 use prism_game::panels::{
@@ -39,6 +40,10 @@ impl App {
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         self.refresh_crew_dispatch();
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
+        page::write(
+            "[data-public-rent-status]",
+            &public_homes::rent_status(&self.city),
+        );
         page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
         let status = minimum_wage::status(&self.city);
         page::write("[data-minimum-wage-status]", &status);

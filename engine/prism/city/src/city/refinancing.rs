@@ -1,7 +1,7 @@
-//! Cheaper rates for bonds that the city sold in worse days.
+//! Cheaper rates for bonds that the city sold in worse days, and more time to pay them back.
 
 use super::City;
-use crate::bonds::{BondRefusal, Refinancing, RefinancingRefusal};
+use crate::bonds::{BondRefusal, Extension, ExtensionRefusal, Refinancing, RefinancingRefusal};
 
 /// The reason for the payment.
 pub const REFINANCING: &str = "Bond refinancing";
@@ -35,6 +35,25 @@ impl City {
         let paid = self.treasury.try_debit(offer.fee, REFINANCING.into());
         paid.map_err(|_| RefinancingRefusal::InsufficientFunds)?;
         self.bonds.refinance(number, &offer);
+        Ok(offer)
+    }
+
+    /// What it would change to pay a bond back over a longer time.
+    pub fn bond_extension(&self, number: u32) -> Result<Extension, ExtensionRefusal> {
+        if let Some(refusal) = self.no_lenders() {
+            return Err(ExtensionRefusal::Lenders(refusal));
+        }
+        let settlement = &self.conditions.settlement;
+        self.bonds
+            .extension(number, settlement, self.lending_terms())
+    }
+
+    /// Pays the fee and gives a bond more time, or changes nothing.
+    pub(super) fn do_extend_bond(&mut self, number: u32) -> Result<Extension, ExtensionRefusal> {
+        let offer = self.bond_extension(number)?;
+        let paid = self.treasury.try_debit(offer.fee, REFINANCING.into());
+        paid.map_err(|_| ExtensionRefusal::InsufficientFunds)?;
+        self.bonds.extend(number, &offer);
         Ok(offer)
     }
 }
@@ -75,6 +94,54 @@ mod tests {
         let again = city.refinance(2);
         assert_eq!(again, Err(RefinancingRefusal::NotCheaper));
         assert_eq!(city.refinance(1), Err(RefinancingRefusal::NoBond));
+    }
+
+    #[test]
+    fn more_time_means_lower_payments_and_a_higher_cost_in_all() {
+        let mut city = City::living().ok().unwrap();
+        city.issue_bond(25_000.0, 24).unwrap();
+        let (cash, before) = (city.treasury.balance(), city.bonds().list()[0]);
+        let offer = city.extend_bond(1).unwrap();
+        let after = city.bonds().list()[0];
+        assert_eq!(city.treasury.balance(), cash - offer.fee);
+        assert_eq!((offer.months, offer.fee), (60, 250.0));
+        assert_eq!((after.months, after.months_left), (60, 60));
+        assert_eq!(after.balance, before.balance);
+        assert_eq!(after.payment(), offer.payment);
+        assert!(offer.payment < before.payment() && offer.more > offer.fee);
+        assert_eq!(city.extend_bond(1).unwrap().months, 120);
+        assert_eq!(city.extend_bond(1), Err(ExtensionRefusal::Longest));
+        assert_eq!(city.extend_bond(9), Err(ExtensionRefusal::NoBond));
+        // It is paid back in the end, and a save keeps it.
+        let loaded = City::load(&save(&city)).unwrap();
+        assert_eq!(loaded.bonds(), city.bonds());
+        let mut bonds = city.bonds().clone();
+        for _ in 0..120 {
+            bonds.pay(1e9);
+        }
+        assert!(bonds.list().is_empty());
+    }
+
+    #[test]
+    fn no_more_time_without_lenders_or_cash() {
+        let mut city = City::living().ok().unwrap();
+        city.issue_bond(25_000.0, 24).unwrap();
+        let bonds = city.bonds().clone();
+        let mut late = city.clone();
+        late.conditions.settlement.unpaid_operating_cost = 1.0;
+        assert_eq!(
+            late.extend_bond(1),
+            Err(ExtensionRefusal::Lenders(BondRefusal::MissedPayments))
+        );
+        let cash = city.treasury.balance();
+        city.treasury
+            .try_debit(cash, "Nothing left".into())
+            .unwrap();
+        assert_eq!(
+            city.extend_bond(1),
+            Err(ExtensionRefusal::InsufficientFunds)
+        );
+        assert_eq!((city.bonds(), late.bonds()), (&bonds, &bonds));
     }
 
     #[test]

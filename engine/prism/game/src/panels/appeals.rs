@@ -11,12 +11,15 @@ use super::rows::percent;
 
 /// Trust that is not worth talking about.
 const LITTLE: f64 = 0.05;
+/// In ticks.
+const MONTH: f64 = 50.0;
 
 fn name(wish: Wish) -> &'static str {
     match wish {
         Wish::ProfitTax => "a lower profit tax",
         Wish::PropertyTax => "lower property taxes for shops and industry",
         Wish::Utilities => "enough power and water",
+        Wish::Freight => "better roads for deliveries",
     }
 }
 
@@ -37,6 +40,13 @@ fn wish(city: &City, appeal: &Appeal) -> String {
         Wish::Utilities => {
             format!("no more than {target} of power or water missing. It is {now} now.")
         }
+        Wish::Freight => {
+            let target = (appeal.target * MONTH + 1e-6).floor();
+            format!(
+                "better roads, so that deliveries come no more than {target} ticks late on average. In the last months, it was {}.",
+                crate::numbers::fixed(city.burden(appeal.wish) * MONTH, 0)
+            )
+        }
     }
 }
 
@@ -46,7 +56,7 @@ pub fn status(city: &City) -> String {
     let Some(appeal) = city.appeals().open() else {
         let next = (city.tick / TICKS_PER_APPEAL + 1) * TICKS_PER_APPEAL;
         return format!(
-            "Firms ask for nothing now. If taxes are high or power and water run short, they can ask in {}.",
+            "Firms ask for nothing now. If taxes are high, power and water run short or deliveries come late, they can ask in {}.",
             left(next)
         );
     };
@@ -205,6 +215,38 @@ mod tests {
         assert!(
             text.starts_with("Firms trust you") && text.contains("You lose "),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn players_read_how_late_deliveries_come() {
+        let mut city = City::living().ok().unwrap();
+        while city.economy().freight().deliveries < 5 {
+            city.step().unwrap();
+        }
+        let freight = city.economy().freight();
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        let months =
+            serde_json::json!([{ "delay": freight.delay, "deliveries": freight.deliveries }]);
+        save["appeals"] = serde_json::json!({
+            "open": {
+                "wish": "freight",
+                "firms": 9,
+                "target": 0.25,
+                "until": (city.tick + 60) / 50 * 50,
+            },
+            "freight": months,
+        });
+        let city = City::load(save.to_string().as_bytes()).ok().unwrap();
+        let text = status(&city);
+        assert!(
+            text.contains("no more than 12 ticks late on average. In the last months, it was 0."),
+            "{text}"
+        );
+        assert!(
+            news(&city)
+                .unwrap()
+                .contains("ask for better roads for deliveries.")
         );
     }
 }

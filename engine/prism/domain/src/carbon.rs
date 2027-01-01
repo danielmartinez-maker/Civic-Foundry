@@ -18,6 +18,12 @@ pub struct SavedCarbon {
     /// Absent before the first settlement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_month: Option<SavedFootprint>,
+    /// Whether the region buys power from wind and sun that nobody needs. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sells_power: bool,
+    /// Units of power that the region has not paid for yet. Absent if there are none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub sold: f64,
 }
 
 /// Tonnes in a month.

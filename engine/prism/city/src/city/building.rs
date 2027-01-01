@@ -217,6 +217,8 @@ impl City {
                 terms: award.terms(),
             },
         );
+        let is_strong = self.areas.rules_at(cell).strong_buildings;
+        self.reconstruction.begin_site(cell, is_strong);
         if before.is_some() {
             self.field_services
                 .forget_building(cell, &mut self.junctions);

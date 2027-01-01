@@ -3,7 +3,7 @@
 use super::City;
 use crate::elections::{
     CAMPAIGN, Campaign, CampaignRefusal, Elections, FEWEST_ADULTS, TICKS_PER_TERM, campaign_price,
-    is_season, next_after,
+    is_season, is_won, next_after,
 };
 use crate::opinion::Concern;
 use crate::opponents::name;
@@ -32,6 +32,10 @@ impl City {
         self.elections.clear_council_bond_vote();
         if let Some(opinion) = self.public_opinion().city {
             self.elections.hold(tick, &opinion, self.taxes.rates());
+            let result = self.elections.results().last();
+            if result.is_some_and(|it| it.tick == tick && !it.open_seat && !is_won(it)) {
+                self.repeal_newest_rule(tick);
+            }
         }
         self.elections.end_campaigns();
         self.end_promise(tick);
@@ -213,6 +217,7 @@ mod tests {
     use crate::city::CityError;
     use crate::elections::is_won;
     use crate::opponents::{Opponent, answer, relief};
+    use crate::reversals::Rule;
     use crate::taxes::TaxRefusal;
     use prism_domain::compat::city_save::ByZone;
 
@@ -364,6 +369,31 @@ mod tests {
         city.set_taxes(rates(0.25)).unwrap();
         run(&mut city, SEASON + 150);
         assert_eq!(city.elections.opponent(), Some(after));
+    }
+
+    #[test]
+    fn a_new_council_takes_back_the_newest_rule() {
+        let mut city = taxed();
+        city.offer_meals(true);
+        run(&mut city, TICKS_PER_TERM - 60);
+        city.offer_vaccinations(true);
+        run(&mut city, TICKS_PER_TERM - 1);
+        let rules = |city: &City| {
+            let reversals = city.saved().city.reversals.unwrap();
+            reversals.known.into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(rules(&city), [Rule::Meals, Rule::Vaccinations]);
+        run(&mut city, TICKS_PER_TERM);
+        assert!(city.is_watched());
+        assert_eq!(rules(&city), [Rule::Meals]);
+        let repealed: Vec<_> = city.reversals().repealed_after(0).collect();
+        assert_eq!(repealed, [Rule::Vaccinations]);
+        // The mayor is not to blame.
+        run(&mut city, TICKS_PER_TERM + 50);
+        assert_eq!(city.reversals().doubt(city.tick), 0.0);
+        let save = serde_json::to_string(&city.saved()).unwrap();
+        let again = City::load(save.as_bytes()).ok().unwrap();
+        assert_eq!(again.reversals(), city.reversals());
     }
 
     #[test]

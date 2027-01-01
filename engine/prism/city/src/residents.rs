@@ -962,6 +962,7 @@ mod tests {
                 cell,
                 asking_rent,
                 most_rent: None,
+                public_rent: None,
                 quality,
             };
             (Address::new(cell, 100), definition, quote)
@@ -1235,6 +1236,7 @@ mod tests {
                 cell,
                 asking_rent: 300.0,
                 most_rent: None,
+                public_rent: None,
                 quality,
             };
             (Address::new(cell, 100), definition, quote)

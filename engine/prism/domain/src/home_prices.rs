@@ -15,6 +15,9 @@ pub struct SavedHomePrices {
     pub raise: f64,
     /// What families get each month for each child.
     pub for_child: f64,
+    /// Whether only families with low incomes get it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_poor: bool,
     /// How much more work of each skill brings than usual, from the simplest.
     pub wages: Vec<f64>,
     pub buildings: Vec<SavedHomePrice>,
@@ -31,6 +34,9 @@ pub struct SavedHomePrice {
     /// Absent if the city has no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most_rent: Option<f64>,
+    /// What the city asked for at most in a home of its own. Absent if that was the usual rent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_rent: Option<f64>,
     pub access: f64,
     pub services: f64,
     pub neighborhood: f64,

@@ -1,9 +1,15 @@
 //! What the mayor changed, and whether that was before.
 
+use prism_domain::emission_tax::EmissionRate;
 use prism_domain::js_math::round;
 
 use super::City;
+use crate::inspections::Visits;
+use crate::justice::Sentence;
+use crate::profit_tax::ProfitRate;
+use crate::rent_assistance::Help;
 use crate::reversals::{Reversals, Rule, Rules};
+use crate::subsidies::Support;
 
 const TICKS_PER_MONTH: u64 = 50;
 
@@ -62,6 +68,37 @@ impl City {
         self.reversals.review(tick, &rules);
     }
 
+    /// A new council takes back the newest rule that the mayor brought in.
+    pub(super) fn repeal_newest_rule(&mut self, tick: u64) {
+        let Some(rule) = self.reversals.at_stake(tick) else {
+            return;
+        };
+        self.drop_rule(rule);
+        self.reversals.repeal(rule, tick);
+    }
+
+    /// Makes a rule what it is in a new city.
+    fn drop_rule(&mut self, rule: Rule) {
+        match rule {
+            Rule::MinimumWage => self.do_set_minimum_wage(None),
+            Rule::RentLimit => self.do_limit_rents(None),
+            Rule::RentAssistance => self.do_assist_renters(Help::None),
+            Rule::Sentence => self.do_choose_sentence(Sentence::default()),
+            Rule::Filters => self.do_require_factory_filters(false),
+            Rule::EmissionTax => self.do_tax_emissions(EmissionRate::None),
+            Rule::ProfitTax => self.do_set_profit_tax(ProfitRate::default()),
+            Rule::Subsidies => self.do_support_firms(Support::default()),
+            Rule::Meals => self.do_offer_meals(false),
+            Rule::Vaccinations => self.do_offer_vaccinations(false),
+            Rule::Inspections => {
+                self.do_plan_inspections(Visits::None, self.inspections.strictness());
+            }
+            Rule::Auditors => self.do_pay_auditors(false),
+            Rule::Books => self.do_publish_books(false),
+            Rule::Pensions => self.do_promise_pensions(false),
+        }
+    }
+
     /// Whether the mayor turned something around in the month that ends now.
     pub(super) fn has_new_reversal(&self, tick: u64) -> bool {
         self.reversals
@@ -75,6 +112,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::reversals::{DOUBT, RULES};
+    use prism_domain::subsidies::Trade;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -115,6 +153,30 @@ mod tests {
         let mut calm = city.clone();
         calm.reversals = Reversals::default();
         assert!(votes(&city) < votes(&calm));
+    }
+
+    #[test]
+    fn every_rule_can_be_dropped() {
+        let mut city = City::living().ok().unwrap();
+        city.set_minimum_wage(Some(crate::homes::MinimumWage::TenPercent));
+        city.limit_rents(Some(crate::rent_limit::Rise::None));
+        city.assist_renters(Help::Full);
+        city.choose_sentence(Sentence::Prison);
+        city.require_factory_filters(true);
+        city.tax_emissions(EmissionRate::High);
+        city.set_profit_tax(ProfitRate::new(0.1, false).unwrap());
+        city.support_firms(Support::new(0.1, Trade::Shops).unwrap());
+        city.offer_meals(true);
+        city.offer_vaccinations(true);
+        city.plan_inspections(Visits::Many, crate::inspections::Strictness::Usual);
+        city.pay_auditors(true);
+        city.publish_books(true);
+        city.promise_pensions(true);
+        assert!(city.rules_of_now().values().all(|&it| it != 0));
+        for rule in RULES {
+            city.drop_rule(rule);
+            assert_eq!(city.rules_of_now()[&rule], 0, "{rule:?}");
+        }
     }
 
     #[test]

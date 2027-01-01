@@ -4,13 +4,15 @@ The city can build homes itself and own them. They are for people with low incom
 
 Click a free lot that is zoned for homes with Inspect, choose a building and press Build homes. There is no tool for it. The city can build what the zoning and the ground allow on that lot: houses, row houses or apartments.
 
-|                              |                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------- |
-| Building                     | The land, the construction, planning and preparing the ground, as for others      |
-| Rent for a household a month | What the market asks there, but $500 at most                                      |
-| Upkeep of a home a month     | $450, also if nobody lives there. There is one home for every two or three people |
+|                              |                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| Building                     | The land, the construction, planning and preparing the ground, as for others       |
+| Rent for a household a month | What the market asks there, but $500 at most, or $375 or $250 if players want that |
+| Upkeep of a home a month     | $450, also if nobody lives there. There is one home for every two or three people  |
 
 **Who can live there.** Only people with low incomes, and only to rent. $500 is less than what they can afford by the rule of the housing market, which is $525. Residents without a home choose before others move, so they come first.
+
+**A lower rent.** In the Housing panel, players choose what a household pays at most: $250, $375 or $500, in all city homes. It counts from when homes get new prices, at the end of the month. Tenants then have more left and are [poor](SOC01_POVERTY.md) less often, but the homes can cost the city more than they earn.
 
 **Nobody comes for them.** Empty city homes do not bring people to the city. But if residents move into them from elsewhere, their old homes are free, and newcomers can take those.
 
@@ -32,4 +34,4 @@ Click a free lot that is zoned for homes with Inspect, choose a building and pre
 
 **Incomes stay low.** These homes are only for low incomes, so nobody who lives there [rises](SOC04_MOBILITY.md) to a higher income group.
 
-**Not there yet.** The city cannot buy or sell homes, change the rent or choose who moves in. Rents of others have no limit, and the game does not measure inequality.
+**Not there yet.** The city cannot buy or sell homes, ask for other rents in single buildings, or choose who moves in.

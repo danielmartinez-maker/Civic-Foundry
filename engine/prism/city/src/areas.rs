@@ -240,6 +240,7 @@ mod tests {
             is_calm: true,
             is_watched: true,
             local_schools: true,
+            strong_buildings: true,
             limit: Some(Limit::Small),
         };
         areas.set_rules(1, rules).unwrap();

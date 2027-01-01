@@ -1,7 +1,7 @@
 //! What the city emits, and what it can do about it.
 
 use prism_city::carbon::{
-    AgreementRefusal, LEAST_RESIDENTS, LEAST_STAY, PRICE, TARGET, clean_power_cost,
+    AgreementRefusal, LEAST_RESIDENTS, LEAST_STAY, POWER_PRICE, PRICE, TARGET, clean_power_cost,
 };
 use prism_city::city::City;
 
@@ -9,6 +9,9 @@ use super::budget::plural;
 use super::elections::months;
 use super::rows::{money, percent};
 use crate::numbers::{fixed, grouped, whole};
+
+/// Power is counted so many times in a month.
+const ROUNDS: u8 = 5;
 
 fn tonnes(value: f64) -> String {
     format!("{} t", grouped(value, 0, 0))
@@ -48,7 +51,12 @@ pub fn footprint(city: &City) -> String {
 /// How full batteries are, and what they could do. Empty without wind and sun.
 pub fn batteries(city: &City) -> String {
     let storage = city.storage();
-    let lost = if storage.wasted >= 1.0 {
+    let lost = if storage.wasted >= 1.0 && city.carbon().sells_power() {
+        format!(
+            " Now the region buys {} units of power from wind and sun that nobody needs or stores.",
+            whole(storage.wasted)
+        )
+    } else if storage.wasted >= 1.0 {
         format!(
             " Now {} units of power from wind and sun are lost, as nobody needs or stores them.",
             whole(storage.wasted)
@@ -73,6 +81,21 @@ pub fn batteries(city: &City) -> String {
         plural(storage.batteries, "battery", "batteries"),
         whole(storage.stored),
         whole(storage.size)
+    )
+}
+
+/// What the region pays for power that is left.
+pub fn power_sales(city: &City) -> String {
+    let price = money(POWER_PRICE * f64::from(ROUNDS));
+    if !city.carbon().sells_power() {
+        return format!(
+            "The region would buy power from wind and sun that nobody needs or stores here, for {price} a month for each unit."
+        );
+    }
+    format!(
+        "The region pays {price} a month for each unit that is left. It owes the city {} so far, and paid {} in the last settlement.",
+        money(city.carbon().power_owed()),
+        money(city.last_settlement().power_revenue)
     )
 }
 
@@ -194,6 +217,15 @@ mod tests {
         assert!(clean_power(&city).starts_with("50% of the power is clean, for about $672 more"));
         after_a_month(&mut city);
         assert!(footprint(&city).contains("134 t from power stations"));
+    }
+
+    #[test]
+    fn players_read_what_the_region_pays_for_power() {
+        let mut city = City::living().ok().unwrap();
+        assert!(power_sales(&city).starts_with("The region would buy"));
+        city.sell_power(true);
+        let text = power_sales(&city);
+        assert!(text.contains("It owes the city $0 so far"), "{text}");
     }
 
     #[test]

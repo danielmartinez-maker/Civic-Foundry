@@ -3,7 +3,7 @@
 use prism_domain::flu::Distance;
 
 use super::City;
-use crate::flu::{self, Flu, FluReport, Household};
+use crate::flu::{self, Flu, FluReport, Household, PARKS_LEFT, SOLD_TO_FEWER};
 
 impl City {
     pub fn flu(&self) -> &Flu {
@@ -32,6 +32,36 @@ impl City {
     /// Closes schools, or also a part of the workplaces, whenever many are ill.
     pub(super) fn do_keep_distance(&mut self, distance: Distance) {
         self.flu.keep_distance(distance);
+    }
+
+    /// Lets few people into shops and closes playgrounds whenever many are ill.
+    pub(super) fn do_limit_guests(&mut self, limited: bool) {
+        self.flu.limit_guests(limited);
+    }
+
+    /// Whether shops and parks may have few guests now because of the flu.
+    pub fn has_few_guests(&self) -> bool {
+        self.flu.allows_fewer_guests()
+            && self.flu.is_there()
+            && self.flu.limits_guests(&self.flu_report())
+    }
+
+    /// The share of what people want to buy that shops can sell to them.
+    pub(super) fn sold_during_flu(&self) -> f64 {
+        if self.has_few_guests() {
+            SOLD_TO_FEWER
+        } else {
+            1.0
+        }
+    }
+
+    /// What is left of the worth of parks.
+    pub(super) fn parks_during_flu(&self) -> f64 {
+        if self.has_few_guests() {
+            PARKS_LEFT
+        } else {
+            1.0
+        }
     }
 
     /// What is closed now because of the flu.
@@ -98,6 +128,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parks::ParkKind;
 
     /// A city in which many are ill.
     fn ill_town() -> City {
@@ -174,11 +205,60 @@ mod tests {
     }
 
     #[test]
+    fn with_fewer_guests_shops_sell_less_and_fewer_fall_ill() {
+        let mut city = ill_town();
+        city.keep_distance(Distance::None);
+        let mut other = city.clone();
+        assert!(!city.has_few_guests());
+        city.limit_guests(true);
+        assert!(city.has_few_guests());
+        assert_eq!(city.sold_during_flu(), 0.75);
+        let mut ill: [f64; 2] = [0.0; 2];
+        for _ in 0..60 {
+            for (at, city) in [&mut city, &mut other].into_iter().enumerate() {
+                city.step().unwrap();
+                ill[at] += city.flu_report().sick;
+            }
+        }
+        assert!(ill[0] < ill[1], "{ill:?}");
+        // Once the flu is gone, all is as before.
+        while city.flu().is_there() {
+            city.step().unwrap();
+        }
+        assert!(!city.has_few_guests() && city.flu().allows_fewer_guests());
+        assert_eq!(
+            (city.sold_during_flu(), city.parks_during_flu()),
+            (1.0, 1.0)
+        );
+    }
+
+    #[test]
+    fn closed_playgrounds_are_worth_less() {
+        let mut city = ill_town();
+        city.treasury.credit(50_000.0, "test".to_owned());
+        let width = city.world.terrain().grid.width;
+        let cells = 0..city.world.terrain().elevation.len();
+        let mut spots = cells.map(|it| ((it % width) as f64, (it / width) as f64));
+        assert!(spots.any(|(x, y)| city.place_park(ParkKind::Playground, x, y).is_ok()));
+        let worth = |city: &City| city.park_access().list()[0].worth;
+        let before = worth(&city);
+        city.limit_guests(true);
+        assert!(before > 0.0 && (worth(&city) - before / 2.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn a_loaded_city_has_the_same_rule() {
         let mut city = ill_town();
         city.keep_distance(Distance::SchoolsAndWork);
+        assert!(
+            serde_json::to_value(city.saved()).unwrap()["flu"]
+                .get("fewerGuests")
+                .is_none()
+        );
+        city.limit_guests(true);
         let save = serde_json::to_value(city.saved()).unwrap();
         assert_eq!(save["flu"]["distance"], "schoolsAndWork");
+        assert_eq!(save["flu"]["fewerGuests"], true);
         let mut loaded = City::load(save.to_string().as_bytes()).ok().unwrap();
         for city in [&mut city, &mut loaded] {
             for _ in 0..80 {

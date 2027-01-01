@@ -235,7 +235,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |
-| How hard a city is | `Difficulty`, set when a city begins | [Difficulty](GAM01_DIFFICULTY.md) |
+| How hard a city is | `Difficulty`, set when a city begins or later by `City::change_level` | [Difficulty](GAM01_DIFFICULTY.md) |
 
 None of this is a part of the city, except how hard it is. Nothing here may be needed to know what happens next.
 

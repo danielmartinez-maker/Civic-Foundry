@@ -4,7 +4,7 @@
 use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use prism_domain::culture::Funding;
+pub use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::culture::{SavedCulture, SavedTraditions};
 use prism_world::js_math::clamp01;
 
@@ -15,6 +15,15 @@ pub const TRADITIONS_HELP: f64 = 0.1;
 const SIGHTS: f64 = 12.0;
 /// How much closer traditions come in a month to what the money can bring.
 const GROWTH: f64 = 0.04;
+const TICKS_PER_MONTH: u64 = 50;
+const TICKS_PER_YEAR: u64 = 600;
+/// What a month of culture costs for each resident.
+pub const MONTH_PRICE: f64 = 2.0;
+/// How much stronger it makes the traditions of each district where people live.
+pub const MONTH_GROWTH: f64 = 0.03;
+/// How many shops it is worth to visitors without traditions, and how many more with the
+/// strongest.
+const MONTH_SIGHTS: [f64; 2] = [10.0, 15.0];
 /// Weaker traditions than this are forgotten.
 const LEAST: f64 = 0.001;
 
@@ -23,6 +32,28 @@ const LEAST: f64 = 0.001;
 pub struct Culture {
     funding: Funding,
     traditions: BTreeMap<usize, f64>,
+    month: Option<CultureMonth>,
+}
+
+/// The month of culture goes on, or this year's would begin with the choice. It cannot change
+/// now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MonthHasBegun;
+
+/// In which tick of the year a month of culture begins: a month after its season.
+fn start(month: CultureMonth) -> u64 {
+    let season = match month {
+        CultureMonth::Spring => 1,
+        CultureMonth::Summer => 2,
+        CultureMonth::Autumn => 3,
+    };
+    season * TICKS_PER_YEAR / 4 + TICKS_PER_MONTH
+}
+
+/// Whether the month of culture is on.
+fn is_on(month: Option<CultureMonth>, tick: u64) -> bool {
+    let day = tick % TICKS_PER_YEAR;
+    month.is_some_and(|it| (start(it)..start(it) + TICKS_PER_MONTH).contains(&day))
 }
 
 /// What it costs in a month for each resident.
@@ -59,6 +90,7 @@ impl Culture {
         let Some(SavedCulture {
             funding,
             traditions,
+            month,
         }) = saved
         else {
             return Ok(Self::default());
@@ -75,6 +107,7 @@ impl Culture {
         let culture = Self {
             funding,
             traditions: traditions.ok_or(Invalid("culture"))?,
+            month,
         };
         let is_valid = culture.traditions.len() == count && culture != Self::default();
         is_valid.then_some(culture).ok_or(Invalid("culture"))
@@ -89,6 +122,7 @@ impl Culture {
         (*self != Self::default()).then(|| SavedCulture {
             funding: self.funding,
             traditions: traditions.collect(),
+            month: self.month,
         })
     }
 
@@ -98,6 +132,59 @@ impl Culture {
 
     pub(crate) fn fund(&mut self, funding: Funding) {
         self.funding = funding;
+    }
+
+    /// When the city holds its month of culture.
+    pub fn month(&self) -> Option<CultureMonth> {
+        self.month
+    }
+
+    pub(crate) fn plan_month(
+        &mut self,
+        month: Option<CultureMonth>,
+        tick: u64,
+    ) -> Result<(), MonthHasBegun> {
+        if month == self.month {
+            return Ok(());
+        }
+        if is_on(self.month, tick) || is_on(month, tick) {
+            return Err(MonthHasBegun);
+        }
+        self.month = month;
+        Ok(())
+    }
+
+    /// Whether the month of culture is on.
+    pub fn is_month(&self, tick: u64) -> bool {
+        is_on(self.month, tick)
+    }
+
+    /// Ticks until the next month of culture begins. 0 while it is on.
+    pub fn until_month(&self, tick: u64) -> Option<u64> {
+        let start = start(self.month?);
+        Some(if self.is_month(tick) {
+            0
+        } else {
+            (start + TICKS_PER_YEAR - tick % TICKS_PER_YEAR) % TICKS_PER_YEAR
+        })
+    }
+
+    /// How many shops the month of culture is worth to visitors now, in a city with such
+    /// traditions.
+    pub(crate) fn month_sights(&self, tick: u64, strength: f64) -> f64 {
+        if self.is_month(tick) {
+            MONTH_SIGHTS[0] + MONTH_SIGHTS[1] * clamp01(strength)
+        } else {
+            0.0
+        }
+    }
+
+    /// The end of a month of culture.
+    pub(crate) fn celebrate(&mut self, lived_in: &BTreeSet<usize>) {
+        for &district in lived_in {
+            let strength = self.traditions.entry(district).or_insert(0.0);
+            *strength = clamp01(*strength + MONTH_GROWTH);
+        }
     }
 
     /// How strong the traditions of each district with some are, in the order of districts.
@@ -164,6 +251,30 @@ mod tests {
         assert!(after(12, culture.clone(), &[0, 2]).in_district(0) > 0.3);
         assert_eq!(after(500, culture, &[0, 2]), Culture::default());
         assert!((relief(1.0) - 0.1).abs() < 1e-12 && sights(0.0) == 0.0);
+    }
+
+    #[test]
+    fn a_month_of_culture_comes_once_a_year_and_cannot_be_called_off() {
+        let mut culture = Culture::default();
+        assert_eq!(culture.until_month(0), None);
+        culture.plan_month(Some(CultureMonth::Summer), 0).unwrap();
+        assert_eq!(culture.until_month(0), Some(350));
+        let on: Vec<_> = (0..1_200).filter(|&it| culture.is_month(it)).collect();
+        assert_eq!(on.len(), 100);
+        assert_eq!((on[0], on[49], on[50]), (350, 399, 950));
+        assert_eq!(culture.until_month(360), Some(0));
+        assert_eq!(culture.until_month(400), Some(550));
+        assert_eq!(culture.plan_month(None, 399), Err(MonthHasBegun));
+        // Nor can one begin that is half over.
+        let spring = Some(CultureMonth::Spring);
+        assert_eq!(culture.plan_month(spring, 220), Err(MonthHasBegun));
+        assert_eq!(culture.plan_month(spring, 400), Ok(()));
+        assert_eq!(culture.month_sights(810, 0.0), 10.0);
+        assert_eq!(culture.month_sights(810, 1.0), 25.0);
+        assert_eq!(culture.month_sights(950, 1.0), 0.0);
+        culture.celebrate(&[3].into());
+        assert_eq!(culture.in_district(3), 0.03);
+        assert_eq!(Culture::load(culture.saved(), 4), Ok(culture));
     }
 
     #[test]

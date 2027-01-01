@@ -150,6 +150,8 @@ impl App {
     /// What people think, the weather, droughts, storms, floods, earthquakes and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
+        let is_sandbox = self.city.difficulty() == Difficulty::Sandbox;
+        page::set_hidden("[data-level-row]", is_sandbox);
         page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-unmatched]", &unmatched::html(&self.city));
@@ -235,6 +237,7 @@ impl App {
         );
         page::write("[data-step-free-status]", &step_free::status(&self.city));
         page::write("[data-culture-status]", &culture::status(&self.city));
+        page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
@@ -254,6 +257,7 @@ impl App {
             &long_illness::checkups(&self.city),
         );
         page::write("[data-distance-status]", &flu::distance(&self.city));
+        page::write("[data-guests-status]", &flu::guests(&self.city));
         page::write("[data-laboratory-status]", &flu::laboratory(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
@@ -327,6 +331,7 @@ impl App {
         let city = &self.city;
         page::write("[data-carbon]", &carbon::footprint(city));
         page::write("[data-batteries]", &carbon::batteries(city));
+        page::write("[data-power-sales-status]", &carbon::power_sales(city));
         page::write("[data-clean-power-status]", &carbon::clean_power(city));
         page::write("[data-climate-agreement]", &carbon::agreement(city));
         let is_in = city.carbon().is_in_agreement();
@@ -839,7 +844,20 @@ impl App {
         if let Ok(mut city) = City::starter() {
             city.begin(chosen(DIFFICULTY));
             self.open_city(city);
+            // It is still a preview, which must not replace a city that was saved.
+            self.has_started_city = false;
         }
+    }
+
+    /// Opens a new starter city instead of the one that is open. Returns whether that worked.
+    pub fn start_starter(&mut self) -> bool {
+        let Ok(mut city) = City::starter() else {
+            return false;
+        };
+        city.begin(chosen(DIFFICULTY));
+        self.open_city(city);
+        self.say("A new city. Build from the starter roads.", Mood::Good);
+        true
     }
 
     /// Opens a town that is already full of life. Returns whether that worked.

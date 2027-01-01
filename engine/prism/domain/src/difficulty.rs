@@ -1,4 +1,5 @@
-//! How hard a city is, as saves have it: `difficulty`, absent at the usual level.
+//! How hard a city is, as saves have it: `difficulty`, absent at the usual level. `nextDifficulty` is
+//! the level that a player chose, absent as long as the city stays at its level.
 
 use serde::{Deserialize, Serialize};
 
