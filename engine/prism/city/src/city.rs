@@ -2929,7 +2929,7 @@ impl City {
             loads: &loads,
             effects: &self.obstructions.effects(&self.network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
-            tolls: &self.tolls.prices(network),
+            tolls: &self.toll_prices(),
         };
         let tolls =
             self.traffic
