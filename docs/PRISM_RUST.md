@@ -232,6 +232,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Evictions (only this game has that) | `city/src/evictions.rs`, `city/src/city/evictions.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/evictions.rs`, `game/src/panels/evictions.rs` | none |
 | Social mobility (only this game has that) | `city/src/mobility.rs`, `city/src/city/mobility.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/mobility.rs`, `game/src/panels/mobility.rs` | none |
 | Incomes, savings and poverty (only this game has that) | `city/src/wealth.rs`, `city/src/city/wealth.rs`, `city/src/households.rs`, `domain/src/wealth.rs`, `game/src/panels/wealth.rs`, `game/src/overlays/housing.rs` | none |
+| Last months of households (only this game has that) | `city/src/household_months.rs`, `domain/src/people.rs`, `game/src/panels/household_months.rs` |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
 | Air pollution and noise (only this game has that) | `city/src/spreading.rs`, `city/src/noise.rs`, `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
 | Sectors and equipment of firms (only this game has that) | `city/src/economy/sector_books.rs`, `city/src/economy/accounts.rs`, `domain/src/sectors.rs`, `game/src/panels/sectors.rs` | none |

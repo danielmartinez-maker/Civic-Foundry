@@ -111,11 +111,28 @@ impl City {
         self.price_streets(&effects);
     }
 
+    /// What each traveler pays now at the end of each carriageway. Empty without tolls.
+    pub fn toll_prices(&self) -> Vec<f64> {
+        self.tolls.prices(&self.network, self.traffic.streets())
+    }
+
+    /// The least and the most that the toll point in a cell asks now.
+    pub fn toll_at(&self, cell: usize) -> Option<[f64; 2]> {
+        let traffic = self.traffic.streets();
+        let is_there = self.tolls.is_at(cell);
+        is_there.then(|| self.tolls.range_at(cell, &self.network, traffic))
+    }
+
+    /// Lets toll points ask for less on quiet streets and more on busy ones, or not.
+    pub(super) fn do_let_tolls_follow_traffic(&mut self, follows: bool) {
+        self.tolls.follow_traffic(follows);
+    }
+
     /// What keeps private cars from each carriageway, in dollars: tolls, and areas that do not
     /// want through traffic. Nobody pays the latter, and it takes no time. For planners only.
     pub(super) fn car_deterrents(&self) -> Vec<f64> {
         let network = &self.network;
-        let mut deterrents = self.tolls.prices(network);
+        let mut deterrents = self.toll_prices();
         if self.areas.list().values().any(|it| it.rules.is_calm) {
             deterrents.resize(network.carriageways().len(), 0.0);
             let is_calm = |cell: usize| self.areas.rules_at(cell).is_calm;

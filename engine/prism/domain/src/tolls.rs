@@ -12,4 +12,7 @@ pub struct SavedTolls {
     pub rate: f64,
     /// What the treasury has not got yet.
     pub collected: f64,
+    /// Whether the price follows traffic. Absent if it is always the same.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_traffic: bool,
 }

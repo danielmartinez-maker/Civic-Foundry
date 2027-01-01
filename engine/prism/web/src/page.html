@@ -755,6 +755,13 @@
               <option value="10">$10</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Toll changes</span>
+            <select data-toll-mode data-testid="toll-mode">
+              <option value="fixed" selected>Never</option>
+              <option value="traffic">With traffic</option>
+            </select>
+          </label>
           <p class="legend" data-toll-status data-testid="toll-status" role="status">No toll points. Place them on roads with the Toll point tool.</p>
         </div>
         <section class="panel-section" aria-label="Occupied parcel road access"><h3>Occupied parcel road access</h3> <button type="button" class="action-btn" data-action="road-access-audit">Check road access</button> <div data-road-access-audit data-testid="road-access-audit"></div> </section>

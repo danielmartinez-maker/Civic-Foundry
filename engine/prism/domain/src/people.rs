@@ -28,6 +28,28 @@ pub struct SavedResidents {
     /// Absent if it says no more than what everyone has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub books: Option<SavedBooks>,
+    /// The last months, the oldest first. Absent before the first one ended.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub months: Vec<SavedHouseholdMonth>,
+}
+
+/// How everyone in the city was at the end of a month, with or without a home. Money is in
+/// cents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedHouseholdMonth {
+    /// When it ended.
+    pub tick: u64,
+    pub people: u32,
+    pub households: u32,
+    pub employed: u32,
+    /// Those who look for work.
+    pub unemployed: u32,
+    /// What all households got and paid in this month.
+    pub income: i64,
+    pub spending: i64,
+    pub savings: i64,
+    pub debt: i64,
 }
 
 /// What households got and paid in a month, in cents.

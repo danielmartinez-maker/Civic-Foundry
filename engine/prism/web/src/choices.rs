@@ -128,7 +128,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="battery-build"]"#, "Battery"),
     (r#"[data-testid="heritage-protect"]"#, "Protection"),
     (
-        r#"[data-action="apply-rental-covenant"]"#,
+        r#"[data-testid="apply-rental-covenant"]"#,
         "Municipal rental covenant",
     ),
     (r#"[data-testid="heritage-end"]"#, "End of protection"),

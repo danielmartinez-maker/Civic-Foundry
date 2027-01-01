@@ -92,6 +92,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | --- | --- | --- |
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
+| How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
@@ -125,7 +126,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
 | Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
-| Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls) |
+| Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
 
 ### Services
@@ -271,6 +272,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 
 - **Who pays:** every traveler in a private car, each time the car leaves a cell with a point. Trucks, transit and service vehicles pass free.
 - **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind.
+- **With traffic:** players can let points ask half on quiet streets and twice as much on busy ones. See [Tolls that follow traffic](TRN05_BUSY_TOLLS.md).
 - **Where the money goes:** `budget::settle` credits it as "Road toll revenue" with the next month.
 - A point goes with its road. Saves have tolls as [an optional field](SAVE_FORMAT.md#road-tolls).
 

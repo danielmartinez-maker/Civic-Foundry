@@ -2,11 +2,12 @@
 
 use prism_city::city::City;
 use prism_city::obstructions::Severity;
+use prism_city::tolls::{BUSY, QUIET, factor};
 use prism_city::utilities::UtilityKind;
 use prism_domain::compat::city_save::SavedCallStatus;
 use prism_domain::obstructions::ObstructionKind;
 
-use crate::numbers::{fixed, plain, whole};
+use crate::numbers::{dollars, fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
@@ -351,6 +352,15 @@ pub fn traffic(city: &City) -> String {
     )
 }
 
+/// What a toll point asks, with cents only if there are some.
+pub fn toll(price: f64) -> String {
+    if price.fract() == 0.0 {
+        money(price)
+    } else {
+        dollars(price, 2)
+    }
+}
+
 /// How many toll points there are, and what they bring in.
 pub fn tolls(city: &City) -> String {
     let tolls = city.tolls();
@@ -362,7 +372,19 @@ pub fn tolls(city: &City) -> String {
         (count, revenue) => format!("{count} toll points. Last settlement: {}", money(revenue)),
     };
     let since = money(tolls.collected());
-    format!("{earned}. Collected since: {since}. Trucks, transit and service vehicles pass free.")
+    let mut text = format!(
+        "{earned}. Collected since: {since}. Trucks, transit and service vehicles pass free."
+    );
+    if tolls.follows_traffic() {
+        let rate = tolls.rate();
+        text += &format!(
+            " Cars pay {} on quiet streets, {} on others and {} on busy ones.",
+            toll(rate * factor(0.0)),
+            toll(rate * factor(QUIET)),
+            toll(rate * factor(BUSY))
+        );
+    }
+    text
 }
 
 #[cfg(test)]
@@ -389,5 +411,17 @@ mod tests {
             money(revenue)
         );
         assert!(tolls(&city).starts_with(&start), "{}", tolls(&city));
+        assert!(!tolls(&city).contains("quiet"));
+        city.let_tolls_follow_traffic(true);
+        let end = "Cars pay $1 on quiet streets, $2 on others and $4 on busy ones.";
+        assert!(tolls(&city).ends_with(end), "{}", tolls(&city));
+        city.set_toll_rate(1.0).unwrap();
+        assert!(tolls(&city).contains("Cars pay $0.50 on quiet streets"));
+        // The Inspector says what the same point asks now.
+        let text = crate::inspect::cell(&city, roads[0]).text();
+        assert!(
+            text.contains(" with the traffic of now (Toll point tool"),
+            "{text}"
+        );
     }
 }

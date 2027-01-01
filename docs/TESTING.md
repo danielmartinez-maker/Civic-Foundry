@@ -73,6 +73,14 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
 
+## Last months of households
+
+`cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
+
+## Tolls
+
+`cargo test -p prism-city --lib tolls` checks points, rates, what cars pay, [prices that follow traffic](TRN05_BUSY_TOLLS.md) and saves. The play smoke (`check_tolls`) does the same in the browser.
+
 ## Desktop failure reports
 
 Run `node --test tests/build_script.test.mjs` for desktop failure reports. The Electron stand-in checks the exact preview and copied text, unknown reasons, cancellation, clipboard exceptions and silent smoke exits. On Windows, check Escape with existing clipboard text and compare a copied report with the preview.
