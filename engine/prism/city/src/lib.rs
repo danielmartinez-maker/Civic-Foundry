@@ -197,6 +197,7 @@ pub use city::image_campaign;
 pub use city::internet;
 pub use city::loan_guarantees;
 pub use city::park_programs;
+pub use city::research_licences;
 pub use city::service_tunnels;
 pub use city::taxis;
 pub use city::wage_tax;

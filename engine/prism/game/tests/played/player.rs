@@ -701,6 +701,8 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.sell_licences(are_planted);
+    city.warn_each_other(are_planted);
     city.keep_service_tunnels(are_planted);
     city.lease_fields(if are_planted {
         Crops::Grain

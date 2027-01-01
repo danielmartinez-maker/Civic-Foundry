@@ -240,6 +240,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Service tunnels.** `serviceTunnels` has whether the city looks after them, `areKept`, and how much is `dug`, from 0 to 1. Cities that never had any leave it out. See [Service tunnels](SUB05_SERVICE_TUNNELS.md).
 
+<a id="research-licences"></a>
+
+**Research licences.** `researchLicences` has whether the city sells them, `areSold`, and what it `earned` in the last month, from 0 to 6,000 dollars. Cities that never sold any leave it out. See [Licences for research](EDU04_RESEARCH_LICENCES.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).
@@ -343,7 +347,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="laboratory"></a>
 
-**Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. See [Early warning](HLT06_EARLY_WARNING.md).
+**Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. `agreement` is the same for an agreement with other cities to warn each other. See [Early warning](HLT06_EARLY_WARNING.md).
 
 <a id="credit-history"></a>
 

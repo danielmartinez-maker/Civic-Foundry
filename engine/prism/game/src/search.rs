@@ -597,6 +597,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "underground pipes cables repair crews maintenance breakdown",
     ),
     (
+        "Research licences",
+        "city",
+        Some("research-licences"),
+        "college knowledge patents sell firms income licenses",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

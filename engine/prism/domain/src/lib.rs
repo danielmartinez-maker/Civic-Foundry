@@ -89,6 +89,7 @@ pub mod rent_limit;
 pub mod reputation;
 pub mod rescue;
 pub mod research;
+pub mod research_licences;
 pub mod reserve_fund;
 pub mod reversals;
 pub mod school_runs;

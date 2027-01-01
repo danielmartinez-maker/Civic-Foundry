@@ -19,10 +19,10 @@ use prism_game::panels::{
     housing, image_campaign, inspections, internet, justice, lines, loan_guarantees, long_illness,
     medicines, minimum_wage, mobility, mods, neighbors, nightlife, opinion, oversight, park_lights,
     park_programs, pensions, people, policy, press, profit_tax, protests, recruiting,
-    renewal_budget, rent_assistance, rent_limit, reputation, rescue, reserve_fund, reversals,
-    room_tax, seasons, sectors, service_tunnels, sewage, specialties, step_free, storms,
-    street_trees, stress, subsidies, tariffs, taxis, transit, unmatched, utility_board, wage_tax,
-    warnings, water, wealth, weather, woods,
+    renewal_budget, rent_assistance, rent_limit, reputation, rescue, research_licences,
+    reserve_fund, reversals, room_tax, seasons, sectors, service_tunnels, sewage, specialties,
+    step_free, storms, street_trees, stress, subsidies, tariffs, taxis, transit, unmatched,
+    utility_board, wage_tax, warnings, water, wealth, weather, woods,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -74,6 +74,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         mods::html(city),
         flu::vaccinations(city),
         flu::laboratory(city),
+        flu::agreement(city),
         flu::distance(city),
         banks::html(city),
         clusters::html(city),
@@ -103,6 +104,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         family_doctors::status(city),
         internet::status(city),
         taxis::status(city),
+        research_licences::status(city),
         service_tunnels::status(city),
         woods::status(city),
         fields::status(city),

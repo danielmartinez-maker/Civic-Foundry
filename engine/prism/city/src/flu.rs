@@ -56,6 +56,12 @@ pub const CLOSES_AT: f64 = 0.02;
 pub const CLOSES_EARLY_AT: f64 = 0.01;
 /// What a laboratory costs each month.
 pub const LABORATORY_PRICE: f64 = 800.0;
+/// What an agreement with the other cities costs each month.
+pub const AGREEMENT_PRICE: f64 = 300.0;
+/// How much earlier people know of the flu with it.
+pub const WARNING: u64 = 30;
+/// How many of the usual first buildings the flu reaches, as travelers who are ill stay at home.
+pub const FIRST_WITH_WARNING: f64 = 0.4;
 /// How much of the usual risk is left at a closed school, as pupils still meet.
 const AT_CLOSED_SCHOOL: f64 = 0.1;
 /// How much is left at work and elsewhere if people keep their distance.
@@ -94,6 +100,7 @@ pub(crate) struct Household {
 pub struct Flu {
     vaccinating: bool,
     laboratory: bool,
+    agreement: bool,
     distance: Distance,
     fewer_guests: bool,
     owed: f64,
@@ -171,6 +178,7 @@ impl Flu {
         Ok(Self {
             vaccinating: saved.vaccinating,
             laboratory: saved.laboratory,
+            agreement: saved.agreement,
             distance: saved.distance,
             fewer_guests: saved.fewer_guests,
             owed: saved.owed,
@@ -191,6 +199,7 @@ impl Flu {
         Some(SavedFlu {
             vaccinating: self.vaccinating,
             laboratory: self.laboratory,
+            agreement: self.agreement,
             distance: self.distance,
             fewer_guests: self.fewer_guests,
             owed: self.owed,
@@ -224,13 +233,28 @@ impl Flu {
         }
     }
 
+    /// Whether the cities of the region warn each other.
+    pub fn has_agreement(&self) -> bool {
+        self.agreement
+    }
+
+    pub(crate) fn agree(&mut self, is_agreed: bool) {
+        self.agreement = is_agreed;
+    }
+
+    /// What the agreement costs each month.
+    pub(crate) fn agreement_cost(&self) -> f64 {
+        if self.agreement { AGREEMENT_PRICE } else { 0.0 }
+    }
+
     /// How long before the flu comes people know of it.
     pub fn notice(&self) -> u64 {
-        if self.laboratory {
+        let usual = if self.laboratory {
             EARLY_NOTICE
         } else {
             NOTICE
-        }
+        };
+        usual + if self.agreement { WARNING } else { 0 }
     }
 
     /// The share of residents who are ill from which on things close.
@@ -405,10 +429,15 @@ impl Flu {
     /// The first few fall ill, in some buildings and at least in one.
     fn arrive(&mut self, seed: u32, tick: u64, homes: &[Household]) {
         let roll = |home: &Household| hash_unit(seed, tick, &format!("flu-{}", home.cell));
+        let buildings = if self.agreement {
+            FIRST_BUILDINGS * FIRST_WITH_WARNING
+        } else {
+            FIRST_BUILDINGS
+        };
         let first = homes.iter().min_by(|a, b| roll(a).total_cmp(&roll(b)));
         let first = first.map(|it| it.cell);
         for home in homes {
-            if Some(home.cell) == first || roll(home) < FIRST_BUILDINGS {
+            if Some(home.cell) == first || roll(home) < buildings {
                 let Outbreak { sick, immune } = self.at(home.cell);
                 let healthy = f64::max(0.0, 1.0 - sick - immune);
                 self.set(home.cell, sick + healthy * FIRST_SICK, immune);

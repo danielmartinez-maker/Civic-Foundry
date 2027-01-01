@@ -35,6 +35,9 @@ pub struct SavedFlu {
     /// Whether a laboratory looks for the flu. Absent if not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub laboratory: bool,
+    /// Whether the cities of the region warn each other. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub agreement: bool,
     /// Whether few people may be in shops and parks while many are ill. Absent if not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fewer_guests: bool,

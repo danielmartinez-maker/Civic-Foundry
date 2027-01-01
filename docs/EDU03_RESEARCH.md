@@ -25,10 +25,12 @@ Knowledge comes closer to its goal by 2% of the gap each month. So after a year 
 
 There are at most three filings, in order and at distinct ticks. Patent status lasts twenty simulation years (12,000 ticks), with expiry derived from the original filing tick. The Economy panel keeps the public record even after expiry or college removal. Publication prevents the existing research stock from falling below the completed milestone's floor; the existing maximum 8% factory boost stays unchanged. No fee or new income is charged on expiry.
 
+**Licences.** The city can [sell what it knows](EDU04_RESEARCH_LICENCES.md) to firms in other cities.
+
 **If the college goes.** The effort ends at once; unpublished knowledge fades. A new college continues from what is left, and old disclosures still count.
 
 **Who owns it.** `Research` in `engine/prism/city/src/research.rs` owns the effort and what is known. The treasury pays for it with the other services.
 
 **Saves.** The optional field [`research`](SAVE_FORMAT.md#research). Older cities know nothing yet.
 
-**Not there yet.** Commercial licensing, patent royalties, competing firms' patents, firms that pay for research, laboratories as buildings, and a choice of what to look into. The prices and gains are first guesses.
+**Not there yet.** Patent royalties, competing firms' patents, firms that pay for research, laboratories as buildings, and a choice of what to look into. The prices and gains are first guesses.

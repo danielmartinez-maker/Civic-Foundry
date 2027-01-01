@@ -246,6 +246,8 @@ edits! {
     WaterFields water_fields do_water_fields(are_watered: bool) -> ();
     CutWoods cut_woods do_cut_woods(cutting: Cutting) -> ();
     KeepServiceTunnels keep_service_tunnels do_keep_service_tunnels(are_kept: bool) -> ();
+    SellLicences sell_licences do_sell_licences(are_sold: bool) -> ();
+    WarnEachOther warn_each_other do_warn_each_other(is_agreed: bool) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

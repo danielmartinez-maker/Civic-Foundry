@@ -378,6 +378,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("flu-guests", "Shops and parks during the flu", |city| city.flu().allows_fewer_guests(), City::limit_guests,
         "open" = false, "Shops and parks stay open to all during the flu.";
         "few" = true, "Few people may be in shops, and playgrounds and courts close, while many have the flu.";),
+    setting!("flu-agreement", "Warnings between cities", |city| city.flu().has_agreement(), City::warn_each_other,
+        "none" = false, "The cities of the region do not warn each other any more.";
+        "agreed" = true, "The cities of the region now warn each other of the flu.";),
     setting!("laboratory", "Laboratory against the flu", |city| city.flu().has_laboratory(), City::run_laboratory,
         "none" = false, "Nobody looks for the flu any more.";
         "run" = true, "A laboratory now looks for the flu, for a price each month.";),
@@ -527,6 +530,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("service-tunnels", "Service tunnels", |city| city.service_tunnels().are_kept(), City::keep_service_tunnels,
         "none" = false, "The city looks after no tunnels for crews.";
         "dug" = true, "The city digs tunnels, so that crews reach pipes and cables sooner.";),
+    setting!("research-licences", "Research licences", |city| city.research_licences().are_sold(), City::sell_licences,
+        "none" = false, "What the college finds out is only for the city.";
+        "sold" = true, "Firms in other cities can buy what the college finds out.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

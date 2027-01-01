@@ -119,7 +119,7 @@ use crate::rent_assistance::RentAssistance;
 use crate::rent_limit::RentLimit;
 use crate::reputation::Reputations;
 use crate::rescue::Rescue;
-use crate::research::{Effort, Research, boost};
+use crate::research::{Effort, Research};
 use crate::reserve_fund::ReserveFund;
 use crate::residents::{Moves, Residents};
 use crate::reversals::Reversals;
@@ -274,6 +274,7 @@ pub mod rent_limit;
 mod reputation;
 mod rescue;
 mod research;
+pub mod research_licences;
 mod reserve_fund;
 mod reversals;
 mod saving;
@@ -2104,7 +2105,7 @@ impl City {
             support: self.subsidies.support(),
             guarantees: &self.features.loan_guarantees,
             specialties: &self.specialties,
-            research: boost(self.research.knowledge()),
+            research: self.research_boost(),
             trust: self.appeals.trust(tick),
             cores,
             import_limits: &|cell, capacity| {
@@ -2484,6 +2485,7 @@ impl City {
                     + self.flood_premium(self.flood_insurance.in_force())
                     + self.flu.settle()
                     + self.flu.laboratory_cost()
+                    + self.flu.agreement_cost()
                     + self.long_illness.settle();
                 self.settle_features(bill)
                     + self.justice.settle()
