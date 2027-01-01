@@ -610,9 +610,23 @@ mod tests {
 
     #[test]
     fn station_interior_outage_keeps_previously_queued_passengers_through_reload() {
+        use crate::roads::RoadKind;
         use StationInteriorEdit::{InstallLift, InterruptLift, MarkStairs};
-        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        // Use a genuinely empty city and a short, straight metro route. The living
+        // town includes real riders already and creates new trips during these ticks,
+        // so its total passenger weight cannot represent just our seven test riders.
+        let world = World::generate(82913, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 200_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 15.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
         let [a, b] = [stops[0], stops[1]];
+        assert_eq!(travelers(&city), 0.0);
         let metro = line(&mut city, TransitMode::Metro, &stops);
         city.dig_tunnels(metro).unwrap();
         city.set_station_interior(a, MarkStairs).unwrap();
