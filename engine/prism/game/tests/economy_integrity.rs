@@ -1,4 +1,7 @@
-#![allow(clippy::unwrap_used, reason = "a test stops where something is missing")]
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test stops where something is missing"
+)]
 
 use prism_city::{city::City, renewables::Source, utilities::UtilityKind};
 use prism_game::panels::budget::cash_statement;

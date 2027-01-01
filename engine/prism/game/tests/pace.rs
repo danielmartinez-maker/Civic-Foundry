@@ -4,7 +4,10 @@
 //! same run, and the same ticks are played several times to keep the fastest. See
 //! `docs/PERFORMANCE_BUDGETS.md`.
 
-#![allow(clippy::unwrap_used, reason = "a test stops where something is missing")]
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test stops where something is missing"
+)]
 
 #[path = "../examples/grid/mod.rs"]
 mod grid;

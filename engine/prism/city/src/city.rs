@@ -506,14 +506,11 @@ impl From<P2AError> for CityError {
         match error {
             P2AError::UnsupportedSaveFormat { .. } => Self::Newer,
             P2AError::Decode { .. }
-            | P2AError::UnsupportedSchema { .. }
             | P2AError::UnsupportedSourceVersion { .. }
             | P2AError::InvalidSaveMarkers { .. }
             | P2AError::WorldValidation { .. }
             | P2AError::CadastreValidation { .. }
-            | P2AError::Geometry { .. }
-            | P2AError::MutationRejected { .. }
-            | P2AError::ParityMismatch { .. } => Self::Save,
+            | P2AError::Geometry { .. } => Self::Save,
         }
     }
 }
