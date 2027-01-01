@@ -184,6 +184,7 @@ pub mod zoning_rules;
 
 pub use city::family_doctors;
 pub use city::internet;
+pub use city::taxis;
 
 /// This part of a save cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

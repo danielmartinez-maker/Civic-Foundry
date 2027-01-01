@@ -180,6 +180,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Promises.** `promise` is what the mayor promised before an election: the `tick`, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 0.9, and `isKept`, only if it is true, if residents were satisfied enough at the end of the last month. It is absent if voters wait for nothing. A save is invalid if the promise was not given in the last 300 ticks before an election, is later than the city, or should be forgotten by now. See [Promises before elections](POL08_PROMISES.md).
 
+<a id="taxis"></a>
+
+**Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).
+
 <a id="internet"></a>
 
 **Fast internet.** `internet` has `isGrowing`, whether the city connects more residents, and the `share` who have it, from 0 to 0.95. Other numbers, or a field with neither, make a save invalid. See [Fast internet](UTL02_INTERNET.md).

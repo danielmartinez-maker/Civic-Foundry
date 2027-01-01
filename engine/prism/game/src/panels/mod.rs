@@ -92,6 +92,7 @@ pub mod street_trees;
 pub mod stress;
 pub mod subsidies;
 pub mod tariffs;
+pub mod taxis;
 pub mod transit;
 pub mod unmatched;
 pub mod utility_board;

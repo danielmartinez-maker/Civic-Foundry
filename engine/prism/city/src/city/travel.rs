@@ -181,6 +181,7 @@ impl City {
             transit: &mut self.transit,
             parking: &mut self.parking,
             tolls: &tolls,
+            taxis: self.features.taxis.offer(),
         };
         let guests = places.hotels.iter().map(|it| it.0);
         let people = places.events.iter().flat_map(|event| &event.people);
@@ -190,6 +191,8 @@ impl City {
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
+        let rides = self.travel.taken_taxis();
+        self.features.taxis.note(rides);
         if !is_for_guests {
             return;
         }

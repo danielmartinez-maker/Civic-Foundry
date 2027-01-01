@@ -95,6 +95,7 @@ use crate::stadium::NoSuchPrice;
 use crate::subsidies::{MovingHelp, Support as Subsidy};
 use crate::tariffs::{NoSuchShare, SocialTariff};
 use crate::taxes::TaxRefusal;
+use crate::taxis::Licenses;
 use crate::tolls::{InvalidTollRate, TollRefusal};
 use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
@@ -228,6 +229,7 @@ edits! {
     SetPublicRent set_public_rent do_set_public_rent(rent: PublicRent) -> ();
     BuildPublicHomes build_public_homes do_build_public_homes(cell: usize, kind: &str => String) -> Result<Plan, HomesRefusal>;
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
+    LicenseTaxis license_taxis do_license_taxis(licenses: Licenses) -> ();
     BuildInternet build_internet do_build_internet(is_growing: bool) -> ();
     BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();
     CallReferendum call_referendum do_call_referendum(question: Question) -> Result<f64, ReferendumRefusal>;

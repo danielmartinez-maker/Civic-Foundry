@@ -93,6 +93,7 @@ pub mod step_free;
 pub mod storm_crews;
 pub mod street_trees;
 pub mod subsidies;
+pub mod taxis;
 pub mod tolls;
 pub mod training;
 pub mod transit;

@@ -21,7 +21,7 @@ use prism_game::panels::{
     escape, family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
     inspections, internet, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
     park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
-    step_free, storms, street_trees, unmatched, weather,
+    step_free, storms, street_trees, taxis, unmatched, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -242,6 +242,7 @@ impl App {
         page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
         page::write(

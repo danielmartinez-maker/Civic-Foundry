@@ -13,6 +13,7 @@ use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
 use prism_city::subsidies::{MovingHelp, Support as Subsidy};
+use prism_city::taxis::Licenses;
 use prism_domain::advertising::{Audience, Reach};
 use prism_domain::community::Support;
 use prism_domain::culture::{CultureMonth, Funding};
@@ -465,6 +466,10 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Support::None, "The city no longer helps groups of neighbors.";
         "rooms" = Support::Rooms, "Groups of neighbors can use rooms of the city for free.";
         "staff" = Support::Staff, "The city pays for rooms and staff for groups of neighbors.";),
+    setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
+        "none" = Licenses::None, "The city licenses no taxis.";
+        "few" = Licenses::Few, "A few taxis drive in the city.";
+        "many" = Licenses::Many, "Many taxis drive in the city.";),
     setting!("internet", "Fast internet", |city| city.internet().is_growing(), City::build_internet,
         "none" = false, "The city connects nobody else to fast internet.";
         "growing" = true, "The city connects more residents to fast internet each month.";),

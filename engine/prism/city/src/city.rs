@@ -284,6 +284,7 @@ pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
+pub mod taxis;
 mod tick;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]

@@ -32,6 +32,7 @@ use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::tariffs::SocialTariff;
+use prism_city::taxis::Licenses;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
@@ -520,6 +521,11 @@ fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_paid = random.next_below(2) == 0;
     city.pay_family_doctors(are_paid);
     city.build_internet(are_paid);
+    city.license_taxis(match (are_paid, city.tick % 2) {
+        (false, _) => Licenses::None,
+        (true, 0) => Licenses::Few,
+        (true, _) => Licenses::Many,
+    });
     Ok(())
 }
 

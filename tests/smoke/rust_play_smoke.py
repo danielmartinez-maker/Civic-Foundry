@@ -3390,6 +3390,27 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_taxis() -> None:
+    """People take taxis once the city licenses them, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        taxis = page.get_by_test_id("taxis")
+        status = page.get_by_test_id("taxis-status")
+        expect(status).to_contain_text("There are no taxis.")
+        assert "taxis" not in game.save()
+        taxis.select_option("many")
+        expect(page.locator("#notification")).to_contain_text("Many taxis drive in the city.")
+        game.step(200)
+        expect(status).to_contain_text("took one.")
+        save = game.save()
+        assert save["taxis"]["licenses"] == "many", save["taxis"]
+        assert save["taxis"]["lastRides"] > 0, save["taxis"]
+        game.load(save)
+        expect(taxis).to_have_value("many")
+
+
 def check_internet() -> None:
     """A network for fast internet grows each month, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -4053,6 +4074,7 @@ def main() -> None:
     check_street_trees()
     check_family_doctors()
     check_internet()
+    check_taxis()
     check_specialist_referrals()
     check_unmatched()
     check_community()
