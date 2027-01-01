@@ -125,6 +125,37 @@ pub struct Cluster {
     pub strength: f64,
 }
 
+/// A campus cluster requires at least two staffed firms of the selected trade within
+/// the college's reach and one another's reach. Firm cells are unique. Count each firm's
+/// staffed jobs only once even if it belongs to several nearby pairs.
+pub(crate) fn college_cluster(
+    campus: usize,
+    width: usize,
+    staffed: impl Iterator<Item = (usize, u32)>,
+) -> Option<(usize, u64, u64)> {
+    let close = |a: usize, b: usize| {
+        let dx = (a % width).abs_diff(b % width) as f64;
+        let dy = (a / width).abs_diff(b / width) as f64;
+        dx * dx + dy * dy < REACH * REACH
+    };
+    let mut total = 0;
+    let mut near = Vec::new();
+    for (cell, jobs) in staffed.filter(|&(_, jobs)| jobs > 0) {
+        total += u64::from(jobs);
+        if close(campus, cell) {
+            near.push((cell, jobs));
+        }
+    }
+    let members = near.iter().filter(|&&(cell, _)| {
+        near.iter()
+            .any(|&(other, _)| cell != other && close(cell, other))
+    });
+    let (firms, jobs) = members.fold((0, 0), |(count, jobs), &(_, filled)| {
+        (count + 1, jobs + u64::from(filled))
+    });
+    (firms >= 2).then_some((firms, jobs, total))
+}
+
 /// The largest first.
 pub fn clusters(trades: &Trades) -> Vec<Cluster> {
     let strengths = trades.strengths();
@@ -240,6 +271,26 @@ mod tests {
             }
         }
         assert!(some > 1_000, "{some}");
+    }
+
+    #[test]
+    fn idn01_college_cluster_requires_two_staffed_in_reach_and_counts_each_firm_once() {
+        let width = 100;
+        let cell = |x, y| x + y * width;
+        let campus = cell(20, 20);
+        let mut staffed = [
+            (cell(21, 21), 3),
+            (cell(23, 20), 7),
+            (cell(11, 20), 5),  // inside the campus radius, but no staffed partner
+            (cell(12, 20), 0),  // does not supply a partner without staff
+            (cell(30, 20), 20), // exactly outside the campus boundary
+            (cell(40, 20), 9),  // distant jobs still count for the city's trade total
+        ];
+        let check = |firms: &[(usize, u32)]| college_cluster(campus, width, firms.iter().copied());
+        assert_eq!(check(&staffed[..1]), None);
+        assert_eq!(check(&staffed), Some((2, 10, 44)));
+        staffed.reverse();
+        assert_eq!(check(&staffed), Some((2, 10, 44)));
     }
 
     #[test]

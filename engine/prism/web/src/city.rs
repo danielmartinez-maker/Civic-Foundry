@@ -763,6 +763,9 @@ impl App {
 
     /// Continues with another city.
     pub fn open_city(&mut self, city: City) {
+        if self.history_dialog.open() {
+            self.history_dialog.close();
+        }
         self.has_started_city = true;
         self.storage.forget_loads();
         self.reset_slots();
@@ -800,7 +803,7 @@ impl App {
         self.go_back_to(result);
     }
 
-    fn go_back_to(&mut self, result: Result<(City, String), &'static str>) {
+    pub(crate) fn go_back_to(&mut self, result: Result<(City, String), &'static str>) {
         let result = result.map(|(city, told)| {
             self.replace_city(city);
             let tick = self.city.tick;

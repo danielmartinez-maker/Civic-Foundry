@@ -9,6 +9,8 @@ The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) e
 
 Original quicksave regression: build the Rust web game, then run `python tests/smoke/rust_quicksave_backup_smoke.py`. The test downloads real bytes at two viewport sizes, exercises damaged and empty stores, and reopens a V9 backup through the file picker without rewriting the original.
 
+College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_college_cluster` for range, staffed jobs, deduplication and the monthly specialties learning comparison. `python tests/smoke/rust_college_clusters_smoke.py` exercises the actual college Inspector and Economy promotion, same-save continuation and withdrawal at two viewport sizes.
+
 ## Where tests go
 
 | What changed | Test |
@@ -95,6 +97,8 @@ The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
 
 The keyboard preference checks in `prism-game` cover conflicts, restoring shortcuts and damaged profiles. `check_key_preferences` in `tests/smoke/rust_play_smoke.py` uses the real shortcut editor, verifies persistence after reloading, and checks that a paused city is unchanged.
+
+The action-history tests cover the twelve-month selection bound, exact states and recording journals, failure without consuming a checkpoint, and discard accounting across alternate redo timelines. Run `python tests/smoke/rust_action_history_smoke.py` on a built package for keyboard opening, cancel, deep undo/redo, camera and speed preservation, large text, and reset on reload at 1600×1000 and 1024×650. The same smoke checks keyboard-accessible history and clear navigation with Services selected at 1100×700, strong contrast, and each reading size.
 
 [Market Street, 1954](MOD02_MARKET_STREET.md): `cargo test -p prism-city --test market_street_1954` plays a real restored bus, reloads mid-trip, checks deadline and corruption cases. `python3 tests/smoke/rust_market_charter_smoke.py` checks the optional opening menu, service control, result and reload on the built game.
 

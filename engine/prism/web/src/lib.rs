@@ -8,6 +8,7 @@ mod city;
 mod crew;
 mod events;
 mod gl;
+mod history;
 mod hooks;
 mod housing;
 mod hud;
