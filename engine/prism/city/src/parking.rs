@@ -89,11 +89,10 @@ impl Facility {
     }
 }
 
-/// The facilities of a building, in the order of their names.
-struct Places {
-    curbs: [Option<(Spot, Facility)>; 4],
-    off_street: Option<(Spot, Facility)>,
-}
+/// Kerbs, garages and lots.
+const KINDS: usize = 3;
+/// How many buildings are one part of the work.
+const BUILDINGS_AT_ONCE: usize = 1_024;
 
 /// Copies share what stays the same between surveys.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -271,14 +270,6 @@ pub enum CurbRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidMeterRate;
 
-/// A building in use and the kerbs beside it.
-pub struct Destination<'a> {
-    pub cell: usize,
-    pub definition: &'a Definition,
-    /// Those of the roads beside it that have kerbs, by cell.
-    pub curbs: [Option<usize>; 4],
-}
-
 /// How a car trip ended.
 pub struct Ended<'a> {
     pub trip: &'a str,
@@ -346,12 +337,12 @@ impl Parking {
                 return Err(InvalidParking);
             }
         }
-        let held = parking.held();
-        let fits = |(spot, &count): (&Spot, &u64)| {
-            let there = parking.facilities.get(spot);
+        let fits = |(spot, count): (Spot, u64)| {
+            let there = parking.facilities.get(&spot);
             there.is_some_and(|it| count <= it.occupied)
         };
-        held.iter().all(fits).then_some(()).ok_or(InvalidParking)?;
+        let mut held = parking.count_held().into_iter();
+        held.all(fits).then_some(()).ok_or(InvalidParking)?;
         Ok(parking)
     }
 
@@ -470,42 +461,66 @@ impl Parking {
         tick % TICKS_PER_SURVEY == SURVEY_AT
     }
 
-    /// Makes the places to park those of these buildings. Where some have parked, they
-    /// may stay.
-    pub fn survey(&mut self, workers: &Workers, destinations: &[Destination], width: usize) {
+    /// Finds out which facilities the buildings in use have. `curbs` tells which roads beside a
+    /// cell have kerbs, by cell.
+    pub fn survey(
+        &mut self,
+        workers: &Workers,
+        buildings: &[(usize, &Definition)],
+        curbs: impl Fn(usize) -> [Option<usize>; 4] + Sync,
+        width: usize,
+    ) {
         // The order of the buildings decides that of the facilities of each kind, so only they have
         // to be sorted.
-        let place = |at: usize| (Place::of(destinations[at].cell, width).rank(), at);
-        let mut order: Vec<_> = (0..destinations.len()).map(place).collect();
+        let place = |at: usize| (Place::of(buildings[at].0, width).rank(), at);
+        let mut order: Vec<_> = (0..buildings.len()).map(place).collect();
         order.sort_unstable();
-        let places = workers.each(&order, |&(_, at)| self.places_at(&destinations[at], width));
-        let curbs = places.iter().flat_map(|it| it.curbs.iter().flatten());
-        let others = |kind: Kind| {
-            let all = places.iter().filter_map(|it| it.off_street.as_ref());
-            all.filter(move |it| it.0.kind == kind)
-        };
-        let all = curbs.chain(others(Kind::Garage)).chain(others(Kind::Lot));
-
-        let mut held: Vec<_> = self
-            .held()
-            .into_iter()
-            .map(|it| (it.0.rank(), it))
-            .collect();
-        held.sort_unstable_by_key(|it| it.0);
-        let mut held = held.into_iter().peekable();
-        let mut facilities = Vec::with_capacity(self.facilities.all.len());
-        let mut gone = Vec::new();
-        for &(spot, mut facility) in all {
-            let rank = spot.rank();
-            while let Some((_, it)) = held.next_if(|it| it.0 < rank) {
-                gone.push(it);
+        let parts: Vec<_> = order.chunks(BUILDINGS_AT_ONCE).collect();
+        let part = |(): &mut (), part: usize| {
+            let mut found = <[Vec<(Spot, Facility)>; KINDS]>::default();
+            for &(_, at) in parts[part] {
+                let (cell, definition) = buildings[at];
+                self.add_places(cell, definition, curbs(cell), width, &mut found);
             }
-            let here = held.next_if(|it| it.0 == rank);
-            let occupied = here.map_or(0, |(_, (_, count))| count);
-            facility.capacity = facility.capacity.max(occupied);
-            facilities.push((spot, facility, occupied));
+            found
+        };
+        let mut parts = workers.map(parts.len(), || (), part);
+        let count = parts.iter().flatten().map(Vec::len).sum();
+        let mut facilities = Vec::with_capacity(count);
+        for kind in 0..KINDS {
+            for part in &mut parts {
+                facilities.append(&mut part[kind]);
+            }
         }
-        for (spot, count) in gone.into_iter().chain(held.map(|it| it.1)) {
+
+        let mut occupied = vec![0; facilities.len()];
+        let mut gone = Vec::new();
+        let mut next = 0;
+        for (spot, count) in self.held() {
+            let rank = spot.rank();
+            while facilities.get(next).is_some_and(|it| it.0.rank() < rank) {
+                next += 1;
+            }
+            match facilities.get_mut(next).filter(|it| it.0 == spot) {
+                Some((_, facility)) => {
+                    facility.capacity = facility.capacity.max(count);
+                    occupied[next] = count;
+                }
+                None => gone.push((spot, count)),
+            }
+        }
+        if gone.is_empty() {
+            self.facilities = Facilities {
+                all: Arc::new(facilities),
+                occupied,
+            };
+            return;
+        }
+        let facilities = facilities.into_iter().zip(occupied);
+        let mut facilities: Vec<_> = facilities
+            .map(|((spot, facility), occupied)| (spot, facility, occupied))
+            .collect();
+        for (spot, count) in gone {
             // Whoever holds a place holds one of a facility that is known.
             if let Some(Found { facility, .. }) = self.facilities.get(&spot) {
                 let gone = Facility {
@@ -625,34 +640,62 @@ impl Parking {
     }
 
     /// How many vehicles have a place where.
-    fn held(&self) -> HashMap<Spot, u64> {
-        let mut held = HashMap::new();
+    /// How many spaces vehicles hold at each facility, in the order of these.
+    fn held(&self) -> Vec<(Spot, u64)> {
+        let known = self.facilities.all.iter().zip(&self.facilities.occupied);
+        let held = self.reservations.values();
+        let held = held.map(|it| u128::from(it.spaces)).sum::<u128>();
+        let occupied = self.facilities.occupied.iter().copied();
+        // Nowhere are more held than are occupied, but it can be less in a city just loaded.
+        if held == occupied.map(u128::from).sum::<u128>() {
+            let taken = known.filter(|(_, occupied)| **occupied > 0);
+            return taken
+                .map(|((spot, _), &occupied)| (*spot, occupied))
+                .collect();
+        }
+        self.count_held()
+    }
+
+    /// The same from the vehicles.
+    fn count_held(&self) -> Vec<(Spot, u64)> {
+        let mut held: HashMap<Spot, u64> = HashMap::new();
         for reservation in self.reservations.values() {
-            let count: &mut u64 = held.entry(reservation.spot).or_default();
+            let count = held.entry(reservation.spot).or_default();
             *count = count.saturating_add(reservation.spaces);
         }
+        let mut held: Vec<_> = held.into_iter().collect();
+        held.sort_unstable_by_key(|it| it.0.rank());
         held
     }
 
     /// The places that a building should have.
-    fn places_at(&self, destination: &Destination, width: usize) -> Places {
-        let definition = destination.definition;
-        let place = Place::of(destination.cell, width);
+    /// Adds the facilities of a building to those of their kind: kerbs, garages and lots, in the
+    /// order of their names.
+    fn add_places(
+        &self,
+        cell: usize,
+        definition: &Definition,
+        curbs: [Option<usize>; 4],
+        width: usize,
+        to: &mut [Vec<(Spot, Facility)>; KINDS],
+    ) {
+        let place = Place::of(cell, width);
         let usual = usual_rule(definition);
-        let mut rules = destination.curbs.map(|cell| {
+        let mut rules = curbs.map(|cell| {
             let chosen = self.curb_rules.get(&Place::of(cell?, width));
             Some(*chosen.unwrap_or(&usual))
         });
         // Those of the same kind together, and no kerb first.
         rules.sort_unstable();
         let is_mixed = rules.iter().flatten().any(|it| Some(*it) != rules[3]);
-        let mut next = rules.chunk_by(|a, b| a == b).filter_map(|cells| {
-            let (rule, cells) = (cells[0]?, cells.len() as u64);
+        for cells in rules.chunk_by(|a, b| a == b) {
+            let (Some(rule), cells) = (cells[0], cells.len() as u64) else {
+                continue;
+            };
             let kind = Kind::Curb(is_mixed.then_some(rule));
             let price = curb_price(rule, definition.intensity) * self.meter_rate;
-            Some((Spot { place, kind }, facility(cells * 2, price, 6.0, rule)))
-        });
-        let curbs = std::array::from_fn(|_| next.next());
+            to[0].push((Spot { place, kind }, facility(cells * 2, price, 6.0, rule)));
+        }
 
         let (kind, share, price, search_ticks) = match definition.intensity {
             Intensity::Low => (Kind::Lot, 0.6, 1.0, 1.0),
@@ -662,12 +705,12 @@ impl Parking {
         let people =
             f64::from(definition.resident_capacity) * 0.5 + f64::from(definition.job_capacity);
         let capacity = js_math::round(people * share) as u64;
-        let off_street = (capacity > 0).then(|| {
+        if capacity > 0 {
             let price = price * self.meter_rate;
             let facility = facility(capacity, price, search_ticks, CurbRule::None);
-            (Spot { place, kind }, facility)
-        });
-        Places { curbs, off_street }
+            let all = &mut to[if kind == Kind::Garage { 1 } else { 2 }];
+            all.push((Spot { place, kind }, facility));
+        }
     }
 }
 

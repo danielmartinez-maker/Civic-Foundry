@@ -698,8 +698,8 @@ impl Economy {
     }
 
     /// Whether it matters in this tick what single firms find where they are.
-    pub fn asks_about_places(tick: u64) -> bool {
-        Self::changes_goods(tick)
+    pub fn asks_about_places(&self, tick: u64) -> bool {
+        Self::changes_goods(tick) || self.group_due(tick).is_some()
     }
 
     /// Everything that happens in a tick. Trucks wait their turn at `junctions`.
@@ -736,16 +736,15 @@ impl Economy {
             let due = self.firms.iter();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
-            let group = self.is_rush(tick).then_some(0);
-            clusters = self.open_firms(input, &workers, around, group);
+            if !self.is_rush(tick) {
+                clusters = self.open_firms(input, &workers, around, None);
+            }
             if self.settle_firms(due, tick, input.tax_rate, around) {
                 clusters = None;
             }
         }
-        if let Some(group) = Self::group_due(tick)
-            && self.is_rush(tick - group * TICKS_PER_GROUP)
-        {
-            self.open_firms(input, &workers, around, Some(group as usize));
+        if let Some(group) = self.group_due(tick) {
+            self.open_firms(input, &workers, around, Some(group));
         }
         if is_shift {
             self.fill_jobs(tick, workers(), around);
@@ -1008,7 +1007,6 @@ impl Economy {
         let founders = founders.map(|firm| firm.number);
         let founders: Vec<_> = match group {
             None => founders.collect(),
-            Some(0) => founders.take(FOUNDERS_AT_ONCE).collect(),
             Some(group) => group_of(founders.collect(), group),
         };
         if founders.is_empty() {
@@ -1045,10 +1043,11 @@ impl Economy {
     }
 
     /// Which group opens in this tick, counted from the last settlement, if there was one.
-    fn group_due(tick: u64) -> Option<u64> {
+    fn group_due(&self, tick: u64) -> Option<usize> {
         let since = TICKS_PER_SETTLEMENT - Self::ticks_to_settlement(tick);
         let is_due = since > 0 && since.is_multiple_of(TICKS_PER_GROUP) && since <= tick;
-        is_due.then_some(since / TICKS_PER_GROUP)
+        let group = is_due.then(|| (since / TICKS_PER_GROUP - 1) as usize);
+        group.filter(|_| self.is_rush(tick - since))
     }
 
     /// Whether so many firms were founded at this tick that they open in groups.
@@ -2441,6 +2440,17 @@ mod supplier_index_tests {
             economy.firms = firms(FOUNDERS_AT_ONCE as u64 + 1);
             assert!(economy.is_rush(0));
             assert!(!economy.is_rush(250), "they were there before");
+            // The first of them open some ticks after they were founded, if the place suits them.
+            assert_eq!(economy.group_due(246), None);
+            let (group, founded) = (TICKS_PER_GROUP, TICKS_PER_SETTLEMENT - BEFORE_MONTH_ENDS);
+            economy.firms = (1..=FOUNDERS_AT_ONCE as u64 + 1)
+                .map(|n| Firm::forming(FirmNumber::new(n), 0, FirmKind::RetailLocal, founded))
+                .collect();
+            for (after, due) in [(0, None), (1, None), (group, Some(0)), (3 * group, Some(2))] {
+                assert_eq!(economy.group_due(founded + after), due);
+            }
+            assert!(economy.asks_about_places(founded + group));
+            assert!(!economy.asks_about_places(founded + 1));
         });
     }
 

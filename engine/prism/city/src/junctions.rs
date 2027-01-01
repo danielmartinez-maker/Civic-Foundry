@@ -6,7 +6,6 @@
 use std::cmp::Ordering;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
 
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::compat::city_save::{
@@ -115,9 +114,6 @@ impl From<InvalidTiming> for InvalidJunctions {
         Self
     }
 }
-
-/// How many junctions are one part of the work.
-const JUNCTIONS_AT_ONCE: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlRefusal {
@@ -614,7 +610,8 @@ impl Junctions {
                 return Vec::new();
             };
             let outcome = self.release(network, junction, &mut queues, tick, elapsed, open_share);
-            self.apply(cell, queues, outcome);
+            let new = self.apply(cell, queues, outcome);
+            self.credits.extend(new);
             if !self.released.contains_key(&cell) {
                 return Vec::new();
             }
@@ -639,11 +636,10 @@ impl Junctions {
         if waiting.is_empty() {
             return Outcome::default();
         }
-        let credit = |&(at, _): &(usize, Turn)| {
-            let credit = self.credits.get(&queues[at].0);
-            (credit.copied().unwrap_or_default(), false)
-        };
-        let credits = waiting.iter().map(credit).collect();
+        let place = |(at, _): &(usize, Turn)| self.credits.find(&queues[*at].0);
+        let places: Vec<_> = waiting.iter().map(place).collect();
+        let credit = |place: &Option<_>| (place.map_or(0.0, |it| *self.credits.at(it)), false);
+        let credits = places.iter().map(credit).collect();
         let mut gate = Gate {
             queues,
             credits,
@@ -717,25 +713,40 @@ impl Junctions {
             ..
         } = gate;
         released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
+        let (mut known, mut new_credits) = (Vec::with_capacity(places.len()), Vec::new());
         // The others keep what they have, if anything.
-        let credits = waiting.iter().zip(credits).filter(|it| it.1.1);
-        let credits = credits.map(|((at, _), credit)| (queues[*at].0, credit.0));
-        let credits = credits.collect();
+        for (row, (credit, _)) in credits.into_iter().enumerate().filter(|it| it.1.1) {
+            match places[row] {
+                Some(place) => known.push((place, credit)),
+                None => new_credits.push((queues[waiting[row].0].0, credit)),
+            }
+        }
         queues.retain(|it| !it.1.is_empty());
-        Outcome { released, credits }
+        Outcome {
+            released,
+            credits: known,
+            new_credits,
+        }
     }
 
-    /// Notes what happened at a junction, and puts back those who still wait.
-    fn apply(&mut self, cell: usize, queues: Vec<(TurnCells, Vec<Queued>)>, outcome: Outcome) {
+    /// Notes what happened at a junction, and puts back those who still wait. Returns the credit
+    /// of turns that had none, which would change where that of others is.
+    fn apply(
+        &mut self,
+        cell: usize,
+        queues: Vec<(TurnCells, Vec<Queued>)>,
+        outcome: Outcome,
+    ) -> Vec<(TurnCells, f64)> {
         if !queues.is_empty() {
             self.queues.insert(cell, queues);
         }
-        for (turn, credit) in outcome.credits {
-            *self.credits.get_or_default(turn) = credit;
+        for (place, credit) in outcome.credits {
+            *self.credits.at_mut(place) = credit;
         }
         if !outcome.released.is_empty() {
             self.released.insert(cell, outcome.released);
         }
+        outcome.new_credits
     }
 
     /// For how many ticks nobody was let through a junction, or `None` if that was done in this
@@ -766,21 +777,15 @@ impl Junctions {
                 work.push((junction, elapsed, queues));
             }
         }
-        let parts: Vec<_> = work.chunks_mut(JUNCTIONS_AT_ONCE).map(Mutex::new).collect();
-        let release = |(): &mut (), at: usize| {
-            // Nobody else has this part, so the lock is only to say so.
-            let mut part = parts[at].lock().unwrap_or_else(PoisonError::into_inner);
-            let release = |(junction, elapsed, queues): &mut (usize, f64, Vec<_>)| {
-                self.release(network, *junction, queues, tick, *elapsed, &open_share)
-            };
-            part.iter_mut().map(release).collect::<Vec<_>>()
+        let release = |_: usize, (junction, elapsed, queues): &mut (usize, f64, Vec<_>)| {
+            Some(self.release(network, *junction, queues, tick, *elapsed, &open_share))
         };
-        let outcomes = cores.map(parts.len(), || (), release);
-        drop(parts);
-        for ((junction, _, queues), outcome) in work.into_iter().zip(outcomes.into_iter().flatten())
-        {
-            self.apply(network.junctions()[junction].cell, queues, outcome);
+        let outcomes = cores.change(&mut work, release);
+        let mut new = Vec::new();
+        for ((junction, _, queues), outcome) in work.into_iter().zip(outcomes) {
+            new.extend(self.apply(network.junctions()[junction].cell, queues, outcome));
         }
+        self.credits.extend(new);
     }
 }
 
@@ -790,7 +795,9 @@ struct Outcome {
     /// In the order of their names.
     released: Vec<Released>,
     /// What the turns have left.
-    credits: Vec<(TurnCells, f64)>,
+    credits: Vec<((usize, usize), f64)>,
+    /// The same of those that had nothing yet.
+    new_credits: Vec<(TurnCells, f64)>,
 }
 
 /// A junction while it lets vehicles through.

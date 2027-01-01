@@ -83,21 +83,27 @@ impl TrafficReport {
         let (mut volume, mut speed, mut congestion) = (0.0, 0.0, 0.0);
         // Those that tie stay in that order.
         let mut worst: Vec<usize> = Vec::with_capacity(BOTTLENECKS + 1);
+        // What the last of them costs, if there are enough.
+        let mut least = f64::NEG_INFINITY;
         for &way in network.ways_by_ends() {
             let street = &streets[way];
             let weight = street.weighted_vehicles;
             volume += weight;
             speed += street.cells_per_second * weight;
-            congestion += street.weighted_congestion();
             let cost = street.weighted_congestion();
+            congestion += cost;
+            if weight <= 0.0 || cost <= least {
+                continue;
+            }
             let is_worse = |&other: &usize| {
                 let other = streets[other].weighted_congestion();
                 other.total_cmp(&cost).is_ge()
             };
             let place = worst.partition_point(is_worse);
-            if weight > 0.0 && place < BOTTLENECKS {
-                worst.insert(place, way);
-                worst.truncate(BOTTLENECKS);
+            worst.insert(place, way);
+            worst.truncate(BOTTLENECKS);
+            if let Some(&last) = worst.get(BOTTLENECKS - 1) {
+                least = streets[last].weighted_congestion();
             }
         }
         let average = |sum: f64| if volume == 0.0 { 0.0 } else { sum / volume };

@@ -1603,7 +1603,7 @@ impl City {
         let mut loads = field_services.responders().loads(&network);
         add_loads(&mut loads, &transit.loads(&network));
         add_loads(&mut loads, &economy.loads(&network));
-        traffic.refresh(&network, &loads);
+        traffic.refresh(&network, &loads, &Workers::default());
         let access = by_cell(saved.access, grid);
         let needs = by_cell(saved.needs, grid);
         let public_homes = PublicHomes::load(saved.public_homes, &world, |cell| {
@@ -2628,7 +2628,7 @@ impl City {
         let width = grid.width;
         let obstructions = &self.obstructions;
         let network = &self.network;
-        let localities = if Economy::asks_about_places(tick) {
+        let localities = if self.economy.asks_about_places(tick) {
             self.localities(input.person_accessibility)
         } else {
             HashMap::new()

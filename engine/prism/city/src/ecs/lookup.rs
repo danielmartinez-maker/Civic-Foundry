@@ -51,8 +51,9 @@ impl<K: Eq + Hash, V> Lookup<K, V> {
         hash as usize & (self.parts.len() - 1)
     }
 
-    /// The part and the position in it.
-    fn find(&self, key: &K) -> Option<(usize, usize)> {
+    /// The part and the position in it. It is the same until something is removed, or more than a
+    /// key that is there already is added.
+    pub(crate) fn find(&self, key: &K) -> Option<(usize, usize)> {
         if self.count == 0 {
             return None;
         }
@@ -66,6 +67,10 @@ impl<K: Eq + Hash, V> Lookup<K, V> {
         Some(&self.parts[part][at].1)
     }
 
+    pub(crate) fn at(&self, (part, at): (usize, usize)) -> &V {
+        &self.parts[part][at].1
+    }
+
     pub fn contains_key(&self, key: &K) -> bool {
         self.find(key).is_some()
     }
@@ -76,6 +81,11 @@ impl<K: Clone + Eq + Hash, V: Clone> Lookup<K, V> {
     pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
         let (part, at) = self.find(key)?;
         Some(&mut Arc::make_mut(&mut self.parts[part])[at].1)
+    }
+
+    /// See `find`.
+    pub(crate) fn at_mut(&mut self, (part, at): (usize, usize)) -> &mut V {
+        &mut Arc::make_mut(&mut self.parts[part])[at].1
     }
 
     /// For a change of what is there, or of a default if nothing is.
@@ -150,12 +160,18 @@ impl<K: Eq + Hash, V: PartialEq> PartialEq for Lookup<K, V> {
     }
 }
 
+impl<K: Clone + Eq + Hash, V: Clone> Extend<(K, V)> for Lookup<K, V> {
+    fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, entries: I) {
+        for (key, value) in entries {
+            self.insert(key, value);
+        }
+    }
+}
+
 impl<K: Clone + Eq + Hash, V: Clone> FromIterator<(K, V)> for Lookup<K, V> {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(entries: I) -> Self {
         let mut lookup = Self::default();
-        for (key, value) in entries {
-            lookup.insert(key, value);
-        }
+        lookup.extend(entries);
         lookup
     }
 }

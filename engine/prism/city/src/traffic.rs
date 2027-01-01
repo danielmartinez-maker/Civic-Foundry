@@ -331,7 +331,7 @@ impl Traffic {
             traffic.vehicles.push(vehicle);
         }
         traffic.vehicles.sort_by(|a, b| compare_ids(&a.id, &b.id));
-        traffic.refresh(network, &[]);
+        traffic.refresh(network, &[], &Workers::default());
         Ok(traffic)
     }
 
@@ -426,8 +426,8 @@ impl Traffic {
         // or rejoin the queue when a way opens.
         let ways = 0..network.carriageways().len();
         let is_any_closed = ways.into_iter().any(|way| around.closed_to_cars(way));
-        let trouble = |vehicle: &Vehicle| {
-            if !vehicle.is_queued {
+        let trouble = |index: usize, vehicle: &mut Vehicle| {
+            let trouble = if !vehicle.is_queued {
                 None
             } else if !junctions.holds(&vehicle.id) {
                 Some(Trouble::Lost)
@@ -436,39 +436,43 @@ impl Traffic {
                 around.closed_to_cars(next).then_some(Trouble::Closed)
             } else {
                 None
+            };
+            if trouble.is_none() {
+                vehicle.delay += u64::from(vehicle.is_queued);
             }
+            trouble.map(|it| (index, it))
         };
-        let trouble = around.cores.each(&self.vehicles, trouble);
+        let trouble = around.cores.change(&mut self.vehicles, trouble);
         let mut lost = Vec::new();
-        for (index, trouble) in trouble.into_iter().enumerate() {
+        for (index, trouble) in trouble {
             let vehicle = &mut self.vehicles[index];
             match trouble {
                 // Ends the trip, as the junction does not know it.
-                Some(Trouble::Lost) => lost.push(index),
-                Some(Trouble::Closed) => {
+                Trouble::Lost => lost.push(index),
+                Trouble::Closed => {
                     junctions.remove(&vehicle.id);
                     vehicle.is_queued = false;
                 }
-                None => vehicle.delay += u64::from(vehicle.is_queued),
             }
         }
         for vehicle in self.take(lost) {
             self.fail(vehicle, tick);
         }
         let mut tolls = self.pass_junctions(network, junctions, tick, around);
-        self.refresh(network, around.loads);
+        self.refresh(network, around.loads, around.cores);
         if tick.is_multiple_of(EPOCH_TICKS) {
             self.epoch += 1;
         }
 
-        let mut arrived = Vec::new();
-        for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
+        // Most only move on a little, and that changes nothing for others.
+        let streets = &self.streets;
+        let drive = |index: usize, vehicle: &mut Vehicle| {
             if vehicle.is_queued {
-                continue;
+                return None;
             }
             let way = vehicle.way(network);
             let to = network.carriageways()[way].to;
-            let ticks = self.streets[way].ticks;
+            let ticks = streets[way].ticks;
             // Those already past the middle clear the junction.
             let middle = ticks / 2.0;
             if vehicle.progress < middle
@@ -476,12 +480,22 @@ impl Traffic {
                 && around.crossings.contains(&to)
             {
                 vehicle.delay += 1;
-                continue;
+                return None;
             }
             vehicle.progress += 1.0;
             if vehicle.progress + TOLERANCE < ticks {
-                continue;
+                return None;
             }
+            Some(index)
+        };
+        let at_the_end = around.cores.change(&mut self.vehicles, drive);
+
+        let mut arrived = Vec::new();
+        for index in at_the_end {
+            let vehicle = &mut self.vehicles[index];
+            let way = vehicle.way(network);
+            let to = network.carriageways()[way].to;
+            let ticks = self.streets[way].ticks;
             let Some(&next) = vehicle.cells.get(vehicle.at + 2) else {
                 tolls += around.toll(way, vehicle);
                 arrived.push(index);
@@ -558,20 +572,16 @@ impl Traffic {
     }
 
     /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
-    pub fn refresh(&mut self, network: &Network, loads: &[f64]) {
+    pub fn refresh(&mut self, network: &Network, loads: &[f64], cores: &Workers) {
         self.ways = Ways::default();
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
             weights[vehicle.way(network)] += vehicle.trip.weight;
         }
-        self.streets = weights
-            .into_iter()
-            .enumerate()
-            .map(|(way, weight)| {
-                let load = loads.get(way).copied().unwrap_or(0.0);
-                Congestion::of(network.road_kind(way), weight + f64::max(0.0, load))
-            })
-            .collect();
+        self.streets = cores.numbers(weights.len(), |way| {
+            let load = loads.get(way).copied().unwrap_or(0.0);
+            Congestion::of(network.road_kind(way), weights[way] + f64::max(0.0, load))
+        });
     }
 
     /// Tells a planner about all cars on their way. Returns where they are and their plans,
