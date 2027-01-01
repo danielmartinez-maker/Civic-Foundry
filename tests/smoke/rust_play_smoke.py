@@ -12,7 +12,9 @@ from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_construction_openings_smoke import check as check_construction_openings
+from rust_detention_smoke import check as check_detention
 from rust_game import ROOT, open_game
+from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 
@@ -3620,6 +3622,8 @@ def main() -> None:
     check_campaign()
     check_term_charter()
     check_referendum()
+    for size in ((1600, 1000), (1024, 650)):
+        check_council_bond_vote(*size)
     check_grants()
     check_petitions()
     check_protests()
@@ -3675,6 +3679,7 @@ def main() -> None:
     check_inspections()
     for size in [(1600, 1000), (1024, 650)]:
         check_construction_openings(*size)
+        check_detention(*size)
         check_road_appropriation(*size)
     check_heritage()
     check_rescue()

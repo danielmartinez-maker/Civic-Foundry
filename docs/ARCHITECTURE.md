@@ -66,13 +66,14 @@ If a name below is not enough, its file starts with a sentence about what it doe
 
 | What | Owner | More |
 | --- | --- | --- |
-| Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md) |
+| Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md), [detention preview](UTL01_STORMWATER_DETENTION.md) |
 | Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md), [school districts](EDU01_SCHOOL_DISTRICTS.md) |
 | Buildings, their identity, wear and state | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs` | [Abandoned](URB06_ABANDONED.md) |
 | Construction openings desk | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md) |
+| Contractor dispatch and crew releases | Read-only projection from `ConstructionLoans` reservations. The auction supplies the bid project; finance uses its same crew demand calculation. Crew releases do not change physical occupancy. | [Crew dispatch](BLD01_CREW_DISPATCH.md) |
 | Which buildings, goods, trades and sectors there are | `Definitions` in `city/src/definitions.rs` | [Mods](MOD07_MODS.md) |
 | What facilities, streets and vehicles cost and can do | `Numbers` in `city/src/numbers.rs` | [Mods](MOD07_MODS.md) |
 | Who may build what, and developers' money | `Developers` in `city/src/developers.rs` | [Competition](REA06_DEVELOPMENT_COMPETITION.md) |
@@ -194,6 +195,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
 | Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
+| Binding bond motion | Elections stores a single optional poll record in a defeated term; seats and result derive from actual election/poll counts. Loan approval remains in the ordinary bond offer. | [Council bond votes](POL03_COUNCIL_BOND_VOTES.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |

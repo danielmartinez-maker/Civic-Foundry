@@ -88,6 +88,8 @@ Every 24 months, adults vote for or against the mayor. After a defeat, the counc
 
 In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
 
+In the City panel, after a lost election, the [council bond motion](docs/POL03_COUNCIL_BOND_VOTES.md) can authorize borrowing subject to existing lenders and financial rules.
+
 ## Heat waves
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
@@ -99,6 +101,10 @@ In some years it hardly rains for months, and water plants make less: at small s
 ## Storms
 
 In some autumns and winters, a storm breaks worn power stations and water plants and throws trees onto streets. Players hear of it before, and can overhaul what is worn or pay for crews that stand by. See [Storms](docs/RSK01_STORMS.md).
+
+## Stormwater detention preview
+
+Inspect a dry tile and open City → Stormwater detention. Compare the same storm with no basin and with your proposed storage. The report shows how much runoff the basin can hold and what still reaches the outlet. It does not build anything or change the save. See [Stormwater detention](docs/UTL01_STORMWATER_DETENTION.md).
 
 ## Floods
 
@@ -243,6 +249,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
 - Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
 - Buildings: **construction openings**. See which sites open next, how many residents and jobs they can hold and whether their loan has a different milestone. Open City → Inspections → Inspect construction openings. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
+- Buildings: **contractor dispatch calendar**. See when one contractor can supply a whole crew booking and why free crews can still be unavailable for a particular bid. Open Housing → Contractor dispatch calendar, or the parcel Inspector → Construction crew fit. See [Crew dispatch](docs/BLD01_CREW_DISPATCH.md).
 - Law: **inspections** — inspectors look at private buildings and make owners repair those that are run down, or pay a fine. See [Inspections of buildings](docs/LAW04_INSPECTIONS.md).
 - Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
