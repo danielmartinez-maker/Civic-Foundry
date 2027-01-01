@@ -82,7 +82,7 @@ impl Routing {
                 }
                 is_same
             }
-            times => {
+            times @ Times::Saved(_) | times @ Times::Seen(..) => {
                 let now = Times::Seen(network.clone(), seen.collect());
                 let is_same = times.saved() == now.saved();
                 *times = now;

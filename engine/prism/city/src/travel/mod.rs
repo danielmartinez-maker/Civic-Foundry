@@ -395,7 +395,7 @@ impl Ways {
                 let possible = choices.iter().copied().filter(|choice| match choice.way {
                     Way::Car => can_drive,
                     Way::Transit(at) => can_ride(at),
-                    _ => true,
+                    Way::Walk | Way::Cycle | Way::Unmet => true,
                 });
                 split(possible.collect(), people)
             };
@@ -948,7 +948,7 @@ impl Travel {
             let route = match mode {
                 TravelMode::Walk => ways.walk.as_ref(),
                 TravelMode::Cycle => ways.cycle.as_ref(),
-                _ => None,
+                TravelMode::Car | TravelMode::Transit | TravelMode::Unmet => None,
             };
             if let Some(route) = route {
                 let journey = StreetJourney {

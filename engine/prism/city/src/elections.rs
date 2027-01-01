@@ -72,7 +72,10 @@ pub fn turnout(band: Band, kind: HouseholdKind, approval: f64) -> f64 {
     let usual = match kind {
         HouseholdKind::YoungSingle => 0.3,
         HouseholdKind::SeniorCouple | HouseholdKind::SeniorSingle => 0.6,
-        _ => 0.45,
+        HouseholdKind::Couple
+        | HouseholdKind::Family
+        | HouseholdKind::Single
+        | HouseholdKind::SingleParent => 0.45,
     };
     let by_band = match band {
         Band::Lower => -0.05,

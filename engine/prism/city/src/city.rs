@@ -505,7 +505,15 @@ impl From<P2AError> for CityError {
     fn from(error: P2AError) -> Self {
         match error {
             P2AError::UnsupportedSaveFormat { .. } => Self::Newer,
-            _ => Self::Save,
+            P2AError::Decode { .. }
+            | P2AError::UnsupportedSchema { .. }
+            | P2AError::UnsupportedSourceVersion { .. }
+            | P2AError::InvalidSaveMarkers { .. }
+            | P2AError::WorldValidation { .. }
+            | P2AError::CadastreValidation { .. }
+            | P2AError::Geometry { .. }
+            | P2AError::MutationRejected { .. }
+            | P2AError::ParityMismatch { .. } => Self::Save,
         }
     }
 }
@@ -1420,7 +1428,11 @@ impl City {
             let vehicle = vehicles.iter().find(|it| it.id == name)?;
             let route = match vehicle.state {
                 SavedDuty::Returning => &vehicle.return_edge_ids,
-                _ => &vehicle.edge_ids,
+                SavedDuty::Idle
+                | SavedDuty::Outbound
+                | SavedDuty::Servicing
+                | SavedDuty::Recovering
+                | SavedDuty::Unavailable => &vehicle.edge_ids,
             };
             Some(
                 route

@@ -136,7 +136,7 @@ impl Utility {
                 self.source.operating_cost() + batteries::OPERATING_COST
             }
             UtilityKind::Power => self.source.operating_cost(),
-            kind => kind.operating_cost(),
+            kind @ UtilityKind::Water | kind @ UtilityKind::Landfill => kind.operating_cost(),
         }
     }
 

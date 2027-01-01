@@ -352,7 +352,7 @@ impl TransitMap {
             let steps = steps.filter(|step| step.kind == StepKind::Board);
             steps.filter_map(|step| match self.node(step.to) {
                 Node::Platform { line, .. } => Some((line, step.to)),
-                _ => None,
+                Node::Junction(_) | Node::Stop(_) => None,
             })
         };
         let arrivals: Vec<_> = boards(stop)

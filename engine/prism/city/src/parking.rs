@@ -665,7 +665,7 @@ fn usual_rule(definition: &Definition) -> CurbRule {
         }
         ZoneKind::Industrial => CurbRule::TimeLimited,
         ZoneKind::Residential if definition.intensity == Intensity::High => CurbRule::Permit,
-        _ => CurbRule::None,
+        ZoneKind::Residential | ZoneKind::Commercial => CurbRule::None,
     }
 }
 
@@ -674,7 +674,7 @@ fn curb_price(rule: CurbRule, intensity: Intensity) -> f64 {
         CurbRule::Metered if intensity == Intensity::High => 3.0,
         CurbRule::Metered => 1.5,
         CurbRule::Permit => 0.5,
-        _ => 0.0,
+        CurbRule::Loading | CurbRule::NoParking | CurbRule::None | CurbRule::TimeLimited => 0.0,
     }
 }
 

@@ -50,9 +50,11 @@ impl Chronicle {
         let order = |it: &SavedEvent| (it.tick, it.happening);
         let firsts = events.iter().map(|it| it.happening);
         let firsts: Vec<_> = firsts.filter(|it| is_first(*it)).collect();
-        let is_known = |it: &Happening| match it {
-            Happening::Residents { people } => SIZES.contains(people),
-            _ => true,
+        let is_known = |it: &Happening| {
+            let Happening::Residents { people } = it else {
+                return true;
+            };
+            SIZES.contains(people)
         };
         let are_events = events.len() <= MOST_EVENTS
             && events.is_sorted_by(|a, b| order(a) < order(b))
@@ -117,9 +119,11 @@ impl Chronicle {
     /// Writes down the size of the city if it never was that large. A city that grew past
     /// several sizes at once gets only the last.
     pub(crate) fn measure(&mut self, tick: u64, people: f64) {
-        let known = self.events.iter().filter_map(|it| match it.1 {
-            Happening::Residents { people } => Some(people),
-            _ => None,
+        let known = self.events.iter().filter_map(|it| {
+            let Happening::Residents { people } = it.1 else {
+                return None;
+            };
+            Some(people)
         });
         let known = known.max().unwrap_or(0);
         let reached = SIZES.into_iter().rfind(|it| f64::from(*it) <= people);

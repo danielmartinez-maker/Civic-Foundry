@@ -193,7 +193,7 @@ impl Emergencies {
                 }
                 let factor = match kind {
                     EmergencyKind::Fire => 0.5 + 1.5 * risk.score,
-                    _ => 1.0,
+                    EmergencyKind::Police | EmergencyKind::Medical => 1.0,
                 };
                 let chance = f64::min(0.4, exposure * 0.02 * factor);
                 if self.random.next_f64() < chance {

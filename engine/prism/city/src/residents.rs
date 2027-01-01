@@ -30,7 +30,7 @@ fn can_get(household: &Household, offer: &Offer) -> bool {
                 offer.tenure == Tenure::Renter && offer.affordability(household.band) > 0.0;
             is_fair && from != offer.address
         }
-        _ => true,
+        Place::Home(_) | Place::Searching { .. } => true,
     }
 }
 

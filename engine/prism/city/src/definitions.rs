@@ -426,7 +426,9 @@ fn check_trade(it: &TradeFile) -> Result<(), ModError> {
     let (uses, makes) = match it.kind {
         FirmKind::RetailLocal => (true, false),
         FirmKind::Office => (false, false),
-        _ => (true, true),
+        FirmKind::WholesaleLogistics
+        | FirmKind::LightManufacturing
+        | FirmKind::AssemblyManufacturing => (true, true),
     };
     let is_right = |flow: &Option<FlowFile>, is_needed: bool| match flow {
         Some(it) => is_needed && (0.1..=100.0).contains(&it.units),

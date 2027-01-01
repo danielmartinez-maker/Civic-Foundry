@@ -262,7 +262,7 @@ impl FieldServices {
         let Crash { severity, site } = crash;
         let kind = match severity.call() {
             CallKind::Police => EmergencyKind::Police,
-            _ => EmergencyKind::Medical,
+            CallKind::Fire | CallKind::Medical | CallKind::Garbage => EmergencyKind::Medical,
         };
         let [x, y] = position(grid, site.anchor);
         let distance = |cell: usize| {

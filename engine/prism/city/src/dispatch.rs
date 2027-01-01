@@ -152,7 +152,7 @@ fn ready(
 ) -> Vec<Ready> {
     let own = match call.kind {
         CallKind::Fire => districts[call.building],
-        _ => None,
+        CallKind::Police | CallKind::Medical | CallKind::Garbage => None,
     };
     let is_open_to_all =
         call.severity >= URGENT || call.waited(tick) >= LONGEST_WAIT_FOR_OWN_DISTRICT;

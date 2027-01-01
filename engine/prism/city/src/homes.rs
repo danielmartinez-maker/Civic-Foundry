@@ -505,7 +505,7 @@ impl Market {
                 },
                 held_back: match tenure {
                     Tenure::Renter if !is_public => quote.asking_rent - rent,
-                    _ => 0.0,
+                    Tenure::Renter | Tenure::Owner => 0.0,
                 },
                 quality: quote.quality.score(),
                 is_public,

@@ -825,7 +825,7 @@ impl Crash {
             traversal_penalty_ticks: delay,
             required_response: match self.severity.call() {
                 CallKind::Police => NeededHelp::Police,
-                _ => NeededHelp::Medical,
+                CallKind::Fire | CallKind::Medical | CallKind::Garbage => NeededHelp::Medical,
             },
         }
     }

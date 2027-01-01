@@ -452,7 +452,10 @@ impl Settlers {
         let age = match kind {
             HouseholdKind::YoungSingle => Age::Youth,
             HouseholdKind::SeniorSingle | HouseholdKind::SeniorCouple => Age::Senior,
-            _ => Age::Adult,
+            HouseholdKind::Couple
+            | HouseholdKind::Family
+            | HouseholdKind::Single
+            | HouseholdKind::SingleParent => Age::Adult,
         };
         let people = &mut self.people;
         let first = people.next_person;

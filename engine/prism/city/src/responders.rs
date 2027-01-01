@@ -520,7 +520,7 @@ impl Responders {
                         events.extend(vehicle.finish_way(services, calls));
                     }
                 }
-                _ => {}
+                SavedDuty::Idle | SavedDuty::Unavailable => {}
             }
         }
         events

@@ -106,7 +106,7 @@ impl Zoning {
         match self {
             Self::Apartments => "R5",
             Self::Mixed => "MU4",
-            _ => self.kind().name(),
+            Self::Residential | Self::Commercial | Self::Industrial => self.kind().name(),
         }
     }
 

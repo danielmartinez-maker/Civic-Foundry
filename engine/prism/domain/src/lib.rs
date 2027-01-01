@@ -1,3 +1,5 @@
+// A new kind of something must be considered in every rule.
+#![deny(clippy::wildcard_enum_match_arm)]
 #![forbid(unsafe_code)]
 
 pub mod advertising;

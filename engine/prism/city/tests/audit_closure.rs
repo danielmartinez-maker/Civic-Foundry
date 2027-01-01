@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops where something is missing")]
+
 use prism_city::{
     city::City,
     junctions::Junctions,

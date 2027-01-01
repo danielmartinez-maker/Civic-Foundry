@@ -327,7 +327,7 @@ impl ReceivingWindow {
         match self {
             Self::Early if phase >= 25 => 50 - phase,
             Self::Late if phase < 25 => 25 - phase,
-            _ => 0,
+            Self::Anytime | Self::Early | Self::Late => 0,
         }
     }
 

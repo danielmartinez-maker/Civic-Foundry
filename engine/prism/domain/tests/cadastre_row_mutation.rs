@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops where something is missing")]
+
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::types::{
     CadastralSnapshot, Easement, EasementKind, Parcel, ParcelEdge, ParcelEdgeKind,

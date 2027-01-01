@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, reason = "a test stops where something is missing")]
+
 use prism_domain::cadastre::commands::CadastralCommand;
 use prism_domain::cadastre::types::WorldPoint;
 use prism_domain::canonical::hash::prism_canonical_hash_v1;

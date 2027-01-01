@@ -1,5 +1,7 @@
 //! A whole city: its world, and the systems that run on it.
 
+// A new kind of something must be considered in every rule.
+#![deny(clippy::wildcard_enum_match_arm)]
 pub mod advertising;
 pub mod air;
 pub mod appeals;

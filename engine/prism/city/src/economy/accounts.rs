@@ -232,7 +232,10 @@ impl Ledger {
         let balances = &mut self.balances;
         *match firm.kind {
             FirmKind::RetailLocal => &mut balances.households,
-            _ => &mut balances.region,
+            FirmKind::WholesaleLogistics
+            | FirmKind::LightManufacturing
+            | FirmKind::AssemblyManufacturing
+            | FirmKind::Office => &mut balances.region,
         } -= lines.revenue;
         balances.region += lines.inputs + lines.logistics + lines.capex;
         balances.households += lines.payroll;
