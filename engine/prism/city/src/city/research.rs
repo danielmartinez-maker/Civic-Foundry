@@ -146,6 +146,54 @@ mod tests {
         assert!((boost(loaded.research().knowledge()) - 1.004).abs() < 1e-12);
     }
 
+    #[test]
+    fn completed_clinical_review_survives_facility_closure() {
+        let city = with_college();
+        let mut draft = serde_json::to_value(city.saved()).unwrap();
+        let record = serde_json::json!({"tick": 1, "cases": 12});
+        draft["research"] = serde_json::json!({
+            "knowledge": 0.2,
+            "clinicalStudy": record,
+        });
+        let mut restored = City::load(draft.to_string().as_bytes()).unwrap();
+        let college = restored.training().college().unwrap().cell;
+        restored.clear(college).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.saved()).unwrap()["research"]["clinicalStudy"],
+            record,
+            "a completed review is city history, not a live hospital or college reference"
+        );
+        for _ in 0..1_000 {
+            restored.research.pass_month();
+        }
+        assert_eq!(restored.research().knowledge(), 0.0);
+        assert_eq!(
+            serde_json::to_value(restored.saved()).unwrap()["research"]["clinicalStudy"],
+            record,
+            "review history does not introduce a new permanent knowledge floor"
+        );
+        assert_eq!(save(&City::load(&save(&restored)).unwrap()), save(&restored));
+    }
+
+    #[test]
+    fn malformed_clinical_reviews_refuse_the_whole_city() {
+        let city = with_college();
+        let base = serde_json::to_value(city.saved()).unwrap();
+        for record in [
+            serde_json::json!({"tick": 0, "cases": 12}),
+            serde_json::json!({"tick": city.tick + 1, "cases": 12}),
+            serde_json::json!({"tick": 1, "cases": 0}),
+            serde_json::json!({"tick": 1, "cases": 21}),
+            serde_json::json!({"tick": 1, "cases": 2.5}),
+            serde_json::json!({"tick": 1, "cases": 12, "hospital": 0}),
+            serde_json::json!(null),
+        ] {
+            let mut draft = base.clone();
+            draft["research"] = serde_json::json!({"knowledge": 0.2, "clinicalStudy": record});
+            assert!(City::load(draft.to_string().as_bytes()).is_err(), "{draft}");
+        }
+    }
+
     fn known_city(knowledge: f64) -> City {
         let mut city = with_college();
         pass(&mut city, 1);
