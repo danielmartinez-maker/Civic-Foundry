@@ -64,6 +64,10 @@ Terrain inspection reports the actual upper soil material, in-place volume, grou
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
 
+## Municipal utility corridors
+
+Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md).
+
 ## Road tolls
 
 Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month. Tolls can also follow traffic: half on quiet streets, and twice as much on busy ones. See [Tolls that follow traffic](docs/TRN05_BUSY_TOLLS.md).

@@ -220,6 +220,7 @@ impl App {
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
+            html += &parcel::utility_corridor(&self.city, at);
             html += &closed("subdivision-survey", "Subdivision survey");
             let own = escape(own);
             html += &format!(r#"<section data-parcel-inspection="{own}" hidden></section>"#);
@@ -585,7 +586,29 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name == "review-assessment" {
+        if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
+            let Some(expected) = button.get_attribute("data-parcel") else {
+                return;
+            };
+            let result = if name == "reserve-utility-corridor" {
+                self.city
+                    .reserve_utility_corridor(at, &expected)
+                    .map(|()| "Municipal utility corridor reserved.".to_owned())
+            } else {
+                self.city
+                    .release_utility_corridor(at, &expected)
+                    .map(|()| "Municipal utility corridor released.".to_owned())
+            }
+            .map_err(|reason| parcel::corridor_refusal(reason).to_owned());
+            let focus = &["#utility-corridor-heading"];
+            if result.is_ok() {
+                self.after_edit(result, focus);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(focus);
+            }
+        } else if name == "review-assessment" {
             let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
                 .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
             if result.is_ok() {

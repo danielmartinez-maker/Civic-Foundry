@@ -417,3 +417,59 @@ pub fn subdivision(city: &City, cell: usize) -> String {
         r#"<details data-testid="subdivision-survey"><summary>Subdivision survey</summary>{result}<p>Planning estimate only. Compares two centerline cuts; it does not issue permits, check building envelopes, or change parcel boundaries or ownership.</p></details>"#
     )
 }
+
+/// Administrative whole-parcel utility reserve, distinct from other easement types.
+pub fn utility_corridor(city: &City, cell: usize) -> String {
+    let Some(parcel) = city.parcel_at(cell) else {
+        return String::new();
+    };
+    let (status, control) = if let Some(right) = city.utility_corridor_at(cell) {
+        let Some(id) = right.parcel_ids.first() else {
+            return String::new();
+        };
+        (
+            format!(
+                "Reserved for utilities: parcel {}. No new buildings, roads, rezoning or subdivision until released.",
+                escape(id)
+            ),
+            format!(
+                r#"<button type="button" class="action-btn" data-testid="release-utility-corridor" data-parcel="{}">Release municipal corridor</button>"#,
+                escape(id)
+            ),
+        )
+    } else {
+        let reason = city.can_reserve_utility_corridor(cell, &parcel.id);
+        (
+            match reason {
+                Ok(()) => "No municipal corridor. This vacant municipal parcel can be reserved."
+                    .to_owned(),
+                Err(reason) => format!("No municipal corridor. {}", corridor_refusal(reason)),
+            },
+            if reason.is_ok() {
+                format!(
+                    r#"<button type="button" class="action-btn" data-testid="reserve-utility-corridor" data-parcel="{}">Reserve utility corridor</button>"#,
+                    escape(&parcel.id)
+                )
+            } else {
+                String::new()
+            },
+        )
+    };
+    format!(
+        r#"<section data-testid="utility-corridor" class="panel-section"><h3 id="utility-corridor-heading" tabindex="-1">Utility corridor</h3><p>{status}</p><p class="legend">Reserve the whole existing parcel for future utilities. No pipes, ownership transfer or construction cost. Other easements cannot be removed here.</p>{control}</section>"#
+    )
+}
+
+pub fn corridor_refusal(reason: prism_city::city::utility_corridors::Refusal) -> &'static str {
+    use prism_city::city::utility_corridors::Refusal;
+    match reason {
+        Refusal::NoParcel => "Select a surveyed parcel.",
+        Refusal::Changed => "The parcel has changed. Review the current survey.",
+        Refusal::Owned => "Private titles cannot be reserved here.",
+        Refusal::Occupied => "The parcel must be entirely vacant and zoned.",
+        Refusal::ExistingRights => "Existing parcel rights must be resolved first.",
+        Refusal::NotZoned => "A surveyed parcel with a valid zoning district is required.",
+        Refusal::Geometry => "The parcel cannot contain the proposed corridor.",
+        Refusal::NoCorridor => "There is no municipal utility corridor to release.",
+    }
+}

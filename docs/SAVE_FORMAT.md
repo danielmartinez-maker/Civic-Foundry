@@ -1289,6 +1289,8 @@ Housing follows the same progressive rule at the V7 link. Saves before V7 carry 
 
 ## Derived and non-persisted state
 
+Municipal utility corridors use the existing easement record in `urbanFabric.easements`, with kind `utility`, a reserved `easement:municipal-utility-corridor:<parcel-id>` identifier, exactly one known vacant unowned parcel, and a validated two-point anchor inside it. The city refuses contradictory reserved records and builds protection from the survey at load; there is no new save field or version. Older utility easements keep their existing meaning and cannot be released through the new municipal control.
+
 The [stormwater detention preview](UTL01_STORMWATER_DETENTION.md) reads the current ground, drainage and seal mask. A proposal, its result, and the chosen capacity are not city state. There is no save field, migration or replay command.
 
 V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
