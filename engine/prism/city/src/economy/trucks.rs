@@ -2,8 +2,8 @@
 
 use crate::Invalid;
 use prism_domain::economy::{
-    Commodity, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks, TruckStatus,
-    WarehouseAdmission,
+    Commodity, DispatchOrdering, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks,
+    TruckStatus, WarehouseAdmission,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
@@ -68,6 +68,7 @@ pub struct Ending {
 pub struct Trucks {
     pub(super) receiving_window: ReceivingWindow,
     pub(super) warehouse_admission: WarehouseAdmission,
+    pub(super) dispatch_ordering: DispatchOrdering,
     /// In the order they left in. After loading, the order of names comes first.
     list: Vec<Truck>,
     next: u64,
@@ -97,6 +98,7 @@ impl Trucks {
             capacity: saved.dispatch_capacity,
             receiving_window: saved.receiving_window,
             warehouse_admission: saved.warehouse_admission,
+            dispatch_ordering: saved.dispatch_ordering,
         })
     }
 
@@ -108,8 +110,14 @@ impl Trucks {
             dispatch_capacity: self.capacity,
             receiving_window: self.receiving_window,
             warehouse_admission: self.warehouse_admission,
+            dispatch_ordering: self.dispatch_ordering,
             vehicles: trucks.map(|truck| save_truck(truck, network)).collect(),
         }
+    }
+
+    /// The existing carrier fleet limit; ordering never increases it.
+    pub(super) fn dispatch_capacity(&self) -> u64 {
+        self.capacity
     }
 
     pub fn list(&self) -> &[Truck] {
@@ -467,6 +475,7 @@ mod tests {
         let mut trucks = Trucks {
             receiving_window: ReceivingWindow::Anytime,
             warehouse_admission: Default::default(),
+            dispatch_ordering: Default::default(),
             list: Vec::new(),
             next: 1,
             capacity: 9,

@@ -172,6 +172,7 @@ pub mod apprentices;
 mod areas;
 pub mod assessment;
 mod attendance;
+mod banks;
 mod batteries;
 mod breakdowns;
 pub mod building;
@@ -829,7 +830,7 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
-        let research = Research::load(saved.research, training.college().is_some())?;
+        let research = Research::load(saved.research, training.college().is_some(), tick)?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
@@ -1989,6 +1990,13 @@ impl City {
         admission: prism_domain::economy::WarehouseAdmission,
     ) {
         self.economy.set_warehouse_admission(admission);
+    }
+
+    pub(super) fn do_set_dispatch_ordering(
+        &mut self,
+        ordering: prism_domain::economy::DispatchOrdering,
+    ) {
+        self.economy.set_dispatch_ordering(ordering);
     }
 
     pub fn economy(&self) -> &Economy {

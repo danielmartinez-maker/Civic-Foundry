@@ -29,4 +29,11 @@ pub struct SavedResearch {
     pub effort: Effort,
     /// From 0 to 1.
     pub knowledge: f64,
+    /// Filing ticks, in milestone order. No records are saved at the default.
+    #[serde(default, skip_serializing_if = "no_patents")]
+    pub patents: [Option<u64>; 3],
+}
+
+fn no_patents(patents: &[Option<u64>; 3]) -> bool {
+    patents.iter().all(Option::is_none)
 }

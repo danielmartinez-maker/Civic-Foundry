@@ -69,6 +69,8 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capacity, cargo return and saved policy. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` to verify the Economy control and warehouse Inspector at two viewport sizes.
 
+Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload.
+
 For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
@@ -76,6 +78,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 `cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
 
 ## Who wants which home
+
+`cargo test -p prism-city --lib banks` checks that the [balance sheet of the banks](FIN01_BANKS.md) matches the ledger of firms, the households and the owners, that sectors that did not repay pay more, and saves.
 
 `cargo test -p prism-city --lib -- firm_moves moving::` checks that [firms without a building](URB05_FIRM_MOVES.md) move with all they have, that no money appears, when they close instead, and saves. `check_firm_moves` in the play smoke reads what players are told.
 
@@ -164,3 +168,9 @@ at desktop and compact widths, via keyboard, with a balanced save fixture.
 ### Municipal rental covenants (REA-05)
 
 From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.
+
+### Public research patents (EDU-03)
+
+Native research tests cover the exact paid threshold, one-time posting, refusals, bounded sequence, corrupt saves, expiration and retained knowledge, typed replay, and continuation. Run `python tests/smoke/rust_public_patents_smoke.py` on the production bundle for keyboard filing, exact charge, undo/redo, college removal and deterministic reload at 1600×1000 and 1024×650.
+
+The patent quote must also refresh in an already open Inspector as time passes. Run `python tests/smoke/rust_patent_focus_smoke.py` at the same two viewport sizes to verify unaffected research-effort focus, retained filing-button focus, and a focused filing offer that disappears as unpublished knowledge decays.

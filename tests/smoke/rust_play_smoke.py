@@ -1279,6 +1279,18 @@ def check_firm_moves() -> None:
         assert after["status"] == "closed", after
 
 
+def check_banks() -> None:
+    """Players read who has money in the bank and who owes it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-economy").click()
+        game.step(1_000 - game.save()["clock"]["tick"])
+        banks = game.page.get_by_test_id("banks")
+        for name in ("Households", "Buyers of homes", "Owners and developers", "Firms"):
+            expect(banks).to_contain_text(name)
+        expect(banks).to_contain_text("of what they owe as interest")
+
+
 def check_wind_and_sun() -> None:
     """A player rebuilds a power station for wind and then for sun, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -3768,6 +3780,7 @@ def main() -> None:
     check_newspapers()
     check_compensation()
     check_firm_moves()
+    check_banks()
     check_wind_and_sun()
     check_heat_wave()
     check_drought()
