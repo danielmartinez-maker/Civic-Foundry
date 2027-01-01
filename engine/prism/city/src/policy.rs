@@ -1,13 +1,10 @@
 //! What the city asks of builders.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::SavedPolicy;
 
 use crate::building_types::Intensity;
 use crate::zones::ZoneKind;
-
-/// A share out of its range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPolicy;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Policy {
@@ -15,14 +12,16 @@ pub struct Policy {
 }
 
 impl Policy {
-    pub fn new(state: SavedPolicy) -> Result<Self, InvalidPolicy> {
+    pub fn new(state: SavedPolicy) -> Result<Self, Invalid> {
         let is_valid = (state.density_bonus == 0.0 || state.density_bonus == 1.0)
             && (0.0..=0.3).contains(&state.affordable_housing_share)
             && (0.0..=0.2).contains(&state.development_fee_rate)
             && (0.0..=0.5).contains(&state.permitting_cost_reduction)
             && (0.75..=1.0).contains(&state.redevelopment_affordable_floor)
             && (0.5..=1.0).contains(&state.lower_income_relocation_protection);
-        is_valid.then_some(Self { state }).ok_or(InvalidPolicy)
+        is_valid
+            .then_some(Self { state })
+            .ok_or(Invalid("finances"))
     }
 
     pub fn state(&self) -> &SavedPolicy {
@@ -93,7 +92,7 @@ mod tests {
             })
         };
         assert_eq!(with(0.2).unwrap().rent_factor(), 1.0 - 0.2 * 0.35);
-        assert_eq!(with(0.31), Err(InvalidPolicy));
-        assert_eq!(with(f64::NAN), Err(InvalidPolicy));
+        assert_eq!(with(0.31), Err(Invalid("finances")));
+        assert_eq!(with(f64::NAN), Err(Invalid("finances")));
     }
 }

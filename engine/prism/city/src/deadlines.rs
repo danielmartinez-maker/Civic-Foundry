@@ -59,21 +59,20 @@ impl Deadlines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     #[test]
     fn saves_only_have_what_can_be() {
         let mut deadlines = Deadlines::default();
         assert_eq!(deadlines.saved(), None);
-        assert_eq!(Deadlines::load(None, 0), Ok(deadlines));
+        assert_eq!(Deadlines::load(None, 0), Some(deadlines));
         deadlines.set(true);
         deadlines.charge();
-        assert_eq!(Deadlines::load(deadlines.saved(), 0), Ok(deadlines));
+        assert_eq!(Deadlines::load(deadlines.saved(), 0), Some(deadlines));
         assert_eq!(deadlines.pass_month(()), PRICE);
-        assert_eq!(Deadlines::load(deadlines.saved(), 0), Ok(deadlines));
+        assert_eq!(Deadlines::load(deadlines.saved(), 0), Some(deadlines));
         for (are_set, owed) in [(false, 0.0), (true, -1.0), (true, f64::NAN)] {
             let saved = Some(SavedDeadlines { are_set, owed });
-            assert_eq!(Deadlines::load(saved, 0), Err(Refused));
+            assert_eq!(Deadlines::load(saved, 0), None);
         }
     }
 }

@@ -1,5 +1,6 @@
 //! How incomes and savings are spread over households, and who is poor.
 
+use crate::Invalid;
 use prism_domain::wealth::SavedWealthYear;
 
 /// What one person needs in a month besides a home, in dollars.
@@ -10,10 +11,6 @@ pub const NEEDS_TOGETHER: f64 = 150.0;
 const YEAR: u64 = 600;
 /// For so many years.
 const MOST_YEARS: usize = 10;
-
-/// Saved years that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidWealth;
 
 /// What a household of this many people needs in a month besides its home, in dollars.
 pub fn needs(people: f64) -> f64 {
@@ -59,7 +56,7 @@ pub fn median(households: &[(f64, f64)]) -> f64 {
 pub struct WealthYears(Vec<SavedWealthYear>);
 
 impl WealthYears {
-    pub(crate) fn load(saved: Vec<SavedWealthYear>, now: u64) -> Result<Self, InvalidWealth> {
+    pub(crate) fn load(saved: Vec<SavedWealthYear>, now: u64) -> Result<Self, Invalid> {
         let is_share = |share: f64| (0.0..=1.0).contains(&share);
         let is_possible = |it: &SavedWealthYear| {
             Self::ends_at(it.tick)
@@ -73,7 +70,7 @@ impl WealthYears {
         let is_valid = saved.len() <= MOST_YEARS
             && saved.iter().all(is_possible)
             && saved.is_sorted_by(|a, b| a.tick < b.tick);
-        is_valid.then_some(Self(saved)).ok_or(InvalidWealth)
+        is_valid.then_some(Self(saved)).ok_or(Invalid("wealth"))
     }
 
     pub(crate) fn saved(&self) -> Vec<SavedWealthYear> {
@@ -181,7 +178,7 @@ mod tests {
             change(|it| it[1].savings_gap = f64::NAN),
             change(|it| *it = (1..=11).map(year).collect()),
         ] {
-            assert_eq!(years, Err(InvalidWealth));
+            assert_eq!(years, Err(Invalid("wealth")));
         }
     }
 }

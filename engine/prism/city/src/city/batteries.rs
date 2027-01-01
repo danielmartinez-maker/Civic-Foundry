@@ -232,11 +232,17 @@ mod tests {
             }
         };
         assert_eq!(load(&|it| set(it, 1_500.0)), None);
-        assert_eq!(load(&|it| set(it, 1_501.0)), Some(CityError::Utilities));
-        assert_eq!(load(&|it| set(it, -1.0)), Some(CityError::Utilities));
+        assert_eq!(
+            load(&|it| set(it, 1_501.0)),
+            Some(CityError::Damaged("utilities"))
+        );
+        assert_eq!(
+            load(&|it| set(it, -1.0)),
+            Some(CityError::Damaged("utilities"))
+        );
         let on_gas = |it: &mut serde_json::Value| {
             it.as_object_mut().unwrap().remove("source");
         };
-        assert_eq!(load(&on_gas), Some(CityError::Utilities));
+        assert_eq!(load(&on_gas), Some(CityError::Damaged("utilities")));
     }
 }

@@ -1,5 +1,6 @@
 //! Everything that happens in a tick.
 
+use crate::Invalid;
 use std::collections::HashSet;
 
 use prism_domain::compat::city_save::SavedPolicy;
@@ -8,7 +9,6 @@ use prism_domain::error::P2AError;
 use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
 use crate::economy::EconomyInput;
 use crate::ecs::Workers;
-use crate::policy::InvalidPolicy;
 use crate::service_demand::People;
 use crate::zones::ZoneKind;
 
@@ -279,7 +279,7 @@ impl City {
     }
 
     /// Changes the policy between two ticks. That changes what homes cost.
-    pub(super) fn do_change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
+    pub(super) fn do_change_policy(&mut self, policy: SavedPolicy) -> Result<(), Invalid> {
         self.set_policy(policy)?;
         self.reprice_homes();
         Ok(())

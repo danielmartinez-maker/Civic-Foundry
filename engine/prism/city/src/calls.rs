@@ -1,11 +1,12 @@
 //! Calls that service vehicles answer. `dispatch` decides who goes.
 
+use crate::Invalid;
 use std::collections::HashSet;
 
 use prism_domain::compat::city_save::{SavedCall, SavedCallKind, SavedCallStatus, SavedCrashSite};
 use prism_domain::js_math::is_safe_integer;
 
-use crate::field_services::{InvalidFieldServices, Places};
+use crate::field_services::Places;
 use crate::records::{Name, Record, Records};
 use crate::responders::{Event, Progress};
 use crate::services::{Department, moved_up};
@@ -62,13 +63,10 @@ pub struct CrashSite {
 }
 
 impl CrashSite {
-    pub(crate) fn load(
-        saved: SavedCrashSite,
-        places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
+    pub(crate) fn load(saved: SavedCrashSite, places: &Places) -> Result<Self, Invalid> {
         let anchor = places.node(&saved.anchor_node_id);
         let site = Self {
-            anchor: anchor.ok_or(InvalidFieldServices)?,
+            anchor: anchor.ok_or(Invalid("field services"))?,
             crash: saved.crash_id,
             segment: saved.segment_id,
             lanes: saved.lane_ids,
@@ -84,7 +82,7 @@ impl CrashSite {
         if is_sound {
             Ok(site)
         } else {
-            Err(InvalidFieldServices)
+            Err(Invalid("field services"))
         }
     }
 
@@ -180,7 +178,7 @@ impl Calls {
         saved: Vec<SavedCall>,
         next_number: u64,
         places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
+    ) -> Result<Self, Invalid> {
         let calls = saved
             .into_iter()
             .map(|call| load_call(call, places))
@@ -359,18 +357,18 @@ impl Call {
     }
 }
 
-fn load_call(saved: SavedCall, places: &Places) -> Result<Call, InvalidFieldServices> {
+fn load_call(saved: SavedCall, places: &Places) -> Result<Call, Invalid> {
     let kind = CallKind::from(saved.kind);
     if kind.department() != saved.department.into() {
-        return Err(InvalidFieldServices);
+        return Err(Invalid("field services"));
     }
-    let facility = |name: String| places.facility(&name).ok_or(InvalidFieldServices);
+    let facility = |name: String| places.facility(&name).ok_or(Invalid("field services"));
     Ok(Call {
         name: saved.id,
         kind,
         building: places
             .building(&saved.target_building_id)
-            .ok_or(InvalidFieldServices)?,
+            .ok_or(Invalid("field services"))?,
         created: saved.created_tick,
         severity: saved.severity,
         status: saved.status,

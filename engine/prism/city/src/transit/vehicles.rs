@@ -253,7 +253,7 @@ impl Transit {
                 return None;
             }
             Direction::Forward if vehicle.stop == last => vehicle.direction = Direction::Reverse,
-            _ => {}
+            Direction::Forward | Direction::Reverse => {}
         }
         vehicle.duty = Duty::Stopped {
             is_serviced: true,

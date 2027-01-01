@@ -1,5 +1,8 @@
 //! What players see of a city. It only reads the city.
 
+// A player or a save must not stop the game.
+#![deny(clippy::unwrap_used)]
+
 pub mod alerts;
 pub mod inspect;
 pub mod keys;

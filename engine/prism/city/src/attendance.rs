@@ -1,5 +1,6 @@
 //! Which pupils stay away from school, and why. Those who miss school learn less.
 
+use crate::Invalid;
 use prism_domain::attendance::SavedAttendance;
 use prism_world::js_math::clamp01;
 
@@ -29,10 +30,6 @@ pub const CATCH_UP_COST: f64 = 60.0;
 fn recoverable(present: f64) -> f64 {
     0.25 * present.min(1.0 - present)
 }
-
-/// Saved attendance that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAttendance;
 
 /// Why pupils stay at home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,7 +127,7 @@ impl Default for Attendance {
 }
 
 impl Attendance {
-    pub(crate) fn load(saved: Option<SavedAttendance>) -> Result<Self, InvalidAttendance> {
+    pub(crate) fn load(saved: Option<SavedAttendance>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -147,7 +144,7 @@ impl Attendance {
                 present: saved.present,
                 owed: saved.owed,
             })
-            .ok_or(InvalidAttendance)
+            .ok_or(Invalid("attendance"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedAttendance> {

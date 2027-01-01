@@ -1,5 +1,6 @@
 //! Loans that residents take to buy homes.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet};
 
 use prism_domain::households::Band;
@@ -8,7 +9,7 @@ use prism_world::drainage::Grid;
 
 use super::home_market::Sale;
 use super::ledger::Ledger;
-use super::{InvalidProperty, are_counts, cents, whole};
+use super::{are_counts, cents, whole};
 use crate::homes::{Address, BANDS, BandProfile, level_payment};
 
 /// Rates are in millionths.
@@ -279,7 +280,7 @@ impl Default for Mortgages {
 }
 
 impl Mortgages {
-    pub fn load(saved: SavedMortgages, grid: &Grid) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: SavedMortgages, grid: &Grid) -> Result<Self, Invalid> {
         let BandCounts {
             lower,
             middle,
@@ -300,7 +301,7 @@ impl Mortgages {
         let loans = loans
             .map(|loan| load_mortgage(&loan, grid))
             .collect::<Option<Vec<_>>>()
-            .ok_or(InvalidProperty)?;
+            .ok_or(Invalid("property"))?;
         let is_valid = are_counts(counts)
             && saved.next_loan > 0
             && are_counts(rejected)
@@ -319,7 +320,7 @@ impl Mortgages {
                 principal_repaid: saved.principal_repaid,
                 prepaid: saved.prepaid,
             })
-            .ok_or(InvalidProperty)
+            .ok_or(Invalid("property"))
     }
 
     pub fn saved(&self) -> SavedMortgages {

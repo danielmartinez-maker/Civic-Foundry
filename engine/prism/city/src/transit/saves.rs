@@ -1,5 +1,6 @@
 //! Transit in saves.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
@@ -14,8 +15,8 @@ use prism_world::drainage::Grid;
 use super::fleet::{CONTRACT_UNITS, UNSAFE};
 use super::passengers::SPLIT;
 use super::{
-    Cohort, Depot, Duty, Fleet, InvalidTransit, Leg, Line, Platform, Queue, Queues, Stop, Transit,
-    Unit, UnitState, Vehicle, allowed_fare, allowed_headway, are_distinct, modes,
+    Cohort, Depot, Duty, Fleet, Leg, Line, Platform, Queue, Queues, Stop, Transit, Unit, UnitState,
+    Vehicle, allowed_fare, allowed_headway, are_distinct, modes,
 };
 use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
@@ -54,8 +55,8 @@ struct Run {
 }
 
 impl Transit {
-    pub(crate) fn load(saved: SavedTransit, land: &Land) -> Result<Self, InvalidTransit> {
-        Self::read(saved, land).ok_or(InvalidTransit)
+    pub(crate) fn load(saved: SavedTransit, land: &Land) -> Result<Self, Invalid> {
+        Self::read(saved, land).ok_or(Invalid("transit"))
     }
 
     fn read(saved: SavedTransit, land: &Land) -> Option<Self> {

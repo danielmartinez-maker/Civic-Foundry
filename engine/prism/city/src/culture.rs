@@ -1,6 +1,7 @@
 //! Money for clubs, choirs and theater groups, and the traditions of districts that grow
 //! from it.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use prism_domain::culture::Funding;
@@ -16,10 +17,6 @@ const SIGHTS: f64 = 12.0;
 const GROWTH: f64 = 0.04;
 /// Weaker traditions than this are forgotten.
 const LEAST: f64 = 0.001;
-
-/// Saved culture that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCulture;
 
 /// Traditions by district, from 0 to 1. Districts without any are not there.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,10 +55,7 @@ pub(crate) fn sights(strength: f64) -> f64 {
 }
 
 impl Culture {
-    pub(crate) fn load(
-        saved: Option<SavedCulture>,
-        districts: usize,
-    ) -> Result<Self, InvalidCulture> {
+    pub(crate) fn load(saved: Option<SavedCulture>, districts: usize) -> Result<Self, Invalid> {
         let Some(SavedCulture {
             funding,
             traditions,
@@ -80,10 +74,10 @@ impl Culture {
             .collect();
         let culture = Self {
             funding,
-            traditions: traditions.ok_or(InvalidCulture)?,
+            traditions: traditions.ok_or(Invalid("culture"))?,
         };
         let is_valid = culture.traditions.len() == count && culture != Self::default();
-        is_valid.then_some(culture).ok_or(InvalidCulture)
+        is_valid.then_some(culture).ok_or(Invalid("culture"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedCulture> {
@@ -178,7 +172,7 @@ mod tests {
         assert_eq!(Culture::load(culture.saved(), 3), Ok(culture.clone()));
         assert_eq!(Culture::load(None, 0), Ok(Culture::default()));
         assert_eq!(Culture::default().saved(), None);
-        assert_eq!(Culture::load(culture.saved(), 2), Err(InvalidCulture));
+        assert_eq!(Culture::load(culture.saved(), 2), Err(Invalid("culture")));
         let good = culture.saved().unwrap();
         let changes: [&dyn Fn(&mut SavedCulture); 5] = [
             &|it| *it = SavedCulture::default(),
@@ -190,7 +184,11 @@ mod tests {
         for (index, change) in changes.into_iter().enumerate() {
             let mut bad = good.clone();
             change(&mut bad);
-            assert_eq!(Culture::load(Some(bad), 3), Err(InvalidCulture), "{index}");
+            assert_eq!(
+                Culture::load(Some(bad), 3),
+                Err(Invalid("culture")),
+                "{index}"
+            );
         }
     }
 }

@@ -1,6 +1,7 @@
 //! What makes the air dirty, where the wind carries it, and what it does to people. Dirt stays in
 //! the air until it falls, rain washes it out, trees take it or it leaves the map.
 
+use crate::Invalid;
 use prism_domain::air::{SavedAir, SavedDirtFlows, SavedDirtyCells};
 use prism_world::drainage::Grid;
 use prism_world::js_math::{clamp01, round};
@@ -158,10 +159,6 @@ pub(crate) fn cleaning(green: f64) -> u64 {
     parts(CLEANED * clamp01(green))
 }
 
-/// Saved air that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAir;
-
 /// The air over a city, with what is in it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Air {
@@ -181,7 +178,7 @@ impl Air {
         }
     }
 
-    pub(crate) fn load(saved: Option<SavedAir>, grid: Grid) -> Result<Self, InvalidAir> {
+    pub(crate) fn load(saved: Option<SavedAir>, grid: Grid) -> Result<Self, Invalid> {
         let mut air = Self::clean(grid);
         let Some(saved) = saved else {
             return Ok(air);
@@ -202,10 +199,10 @@ impl Air {
             let mut free = 0;
             for SavedDirtyCells { x, y, dirt: here } in saved {
                 let fits = x < grid.width && y < grid.height && here.len() <= grid.width - x;
-                let first = fits.then(|| y * grid.width + x).ok_or(InvalidAir)?;
+                let first = fits.then(|| y * grid.width + x).ok_or(Invalid("air"))?;
                 let is_valid = |it: &u64| (1..FULL).contains(it);
                 if first < free || here.is_empty() || !here.iter().all(is_valid) {
-                    return Err(InvalidAir);
+                    return Err(Invalid("air"));
                 }
                 free = first + here.len();
                 dirt[first..free].copy_from_slice(&here);
@@ -223,7 +220,7 @@ impl Air {
             .iter()
             .any(|&it| it > most)
         {
-            return Err(InvalidAir);
+            return Err(Invalid("air"));
         }
         air.went = Flows {
             came,
@@ -233,7 +230,7 @@ impl Air {
             left,
         };
         if air == Self::clean(grid) {
-            return Err(InvalidAir);
+            return Err(Invalid("air"));
         }
         Ok(air)
     }
@@ -497,7 +494,7 @@ mod tests {
         for (at, change) in changes.iter().enumerate() {
             let mut bad = saved.clone();
             change(&mut bad);
-            assert_eq!(Air::load(Some(bad), GRID), Err(InvalidAir), "{at}");
+            assert_eq!(Air::load(Some(bad), GRID), Err(Invalid("air")), "{at}");
         }
     }
 

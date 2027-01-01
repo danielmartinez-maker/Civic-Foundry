@@ -165,7 +165,7 @@ mod tests {
             let mut save = good.clone();
             *save.pointer_mut(path).unwrap() = value;
             let loaded = City::load(&serde_json::to_vec(&save).unwrap());
-            matches!(loaded, Err(CityError::Funerals))
+            matches!(loaded, Err(CityError::Damaged("funerals")))
         };
         assert!(is_refused("/funerals/places/0/graves", 601.into()));
         assert!(is_refused("/funerals/places/0/x", 0.5.into()));

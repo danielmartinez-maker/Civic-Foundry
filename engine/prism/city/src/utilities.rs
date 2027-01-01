@@ -1,6 +1,7 @@
 //! Power stations, water plants and landfills. `power`, `water` and `sewage` calculate what
 //! they supply.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::compat::city_save::{SavedLevel, SavedUtilities, SavedUtility, SavedUtilityKind};
@@ -136,7 +137,7 @@ impl Utility {
                 self.source.operating_cost() + batteries::OPERATING_COST
             }
             UtilityKind::Power => self.source.operating_cost(),
-            kind => kind.operating_cost(),
+            kind @ UtilityKind::Water | kind @ UtilityKind::Landfill => kind.operating_cost(),
         }
     }
 
@@ -145,11 +146,6 @@ impl Utility {
         number_in(&self.id)
     }
 }
-
-/// Saved utilities off the map, or with names, isolation, levels or conditions that do
-/// not fit together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidUtilities;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Utilities {
@@ -161,10 +157,10 @@ pub struct Utilities {
 
 impl Utilities {
     /// `tick` is when they were saved.
-    pub fn load(saved: SavedUtilities, grid: &Grid, tick: u64) -> Result<Self, InvalidUtilities> {
+    pub fn load(saved: SavedUtilities, grid: &Grid, tick: u64) -> Result<Self, Invalid> {
         let next_number = saved.next_id;
         if next_number < 1 || next_number > MAX_SAFE_INTEGER as u64 {
-            return Err(InvalidUtilities);
+            return Err(Invalid("utilities"));
         }
         let mut ids = BTreeSet::new();
         let mut list = Vec::with_capacity(saved.facilities.len());
@@ -177,20 +173,20 @@ impl Utilities {
                 source,
                 battery,
             } = facility;
-            let cell = grid.cell_at(x, y).ok_or(InvalidUtilities)?;
+            let cell = grid.cell_at(x, y).ok_or(Invalid("utilities"))?;
             let is_reused = is_numbered(&id) && number_in(&id).is_none_or(|own| own >= next_number);
             if is_reused || !ids.insert(id.clone()) {
-                return Err(InvalidUtilities);
+                return Err(Invalid("utilities"));
             }
             // Only one way to write each city.
             let is_plain = source.is_none_or(|it| Source::from(it) == Source::Gas);
             if source.is_some() && (is_plain || kind != SavedUtilityKind::Power) {
-                return Err(InvalidUtilities);
+                return Err(Invalid("utilities"));
             }
             let source = source.map_or(Source::Gas, Source::from);
             let is_possible = |stored| source.is_clean() && batteries::is_possible(stored);
             if !battery.is_none_or(is_possible) {
-                return Err(InvalidUtilities);
+                return Err(Invalid("utilities"));
             }
             list.push(Utility {
                 source,
@@ -207,7 +203,7 @@ impl Utilities {
             found += usize::from(plant.is_isolated);
         }
         if found != saved.isolated_plants.len() {
-            return Err(InvalidUtilities);
+            return Err(Invalid("utilities"));
         }
         utilities.load_levels(saved.stored_water, WATER_STORAGE, |plant| {
             &mut plant.stored_water
@@ -222,15 +218,15 @@ impl Utilities {
             .map(|it| (it.facility_id.as_str(), it))
             .collect();
         if worn.len() != count {
-            return Err(InvalidUtilities);
+            return Err(Invalid("utilities"));
         }
         for utility in utilities.breakable_mut() {
             if let Some(saved) = worn.remove(utility.id.as_str()) {
-                utility.health = Health::load(saved, tick).map_err(|_| InvalidUtilities)?;
+                utility.health = Health::load(saved, tick)?;
             }
         }
         if !worn.is_empty() {
-            return Err(InvalidUtilities);
+            return Err(Invalid("utilities"));
         }
         Ok(utilities)
     }
@@ -242,7 +238,7 @@ impl Utilities {
         saved: Option<Vec<SavedLevel>>,
         most: u64,
         field: fn(&mut Utility) -> &mut u64,
-    ) -> Result<(), InvalidUtilities> {
+    ) -> Result<(), Invalid> {
         let Some(saved) = saved else { return Ok(()) };
         let count = saved.len();
         let mut levels: BTreeMap<_, _> = saved
@@ -250,19 +246,19 @@ impl Utilities {
             .map(|level| (level.facility_id, level.units))
             .collect();
         if levels.len() != count {
-            return Err(InvalidUtilities);
+            return Err(Invalid("utilities"));
         }
         for plant in self.of_kind_mut(UtilityKind::Water) {
-            let units = levels.remove(&plant.id).ok_or(InvalidUtilities)?;
+            let units = levels.remove(&plant.id).ok_or(Invalid("utilities"))?;
             if units > most {
-                return Err(InvalidUtilities);
+                return Err(Invalid("utilities"));
             }
             *field(plant) = units;
         }
         if levels.is_empty() {
             Ok(())
         } else {
-            Err(InvalidUtilities)
+            Err(Invalid("utilities"))
         }
     }
 

@@ -1,5 +1,6 @@
 //! What homes ask compared with others like them, and who buys or rents them.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashSet};
 
 use prism_domain::js_math::round;
@@ -9,7 +10,7 @@ use prism_world::js_math::clamp;
 
 use super::ledger::Ledger;
 use super::units::Units;
-use super::{InvalidProperty, are_counts, cents};
+use super::{are_counts, cents};
 use crate::homes::Address;
 
 /// Premiums and the price index are in ten-thousandths.
@@ -118,7 +119,7 @@ impl Default for HomeMarket {
 }
 
 impl HomeMarket {
-    pub fn load(saved: SavedHomeMarket, grid: &Grid) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: SavedHomeMarket, grid: &Grid) -> Result<Self, Invalid> {
         let counts = [
             saved.leases_signed,
             saved.homes_sold,
@@ -130,12 +131,12 @@ impl HomeMarket {
         let listings: BTreeMap<_, _> = listings
             .map(|listing| load_listing(&listing, grid))
             .collect::<Option<_>>()
-            .ok_or(InvalidProperty)?;
+            .ok_or(Invalid("property"))?;
         let comparables = saved.comparables.into_iter();
         let comparables: Vec<_> = comparables
             .map(|comparable| load_comparable(&comparable, grid))
             .collect::<Option<_>>()
-            .ok_or(InvalidProperty)?;
+            .ok_or(Invalid("property"))?;
         let is_valid = listings.len() == count
             && comparables.len() <= KEPT_SALES
             && is_between(saved.price_index, LOWEST_INDEX, HIGHEST_INDEX)
@@ -150,7 +151,7 @@ impl HomeMarket {
                 rent_collected: saved.rent_collected,
                 sale_volume: saved.sale_volume,
             })
-            .ok_or(InvalidProperty)
+            .ok_or(Invalid("property"))
     }
 
     pub fn saved(&self) -> SavedHomeMarket {

@@ -182,6 +182,6 @@ mod tests {
         let mut save = serde_json::to_value(city.saved()).unwrap();
         save["leaving"]["due"] = serde_json::json!(2);
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Leaving));
+        assert_eq!(refused.err(), Some(CityError::Damaged("leaving")));
     }
 }

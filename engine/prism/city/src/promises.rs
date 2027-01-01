@@ -4,6 +4,7 @@
 
 pub use prism_domain::promises::SavedPromise as Promise;
 
+use crate::Invalid;
 use crate::elections::{TICKS_PER_TERM, is_season, next_after};
 
 /// The share of voters whom a new promise wins.
@@ -30,10 +31,6 @@ pub enum PromiseRefusal {
     GoodAlready,
 }
 
-/// A saved promise that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPromise;
-
 /// Whether something can still become better by as much as a promise needs.
 pub(crate) fn can_rise(satisfaction: f64) -> bool {
     (0.0..=1.0 - RISE).contains(&satisfaction)
@@ -50,11 +47,11 @@ pub fn due(promise: &Promise) -> u64 {
 }
 
 /// `now` is the tick of the city.
-pub(crate) fn load(saved: Option<Promise>, now: u64) -> Result<Option<Promise>, InvalidPromise> {
+pub(crate) fn load(saved: Option<Promise>, now: u64) -> Result<Option<Promise>, Invalid> {
     let is_valid = saved.is_none_or(|it| {
         it.tick <= now && is_season(it.tick) && now < due(&it) && can_rise(it.satisfaction)
     });
-    is_valid.then_some(saved).ok_or(InvalidPromise)
+    is_valid.then_some(saved).ok_or(Invalid("promise"))
 }
 
 /// The share of voters whom a promise wins at a tick, or loses if it is below 0.
@@ -129,7 +126,7 @@ mod tests {
             (1_000, -0.1, 1_000),
             (1_000, f64::NAN, 1_000),
         ] {
-            assert_eq!(load(tick, satisfaction, now), Err(InvalidPromise));
+            assert_eq!(load(tick, satisfaction, now), Err(Invalid("promise")));
         }
         assert_eq!(super::load(None, 0), Ok(None));
     }

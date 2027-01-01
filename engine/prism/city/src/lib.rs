@@ -1,5 +1,10 @@
 //! A whole city: its world, and the systems that run on it.
 
+// A new kind of something must be considered in every rule.
+#![deny(clippy::wildcard_enum_match_arm)]
+// A player or a save must not stop the game.
+#![deny(clippy::unwrap_used)]
+
 pub mod advertising;
 pub mod air;
 pub mod appeals;
@@ -174,3 +179,7 @@ pub mod zones;
 pub mod zoning_rules;
 
 pub use city::family_doctors;
+
+/// This part of a save cannot be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Invalid(pub &'static str);

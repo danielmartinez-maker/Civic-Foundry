@@ -1,6 +1,7 @@
 //! Heat for buildings when it is cold outside. Plants send it through pipes along the streets,
 //! and whoever gets none heats with electricity.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::heating::{SavedCold, SavedHeatPlant, SavedHeating};
@@ -34,10 +35,6 @@ const OLD_WALLS: f64 = 1.3;
 
 /// How much the coldest building harms, of what the worst air does.
 const HARM: f64 = 0.8;
-
-/// A saved plant where none can be, or a building that cannot be so cold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHeating;
 
 /// What heating pipes along a street carry at most.
 const fn capacity(kind: RoadKind) -> f64 {
@@ -90,7 +87,7 @@ impl Heating {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidHeating> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -100,9 +97,9 @@ impl Heating {
                 .buildable_cell(it.x, it.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(InvalidHeating)?;
+                .ok_or(Invalid("heating"))?;
             if !heating.plants.insert(cell) {
-                return Err(InvalidHeating);
+                return Err(Invalid("heating"));
             }
         }
         let grid = world.terrain().grid;
@@ -111,11 +108,11 @@ impl Heating {
                 it.x < grid.width && it.y < grid.height && it.cold > 0.0 && it.cold <= 1.0;
             let cell = it.y * grid.width + it.x;
             if !is_valid || heating.cold.insert(cell, it.cold).is_some() {
-                return Err(InvalidHeating);
+                return Err(Invalid("heating"));
             }
         }
         if heating == Self::default() {
-            return Err(InvalidHeating);
+            return Err(Invalid("heating"));
         }
         Ok(heating)
     }
