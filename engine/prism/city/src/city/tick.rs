@@ -207,6 +207,7 @@ impl City {
         EarlyMonth "goals" => |city, tick| city.review_goals(tick);
         Month "grants" => |city, tick| city.review_grants(tick);
         Month "petitions" => |city, tick| city.review_petitions(tick);
+        Month "festivals of each year" => |city, tick| city.plan_yearly_festival(tick);
         Month "appeals of firms" => |city, tick| city.review_appeals(tick);
         Month "protests" => |city, tick| city.review_protests(tick);
         Month "opponents" => |city, tick| city.review_opponents(tick);
@@ -335,6 +336,7 @@ impl City {
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
             incomes: self.incomes(),
             emissions: self.emission_rules(),
+            office_gain: self.internet().office_gain(),
         }
     }
 

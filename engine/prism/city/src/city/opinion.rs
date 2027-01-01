@@ -89,12 +89,13 @@ impl City {
 
     fn opinion_among(&self, ballot: Ballot, swings: &[f64], press: &Press) -> PublicOpinion {
         let places = &self.field_services.districts;
-        let trust = self.rescue.swing(self.tick) + press.swing(self.tick)
+        let trust = self.rescue.swing(self.tick)
+            + press.swing(self.tick) * self.city_radio().anger()
             - self.oversight.distrust()
             - self.reversals.doubt(self.tick)
             - self.appeals.envy(self.tick)
             + self.promise_swing();
-        let salience = press.salience(self.tick);
+        let salience = self.city_radio().calm(press.salience(self.tick));
         let annoyed = self.annoyed_districts();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let asked;

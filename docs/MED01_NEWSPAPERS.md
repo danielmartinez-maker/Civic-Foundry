@@ -16,4 +16,6 @@ Once 100 adults live in a city, two newspapers write about it each month. They w
 
 **Who owns it.** `Press` in `engine/prism/city/src/press.rs`. See [the save format](SAVE_FORMAT.md#newspapers).
 
-**Not there yet.** Broadcasters, owners and money of the papers, and warnings to residents in a crisis.
+**Radio.** The city can answer with a station of its own; see [City radio](MED01_CITY_RADIO.md).
+
+**Not there yet.** Private broadcasters, owners and money of the papers, and warnings to residents in a crisis.

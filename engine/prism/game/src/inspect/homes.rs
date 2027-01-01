@@ -247,8 +247,8 @@ fn suits(offer: &Offer) -> Option<String> {
     const GOOD: f64 = 0.6;
     const BAD: f64 = 0.4;
     let tastes = [
-        (Taste::Schools, "families", "schools"),
-        (Taste::Clinics, "old people", "medical help"),
+        (Taste::Schools, "families", "schools and parks"),
+        (Taste::Clinics, "old people", "medical help and quiet"),
         (Taste::Jobs, "young singles", "ways to jobs"),
     ];
     let parts = tastes.map(|(taste, who, what)| match offer.liking(taste) {
@@ -352,7 +352,7 @@ mod tests {
         let text = rentals.find_map(suits).unwrap();
         assert!(text.starts_with("As a home: "), "{text}");
         assert!(
-            text.contains("bad for old people (poor medical help)"),
+            text.contains("bad for old people (poor medical help and quiet)"),
             "{text}"
         );
     }

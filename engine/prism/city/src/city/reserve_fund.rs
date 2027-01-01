@@ -31,6 +31,7 @@ impl City {
         let mut terms = self.credit_history.terms();
         terms.premium -= self.reserve_fund.discount(self.monthly_costs());
         terms.claims = self.pensions.as_debt();
+        self.debt_rule().apply(&mut terms);
         terms
     }
 

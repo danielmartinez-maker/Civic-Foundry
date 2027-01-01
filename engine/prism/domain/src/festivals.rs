@@ -29,4 +29,7 @@ pub struct SavedFestivals {
     /// The latest one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<SavedPastFestival>,
+    /// The next one of those that are held again each year, if it is not planned yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yearly: Option<SavedFestival>,
 }

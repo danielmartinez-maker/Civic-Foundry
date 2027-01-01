@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import re
@@ -1127,6 +1128,17 @@ def check_festivals() -> None:
         save = game.save()
         assert save["festivals"] == {"planned": {"x": 50, "y": 40, "tick": 300, "price": 10}}
         assert save["treasury"]["balance"] == cash - 740
+        page.get_by_test_id("festival-yearly").click()
+        expect(inspector).to_contain_text("It is held again each year.")
+        assert game.save()["festivals"]["yearly"]["tick"] == 900
+        page.get_by_test_id("festival-off").click()
+        expect(message).to_contain_text("The festival is off. $370 came back.")
+        page.get_by_test_id("festival-date").select_option("300")
+        page.get_by_test_id("festival-price").select_option("10")
+        page.get_by_test_id("festival-plan").click()
+        page.get_by_test_id("festival-once").click()
+        expect(message).to_contain_text("no longer held each year")
+        assert "yearly" not in game.save()["festivals"]
         game.step(300 - save["clock"]["tick"])
         last = game.save()["festivals"]["last"]
         assert last["tick"] == 300 and 0 < last["people"] <= 120, last
@@ -1186,6 +1198,7 @@ def check_college() -> None:
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
         page.get_by_test_id("tuition-fee").select_option("10")
+        page.get_by_test_id("scholarships").select_option("yes")
         page.get_by_test_id("tuition-set").click()
         expect(message).to_contain_text("Students pay $10 a month.")
         page.get_by_test_id("research-effort").select_option("Large")
@@ -1196,6 +1209,7 @@ def check_college() -> None:
         college = save["training"]["college"]
         assert college == {
             "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0, "tuition": 10,
+            "scholarships": True,
         }, college
         game.step(200 - save["clock"]["tick"])
         training = game.save()["training"]
@@ -1204,6 +1218,7 @@ def check_college() -> None:
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
         expect(page.get_by_test_id("tuition-fee")).to_have_value("10")
+        expect(page.get_by_test_id("scholarships")).to_have_value("yes")
         assert 0 < game.save()["research"]["knowledge"] < 0.1
         expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 
@@ -1414,6 +1429,17 @@ def check_scandal() -> None:
         page.locator('[data-action="admit-fraud"]').click()
         expect(scandal).to_contain_text("The city got $450 back.")
         assert "scandal" not in game.save()["oversight"]
+        trial = page.get_by_test_id("trial")
+        expect(trial).to_contain_text("still have $450. Lawyers cost $145 now.")
+        page.locator('[data-action="sue-for-fraud"]').click()
+        expect(trial).to_contain_text("The city is in court to get $450 back.")
+        expect(page.locator('[data-action="sue-for-fraud"]')).to_be_hidden()
+        save = game.save()
+        assert save["oversight"]["trial"]["claim"] == 450, save["oversight"]
+        game.load(save)
+        game.step(250)
+        expect(trial).to_contain_text("in court and")
+        assert "trial" not in game.save()["oversight"]
 
 
 def check_inspections() -> None:
@@ -1541,7 +1567,14 @@ def check_rescue() -> None:
         expect(rescue).to_contain_text("Nobody lends to it for 48 months.")
         left = game.save()["bonds"][0]["balance"]
         assert abs(left - owed / 2) < 0.02, (owed, left)
-        rescue.get_by_role("button", name="from the region").click()
+        broken = game.save()
+        rescue.get_by_role("button", name="save on services").click()
+        expect(rescue).to_contain_text("no department gets more than 75%")
+        save = game.save()
+        assert save["rescue"]["loan"]["condition"] == "services", save["rescue"]
+        assert max(save["services"]["funding"].values()) == 75, save["services"]["funding"]
+        game.load(broken)
+        rescue.get_by_role("button", name="and raise taxes").click()
         expect(message).to_contain_text("The region lends $25,000.")
         expect(rescue).to_contain_text("The city owes the region $25,000 of $25,000.")
         expect(page.locator('[data-draft-tax="residential"]')).to_have_value("12")
@@ -1764,6 +1797,13 @@ def check_save_files() -> None:
 
         # An opened city has no recording until something is changed.
         open_menu()
+        name, cash = download('[data-action="download-cash"]')
+        assert name == f"civic-foundry-cash-tick-{tick}.csv", name
+        rows = list(csv.reader(cash.decode().splitlines()))
+        assert rows[0] == ["number", "reason", "amount", "balance"], rows[0]
+        assert float(rows[-1][3]) == first["treasury"]["balance"], rows[-1]
+        page.locator('[data-action="download-months"]').click()
+        expect(note).to_contain_text("There are no numbers yet.")
         page.locator('[data-action="download-recording"]').click()
         expect(note).to_have_text("Nothing was changed yet, so there is nothing to record.")
 
@@ -2320,6 +2360,10 @@ def check_mods() -> None:
             file = {"name": "mod.json", "mimeType": "application/json"}
             chooser.value.set_files({**file, "buffer": content.encode()})
 
+        needy = {"format": 1, "id": "needy", "name": "Needy", "version": "1"}
+        needy["needs"] = [{"id": "garden_city", "version": "99"}]
+        add(json.dumps(needy))
+        expect(message).to_contain_text("needs the mod “garden_city” from version 99 on")
         add(json.dumps(broken))
         expect(message).to_contain_text("“price” of “garden_city_flowers” must be: 1 to 1000")
         assert "mods" not in game.save()
@@ -2327,6 +2371,8 @@ def check_mods() -> None:
         expect(message).to_contain_text("The city has the mod “Garden city”")
         expect(mods).to_contain_text("1 building, 1 good, 2 trades, 1 set of rules")
         assert game.save()["mods"] == [json.loads(text)]
+        add(json.dumps(needy))
+        expect(message).to_contain_text("but the city has version")
         expect(page.locator('[data-do="undo"]')).to_have_attribute("aria-label", re.compile("Mod"))
 
         game.use("policy-area", (3, 3), (6, 5))
@@ -3361,6 +3407,176 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_electric_cars() -> None:
+    """Cars become electric with charging points, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        cars = page.get_by_test_id("electric-cars")
+        status = page.get_by_test_id("electric-cars-status")
+        expect(status).to_contain_text("All cars burn fuel.")
+        assert "electricCars" not in game.save()
+        cars.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("people buy electric cars")
+        game.step(100)
+        expect(status).to_contain_text("of the cars are electric")
+        save = game.save()
+        assert save["electricCars"]["hasPoints"] is True, save["electricCars"]
+        game.load(save)
+        expect(cars).to_have_value("paid")
+
+
+def check_warnings_programs_and_radio() -> None:
+    """Drills teach residents, parks get programs, the city has a station; saves keep that."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        warnings = page.get_by_test_id("warnings")
+        status = page.get_by_test_id("warnings-status")
+        expect(status).to_contain_text("Nobody warns people.")
+        warnings.select_option("paid")
+        expect(message).to_contain_text("pays for sirens and drills")
+        expect(page.get_by_test_id("park-programs-status")).to_contain_text("no parks")
+        page.get_by_test_id("park-programs").select_option("offered")
+        expect(message).to_contain_text("sports and classes in its parks")
+        cars = page.get_by_test_id("car-tax-status")
+        expect(cars).to_contain_text("People here have")
+        page.get_by_test_id("car-tax").select_option("high")
+        expect(cars).to_contain_text("$25 a month for each car brings")
+        radio = page.get_by_test_id("city-radio")
+        radio.select_option("on")
+        expect(page.get_by_test_id("city-radio-status")).to_contain_text("tells your side")
+        game.step(100)
+        expect(status).to_contain_text("of the residents know what to do")
+        save = game.save()
+        assert save["warnings"]["isPaid"] is True, save["warnings"]
+        assert save["carTax"]["rate"] == "high", save["carTax"]
+        assert save["parkPrograms"] == {"areOffered": True}, save["parkPrograms"]
+        game.load(save)
+        expect(warnings).to_have_value("paid")
+        expect(radio).to_have_value("on")
+        assert save["cityRadio"] == {"isOnAir": True}, save["cityRadio"]
+
+
+def check_fire_aid() -> None:
+    """The city agrees with other towns on help with fires, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        aid = page.get_by_test_id("fire-aid")
+        status = page.get_by_test_id("fire-aid-status")
+        expect(status).to_contain_text("Nobody comes if the city has no fire engine to send.")
+        assert "fireAid" not in game.save()
+        aid.select_option("agreed")
+        expect(page.locator("#notification")).to_contain_text("Fire crews of other towns come")
+        expect(status).to_contain_text("so the city pays $40.")
+        save = game.save()
+        assert save["fireAid"] == {"isAgreed": True}, save["fireAid"]
+        aid.select_option("none")
+        expect(page.locator("#notification")).to_contain_text("no longer come")
+        assert "fireAid" not in game.save()
+        game.load(save)
+        expect(aid).to_have_value("agreed")
+
+
+def check_loan_guarantees() -> None:
+    """The city vouches for the loans of new firms, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        loans = page.get_by_test_id("loan-guarantees")
+        status = page.get_by_test_id("loan-guarantees-status")
+        expect(status).to_contain_text("The city vouches for nobody.")
+        assert "loanGuarantees" not in game.save()
+        loans.select_option("yes")
+        expect(page.locator("#notification")).to_contain_text("The city vouches for the debts")
+        expect(status).to_contain_text("The city vouches for the debts of new firms")
+        save = game.save()
+        assert save["loanGuarantees"]["isOffered"] is True, save["loanGuarantees"]
+        loans.select_option("no")
+        expect(status).to_contain_text("The city vouches for no")
+        game.load(save)
+        expect(loans).to_have_value("yes")
+
+
+def check_wages_and_names() -> None:
+    """A tax on wages, wages of apprentices, a campaign and a rule on debt, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        before = game.save()
+        for name, field, value, said, saved in [
+            ("wage-tax", "wageTax", "high", "People pay 3% of their wages.", {"rate": "high", "collected": 0}),
+            ("apprentice-wages", "apprenticeWages", "raised", "The city adds $80", {"areRaised": True}),
+            ("image-campaign", "imageCampaign", "runs", "The city tells people", {"isRun": True}),
+            ("debt-rule", "debtRule", "half", "The city promises to owe half", {"isKept": True}),
+        ]:
+            assert field not in before
+            page.get_by_test_id(name).select_option(value)
+            expect(message).to_contain_text(said)
+            expect(page.get_by_test_id(f"{name}-status")).not_to_be_empty()
+            assert game.save()[field] == saved, game.save()[field]
+        save = game.save()
+        game.load(before)
+        expect(page.get_by_test_id("wage-tax")).to_have_value("none")
+        game.load(save)
+        expect(page.get_by_test_id("wage-tax")).to_have_value("high")
+        expect(page.get_by_test_id("image-campaign")).to_have_value("runs")
+        game.step(250)
+        assert game.save()["residents"]["books"]["month"]["wageTax"] > 0
+
+
+def check_taxis() -> None:
+    """People take taxis once the city licenses them, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        taxis = page.get_by_test_id("taxis")
+        status = page.get_by_test_id("taxis-status")
+        expect(status).to_contain_text("There are no taxis.")
+        assert "taxis" not in game.save()
+        taxis.select_option("many")
+        expect(page.locator("#notification")).to_contain_text("Many taxis drive in the city.")
+        game.step(200)
+        expect(status).to_contain_text("took one.")
+        save = game.save()
+        assert save["taxis"]["licenses"] == "many", save["taxis"]
+        assert save["taxis"]["lastRides"] > 0, save["taxis"]
+        game.load(save)
+        expect(taxis).to_have_value("many")
+
+
+def check_internet() -> None:
+    """A network for fast internet grows each month, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        internet = page.get_by_test_id("internet")
+        status = page.get_by_test_id("internet-status")
+        expect(status).to_contain_text("Nobody has fast internet.")
+        assert "internet" not in game.save()
+        internet.select_option("growing")
+        expect(page.locator("#notification")).to_contain_text("connects more residents")
+        game.step(100)
+        expect(status).to_contain_text("of the residents have fast internet.")
+        save = game.save()
+        assert save["internet"]["isGrowing"] is True, save["internet"]
+        assert 0 < save["internet"]["share"] < 0.2, save["internet"]
+        game.load(save)
+        expect(internet).to_have_value("growing")
+        internet.select_option("none")
+        expect(status).not_to_contain_text("connecting")
+
+
 def check_family_doctors() -> None:
     """The city pays family doctors, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4000,6 +4216,13 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_internet()
+    check_taxis()
+    check_wages_and_names()
+    check_fire_aid()
+    check_loan_guarantees()
+    check_warnings_programs_and_radio()
+    check_electric_cars()
     check_specialist_referrals()
     check_unmatched()
     check_community()

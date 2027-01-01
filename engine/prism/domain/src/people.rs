@@ -73,6 +73,15 @@ pub struct Month {
     /// What landlords got from the city and the country for people with low incomes.
     pub rent_aid: i64,
     pub bankruptcies: u32,
+    /// What banks paid for savings. Absent if it was nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub interest: i64,
+    /// What the city took for cars. Absent if it was nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub car_tax: i64,
+    /// What the city took from wages. Absent if it was nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wage_tax: i64,
 }
 
 impl Month {
@@ -88,6 +97,9 @@ impl Month {
         self.written_off += other.written_off;
         self.rent_aid += other.rent_aid;
         self.bankruptcies += other.bankruptcies;
+        self.interest += other.interest;
+        self.car_tax += other.car_tax;
+        self.wage_tax += other.wage_tax;
     }
 }
 

@@ -13,7 +13,9 @@ use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
 use prism_city::subsidies::{MovingHelp, Support as Subsidy};
+use prism_city::taxis::Licenses;
 use prism_domain::advertising::{Audience, Reach};
+use prism_domain::car_tax::CarRate;
 use prism_domain::community::Support;
 use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
@@ -25,9 +27,10 @@ use prism_domain::minimum_wage::MinimumWage;
 use prism_domain::nightlife::OpeningHours;
 use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
+use prism_domain::wage_tax::WageRate;
 
 use crate::panels::{
-    counselors, crowds, culture, difficulty, family_allowance, flood_insurance, justice,
+    counselors, crowds, culture, debt_rule, difficulty, family_allowance, flood_insurance, justice,
     minimum_wage, reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies,
     tariffs, utility_board,
 };
@@ -115,6 +118,11 @@ macro_rules! setting {
 
 fn or<T, E>(result: Result<T, E>, refusal: &str) -> Result<(), String> {
     result.map(drop).map_err(|_| refusal.to_owned())
+}
+
+fn keep_debt_rule(city: &mut City, is_kept: bool) -> Result<(), String> {
+    let result = city.keep_debt_rule(is_kept);
+    result.map_err(|it| debt_rule::refusal(city, it))
 }
 
 fn support_firms(city: &mut City, share: f64, trade: Trade) -> Result<(), String> {
@@ -465,6 +473,48 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Support::None, "The city no longer helps groups of neighbors.";
         "rooms" = Support::Rooms, "Groups of neighbors can use rooms of the city for free.";
         "staff" = Support::Staff, "The city pays for rooms and staff for groups of neighbors.";),
+    setting!("electric-cars", "Charging points", |city| city.electric_cars().has_points(), City::pay_charging_points,
+        "none" = false, "The city pays for no charging points.";
+        "paid" = true, "The city pays for charging points, so people buy electric cars.";),
+    setting!("warnings", "Warnings of disasters", |city| city.warnings().are_paid(), City::pay_warnings,
+        "none" = false, "The city pays for no sirens and drills.";
+        "paid" = true, "The city pays for sirens and drills.";),
+    setting!("park-programs", "Programs in parks", |city| city.park_programs().are_offered(), City::offer_park_programs,
+        "none" = false, "The city offers nothing in its parks.";
+        "offered" = true, "The city offers sports and classes in its parks.";),
+    setting!("city-radio", "City radio", |city| city.city_radio().is_on_air(), City::run_city_radio,
+        "none" = false, "The city has no radio station.";
+        "on" = true, "The radio station of the city is on air.";),
+    setting!("car-tax", "Tax on cars", |city| city.car_tax().rate(), City::tax_cars,
+        "none" = CarRate::None, "People pay no tax on cars.";
+        "low" = CarRate::Low, "People pay $10 a month for each car.";
+        "high" = CarRate::High, "People pay $25 a month for each car.";),
+    setting!("fire-aid", "Fire crews from other towns", |city| city.fire_aid().is_agreed(), City::agree_on_fire_aid,
+        "none" = false, "Fire crews of other towns no longer come.";
+        "agreed" = true, "Fire crews of other towns come if the city has nobody to send.";),
+    setting!("loan-guarantees", "Loans of new firms", |city| city.loan_guarantees().is_offered(), City::vouch_for_loans,
+        "no" = false, "The city vouches for no new loans.";
+        "yes" = true, "The city vouches for the debts of new firms.";),
+    setting!("wage-tax", "Tax on wages", |city| city.wage_tax().rate(), City::tax_wages,
+        "none" = WageRate::None, "People pay no tax on their wages.";
+        "low" = WageRate::Low, "People pay 1% of their wages.";
+        "high" = WageRate::High, "People pay 3% of their wages.";),
+    setting!("apprentice-wages", "Wages for apprentices", |city| city.apprentice_wages().are_raised(), City::raise_apprentice_wages,
+        "firms" = false, "Apprentices earn what firms pay them.";
+        "raised" = true, "The city adds $80 a month to what apprentices earn.";),
+    setting!("image-campaign", "Campaign for districts", |city| city.image_campaign().is_run(), City::run_image_campaign,
+        "none" = false, "The city runs no campaign for its districts.";
+        "runs" = true, "The city tells people what is good about districts with a bad name.";),
+    setting!("debt-rule", "Rule on debt", |city| city.debt_rule().is_kept(), keep_debt_rule,
+        "none" = false, "The city can owe as much as lenders allow.";
+        "half" = true, "The city promises to owe half of what lenders allow at most.";),
+    setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
+        "none" = Licenses::None, "The city licenses no taxis.";
+        "few" = Licenses::Few, "A few taxis drive in the city.";
+        "many" = Licenses::Many, "Many taxis drive in the city.";),
+    setting!("internet", "Fast internet", |city| city.internet().is_growing(), City::build_internet,
+        "none" = false, "The city connects nobody else to fast internet.";
+        "growing" = true, "The city connects more residents to fast internet each month.";),
     setting!("family-doctors", "Family doctors", |city| city.family_doctors().are_paid(), City::pay_family_doctors,
         "none" = false, "The city no longer pays family doctors.";
         "paid" = true, "The city pays family doctors.";),

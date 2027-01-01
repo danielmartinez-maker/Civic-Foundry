@@ -3,6 +3,7 @@
 use prism_city::appeals::CONTINUANCE_POSTING;
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
+use prism_city::car_tax::CAR_TAX;
 use prism_city::carbon::POWER_SALES;
 use prism_city::city::City;
 use prism_city::city::refinancing::REFINANCING;
@@ -31,6 +32,7 @@ use prism_city::stadium;
 use prism_city::transit::modes;
 use prism_city::treasury::{CashAudit, Posting};
 use prism_city::utilities::UtilityKind;
+use prism_city::wage_tax::WAGE_TAX;
 use prism_domain::compat::city_save::{ByZone, SavedRevenue};
 use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
@@ -192,6 +194,8 @@ impl Category {
             | FINES
             | EMISSION_TAX
             | POWER_SALES
+            | CAR_TAX
+            | WAGE_TAX
             | RETURNED
             | public_homes::RENTS
             | TICKETS

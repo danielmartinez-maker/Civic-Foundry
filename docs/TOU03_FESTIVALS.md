@@ -16,6 +16,10 @@ The mayor can hold a festival in any park. Click a park with Inspect to plan one
 
 **Hotels.** In the 50 ticks before a festival, more visitors want to come to the city. Every 20 places are worth as much as one open shop, so a full playground is worth 12.
 
+**Each year.** A festival that is planned can be held again each year, on the same date and for the same price. The city pays for the next one 100 ticks before it. If it cannot pay then, or prepares another festival, there is none that year, but the next year it tries again. Players can end this at any time, and plan other festivals in between.
+
+**Calling it off.** Until it is held, the mayor can call a festival off. Half of what it cost comes back. One that is held each year comes back the next year.
+
 **What players see.** The Inspector shows the cost, the dates, and for each price how many people want to come today and what they would pay. After that it shows when the festival is, and at the end how many came. A message tells how it went. The cash statement counts the cost and the tickets as recurring operations. Those on their way to a festival have that as their purpose when the map follows them, and the Inspector of a hotel names a festival that is near.
 
 **What can go wrong.** A plan that is refused costs nothing. If the park is bulldozed, the festival is off and the money is gone. If streets are cut off or crowded, fewer people come than expected.
@@ -24,4 +28,4 @@ The mayor can hold a festival in any park. Click a park with Inspect to plan one
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#festivals).
 
-**Not there yet.** People buy tickets when they set off, not when they arrive, and nobody sees them in the park. There are no conventions or other venues, no seasons, no series of events, no refunds, and a festival does not change what residents think of the mayor.
+**Not there yet.** People buy tickets when they set off, not when they arrive, and nobody sees them in the park. There are no conventions or other venues, no seasons, no refunds for visitors, and a festival does not change what residents think of the mayor.

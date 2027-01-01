@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use prism_domain::economy::FirmKind;
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, used_lots};
@@ -159,6 +160,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
+        let kept = crate::car_tax::kept(self.car_tax().rate());
         let calm = Self::calm_groups(&mut self.calm, &self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
@@ -180,15 +182,18 @@ impl City {
             transit: &mut self.transit,
             parking: &mut self.parking,
             tolls: &tolls,
+            taxis: self.features.taxis.offer(),
         };
         let guests = places.hotels.iter().map(|it| it.0);
         let people = places.events.iter().flat_map(|event| &event.people);
         let others: HashSet<_> = guests.chain(people.map(|it| it.0)).collect();
         let cells = self.households.cells().filter(|&cell| leaving.has(cell));
-        let demand = Demand::of(&self.households, cells.chain(others));
+        let demand = Demand::of(&self.households, cells.chain(others), kept);
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
+        let rides = self.travel.taken_taxis();
+        self.features.taxis.note(rides);
         if !is_for_guests {
             return;
         }
@@ -207,7 +212,7 @@ impl City {
     }
 
     /// The homes of a group, with where their residents work and learn.
-    fn leaving_homes(&self, leaving: Leaving) -> Vec<Home> {
+    pub(super) fn leaving_homes(&self, leaving: Leaving) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
         if leaving == Leaving::Guests {
             return Vec::new();
@@ -226,6 +231,10 @@ impl City {
                 let at = match job {
                     Job::Firm(number) => {
                         let firm = self.economy.firm(FirmNumber::new(number));
+                        let firm = firm.filter(|it| {
+                            it.kind != FirmKind::Office
+                                || !self.internet().works_at_home(u64::from(person), self.tick)
+                        });
                         firm.map(|firm| firm.cell)
                     }
                     // The city does not say who works where, but nobody changes places.
@@ -439,11 +448,11 @@ mod tests {
         for _ in 0..300 {
             city.step().unwrap();
         }
-        let all = Demand::of(&city.households, city.households.cells());
+        let all = Demand::of(&city.households, city.households.cells(), [1.0; 3]);
         let mut compared = 0;
         for leaving in (1..=100).filter_map(Travel::leaving) {
             let cells = city.households.cells().filter(|&cell| leaving.has(cell));
-            let some = Demand::of(&city.households, cells);
+            let some = Demand::of(&city.households, cells, [1.0; 3]);
             let homes = city.households.housed().keys().map(|it| it.address.cell);
             for cell in homes.filter(|&cell| leaving.has(cell)) {
                 assert_eq!(some.shopping(cell), all.shopping(cell));

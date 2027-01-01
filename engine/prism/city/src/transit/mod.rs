@@ -18,11 +18,12 @@ use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_domain::transit::{
     Direction, InteriorAccess, LineLedger, LineSchedule, StopKind, TransitMode,
 };
-use prism_world::drainage::Grid;
 use prism_world::js_math::clamp;
+use prism_world::terrain::Terrain;
 
 use self::rerouting::StopChange;
 use crate::coverage::Streets;
+use crate::digging::Ground;
 use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
 
@@ -48,8 +49,6 @@ pub(crate) fn transfer_is_current(since: Option<u64>, tick: u64) -> bool {
 }
 /// People wait at least this long, and for two departures.
 const LEAST_PATIENCE: u64 = 100;
-/// For each cell between two metro stations.
-pub const TUNNEL_PRICE: f64 = 400.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stop {
@@ -153,8 +152,7 @@ pub struct Transit {
 pub struct MissingTunnels {
     /// Neighbors on the line.
     pub between: Vec<[StopNumber; 2]>,
-    pub cells: usize,
-    pub cost: f64,
+    pub ground: Ground,
 }
 
 /// A tunnel by the stations at its ends.
@@ -350,18 +348,14 @@ impl Transit {
     }
 
     /// `None` if the line can run.
-    pub fn missing_tunnels(&self, line: LineNumber, grid: &Grid) -> Option<MissingTunnels> {
+    pub fn missing_tunnels(&self, line: LineNumber, terrain: &Terrain) -> Option<MissingTunnels> {
         let between: Vec<_> = self.sections_without_tunnel(line).collect();
-        let cells = between.iter().map(|ends| {
+        let mut ground = Ground::default();
+        for ends in &between {
             let [a, b] = ends.map(|stop| self.stops[&stop].cell);
-            vehicles::distance(a, b, grid)
-        });
-        let cells = cells.sum();
-        (!between.is_empty()).then_some(MissingTunnels {
-            between,
-            cells,
-            cost: cells as f64 * TUNNEL_PRICE,
-        })
+            ground.dig(a, b, terrain);
+        }
+        (!between.is_empty()).then_some(MissingTunnels { between, ground })
     }
 
     /// Digs what a line lacks. It begins to run in the tick after this one, if it is enabled.

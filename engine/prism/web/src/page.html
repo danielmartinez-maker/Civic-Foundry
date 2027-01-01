@@ -204,6 +204,8 @@
             <button class="action-btn" type="button" data-action="admit-fraud">Admit it</button>
             <button class="action-btn" type="button" data-action="deny-fraud">Deny it</button>
           </div>
+          <p data-trial data-testid="trial"></p>
+          <button class="action-btn" type="button" data-action="sue-for-fraud" data-sue hidden>Go to court</button>
         </section>
         <section class="economy-summary" aria-label="Petitions"><h3>Petitions</h3><p data-petitions data-testid="petitions"></p>
           <div data-petition-votes data-testid="petition-votes"></div>
@@ -567,6 +569,152 @@
             </select>
           </label>
           <p class="legend" data-medicines-status data-testid="medicines-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Electric cars"><h3>Electric cars</h3>
+          <p class="legend">With places to charge them, more people buy electric cars.</p>
+          <label class="field-row">
+            <span>Charging points</span>
+            <select data-electric-cars data-testid="electric-cars">
+              <option value="none" selected>None</option>
+              <option value="paid">Pay for them</option>
+            </select>
+          </label>
+          <p class="legend" data-electric-cars-status data-testid="electric-cars-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Warnings of disasters"><h3>Warnings of disasters</h3>
+          <p class="legend">Who knows what to do is hurt less often.</p>
+          <label class="field-row">
+            <span>Sirens and drills</span>
+            <select data-warnings data-testid="warnings">
+              <option value="none" selected>None</option>
+              <option value="paid">Pay for them</option>
+            </select>
+          </label>
+          <p class="legend" data-warnings-status data-testid="warnings-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Programs in parks"><h3>Programs in parks</h3>
+          <p class="legend">Sports and classes make parks worth more to people who live near.</p>
+          <label class="field-row">
+            <span>Programs</span>
+            <select data-park-programs data-testid="park-programs">
+              <option value="none" selected>None</option>
+              <option value="offered">Sports and classes</option>
+            </select>
+          </label>
+          <p class="legend" data-park-programs-status data-testid="park-programs-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="City radio"><h3>City radio</h3>
+          <p class="legend">A station of the city tells voters your side.</p>
+          <label class="field-row">
+            <span>Station</span>
+            <select data-city-radio data-testid="city-radio">
+              <option value="none" selected>None</option>
+              <option value="on">On air</option>
+            </select>
+          </label>
+          <p class="legend" data-city-radio-status data-testid="city-radio-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Tax on cars"><h3>Tax on cars</h3>
+          <p class="legend">Some people give their car up, those with low incomes first.</p>
+          <label class="field-row">
+            <span>Tax</span>
+            <select data-car-tax data-testid="car-tax">
+              <option value="none" selected>None</option>
+              <option value="low">$10 a month</option>
+              <option value="high">$25 a month</option>
+            </select>
+          </label>
+          <p class="legend" data-car-tax-status data-testid="car-tax-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Fire crews from other towns"><h3>Fire crews from other towns</h3>
+          <p class="legend">They come for a price if the city has nobody to send.</p>
+          <label class="field-row">
+            <span>Help with fires</span>
+            <select data-fire-aid data-testid="fire-aid">
+              <option value="none" selected>None</option>
+              <option value="agreed">For a price</option>
+            </select>
+          </label>
+          <p class="legend" data-fire-aid-status data-testid="fire-aid-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Loans of new firms"><h3>Loans of new firms</h3>
+          <p class="legend">Banks lend new firms more if the city pays for those that fail.</p>
+          <label class="field-row">
+            <span>Vouch for loans</span>
+            <select data-loan-guarantees data-testid="loan-guarantees">
+              <option value="no" selected>No</option>
+              <option value="yes">Yes</option>
+            </select>
+          </label>
+          <p class="legend" data-loan-guarantees-status data-testid="loan-guarantees-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Tax on wages"><h3>Tax on wages</h3>
+          <p class="legend">Fewer people move to a city that takes a part of what they earn.</p>
+          <label class="field-row">
+            <span>Tax</span>
+            <select data-wage-tax data-testid="wage-tax">
+              <option value="none" selected>None</option>
+              <option value="low">1% of wages</option>
+              <option value="high">3% of wages</option>
+            </select>
+          </label>
+          <p class="legend" data-wage-tax-status data-testid="wage-tax-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Wages for apprentices"><h3>Wages for apprentices</h3>
+          <p class="legend">More people learn a trade if they earn more while they do.</p>
+          <label class="field-row">
+            <span>Wages</span>
+            <select data-apprentice-wages data-testid="apprentice-wages">
+              <option value="firms" selected>What firms pay</option>
+              <option value="raised">$80 more a month</option>
+            </select>
+          </label>
+          <p class="legend" data-apprentice-wages-status data-testid="apprentice-wages-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Campaign for districts"><h3>Campaign for districts</h3>
+          <p class="legend">A bad name lasts long after life in a district got better.</p>
+          <label class="field-row">
+            <span>Campaign</span>
+            <select data-image-campaign data-testid="image-campaign">
+              <option value="none" selected>None</option>
+              <option value="runs">For districts with a bad name</option>
+            </select>
+          </label>
+          <p class="legend" data-image-campaign-status data-testid="image-campaign-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Rule on debt"><h3>Rule on debt</h3>
+          <p class="legend">Lenders ask for less if the city promises not to owe too much. A city that gives up its rule pays more for a year.</p>
+          <label class="field-row">
+            <span>Most debt</span>
+            <select data-debt-rule data-testid="debt-rule">
+              <option value="none" selected>What lenders allow</option>
+              <option value="half">Half of what lenders allow</option>
+            </select>
+          </label>
+          <p class="legend" data-debt-rule-status data-testid="debt-rule-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Taxis"><h3>Taxis</h3>
+          <p class="legend">They help people who have no car, or find no place to park.</p>
+          <label class="field-row">
+            <span>Licenses</span>
+            <select data-taxis data-testid="taxis">
+              <option value="none" selected>None</option>
+              <option value="few">A few</option>
+              <option value="many">Many</option>
+            </select>
+          </label>
+          <p class="legend" data-taxis-status data-testid="taxis-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Fast internet"><h3>Fast internet</h3>
+          <p class="legend">With a network of the city, people who work in offices can stay at home on some days.</p>
+          <label class="field-row">
+            <span>Network</span>
+            <select data-internet data-testid="internet">
+              <option value="none" selected>Connects nobody else</option>
+              <option value="growing">Connects more residents</option>
+            </select>
+          </label>
+          <p class="legend" data-internet-status data-testid="internet-status"></p>
         </section>
         <section class="economy-summary" aria-label="Family doctors"><h3>Family doctors</h3>
           <p class="legend">They treat many patients themselves, so that clinics and hospitals have room for the others.</p>
@@ -1542,7 +1690,7 @@
             <summary data-testid="sound-groups">Kinds of sound</summary>
             <label class="layer-row">
               <span>Traffic</span>
-              <select data-sound-group="traffic" data-testid="volume-traffic" title="Cars, buses, trucks and trams">
+              <select data-sound-group="traffic" data-testid="volume-traffic" title="Cars, buses, trucks, trams and sirens">
                 <option value="off">Off</option>
                 <option value="quiet">Quiet</option>
                 <option value="medium">Medium</option>
@@ -1944,6 +2092,8 @@
     <div class="city-files">
       <button type="button" data-action="download-city">Download this city</button>
       <button type="button" data-action="download-recording">Download a recording</button>
+      <button type="button" data-action="download-months">Download the last months as a table</button>
+      <button type="button" data-action="download-cash">Download all payments as a table</button>
       <button type="button" data-action="choose-city-file">Open a city file</button>
       <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
     </div>

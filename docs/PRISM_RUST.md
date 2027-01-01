@@ -200,6 +200,21 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Groups of neighbors | `city/src/community.rs`, `city/src/city/community.rs`, `domain/src/community.rs`, `game/src/panels/community.rs` | None. Only this game has it; see [Groups of neighbors](SOC06_COMMUNITY.md) |
 | School buses | `city/src/attendance.rs`, `city/src/coverage.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [School buses](EDU06_SCHOOL_BUSES.md) |
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
+| Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
+| Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Rule on debt | `city/src/city/debt_rule.rs`, `domain/src/debt_rule.rs`, `game/src/panels/debt_rule.rs` | None. Only this game has it; see [A rule on debt](GOV04_DEBT_RULE.md) |
+| Ground of tunnels | `city/src/digging.rs`, `game/src/panels/lines.rs` | None. Only this game has it; see [Tunnels and stations](SUB02_TUNNELS.md) |
+| Numbers as tables | `game/src/tables.rs`, `web/src/save_files.rs` | None. Only this game has it; see [Numbers as tables](ANA06_TABLES.md) |
+| Campaign for districts | `city/src/city/image_campaign.rs`, `domain/src/image_campaign.rs`, `game/src/panels/image_campaign.rs` | None. Only this game has it; see [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md) |
+| Wages for apprentices | `city/src/city/apprentice_wages.rs`, `domain/src/apprentice_wages.rs`, `game/src/panels/apprentice_wages.rs` | None. Only this game has it; see [Wages for apprentices](ECO05_APPRENTICE_WAGES.md) |
+| Tax on wages | `city/src/city/wage_tax.rs`, `domain/src/wage_tax.rs`, `game/src/panels/wage_tax.rs` | None. Only this game has it; see [Tax on wages](ECO04_WAGE_TAX.md) |
+| Loans of new firms | `city/src/city/loan_guarantees.rs`, `domain/src/loan_guarantees.rs`, `game/src/panels/loan_guarantees.rs` | None. Only this game has it; see [Loans of new firms](FIN04_LOAN_GUARANTEES.md) |
+| Fire crews from other towns | `city/src/city/fire_aid.rs`, `domain/src/fire_aid.rs`, `game/src/panels/fire_aid.rs` | None. Only this game has it; see [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md) |
+| Tax on cars | `city/src/city/car_tax.rs`, `domain/src/car_tax.rs`, `game/src/panels/car_tax.rs` | None. Only this game has it; see [Tax on cars](ENV02_CAR_TAX.md) |
+| City radio | `city/src/city/city_radio.rs`, `domain/src/city_radio.rs`, `game/src/panels/city_radio.rs` | None. Only this game has it; see [City radio](MED01_CITY_RADIO.md) |
+| Programs in parks | `city/src/city/park_programs.rs`, `domain/src/park_programs.rs`, `game/src/panels/park_programs.rs` | None. Only this game has it; see [Programs in parks](PUB01_PARK_PROGRAMS.md) |
+| Warnings of disasters | `city/src/city/warnings.rs`, `domain/src/warnings.rs`, `game/src/panels/warnings.rs` | None. Only this game has it; see [Warnings](RSK01_WARNINGS.md) |
+| Electric cars | `city/src/city/electric_cars.rs`, `domain/src/electric_cars.rs`, `game/src/panels/electric_cars.rs` | None. Only this game has it; see [Electric cars](HIS03_ELECTRIC_CARS.md) |
 | Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
 | Pipes, sewers and dirty ground | `city/src/lines.rs`, `city/src/soil.rs`, `domain/src/soil.rs`, `city/src/water.rs`, `city/src/sewage.rs` | None. Only this game has it; see [Pipes, sewers and dirty ground](UTL11_PIPES.md) |
 | Heating | `city/src/heating.rs`, `city/src/city/heating.rs`, `domain/src/heating.rs`, `game/src/inspect/heating.rs` | None. Only this game has it; see [Heating](UTL11_HEATING.md) |
@@ -214,6 +229,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | A board for water prices | `city/src/utility_board.rs`, `city/src/city/utility_board.rs`, `game/src/panels/utility_board.rs` | None. Only this game has it; see [A board for water prices](INS01_UTILITY_BOARD.md) |
 | Help with water bills | `city/src/city/social_tariff.rs`, `domain/src/social_tariff.rs`, `game/src/panels/tariffs.rs` | None. Only this game has it; see [Help with water bills](UTL09_SOCIAL_TARIFF.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
+| Scholarships | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Scholarships](EDU02_SCHOLARSHIPS.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |

@@ -16,12 +16,14 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, council,
-    counselors, culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax,
-    escape, family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
-    inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
-    park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
-    step_free, storms, street_trees, unmatched, weather,
+    air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
+    city_radio, climate, community, council, counselors, culture, deadlines, debt_rule, difficulty,
+    drought, earthquakes, elections, electric_cars, emission_tax, escape, family_doctors, fire_aid,
+    flood_insurance, floods, flu, goals, grants, groundwater, hearings, image_campaign,
+    inspections, internet, justice, loan_guarantees, long_illness, medicines, mods, nightlife,
+    opinion, oversight, park_lights, park_programs, petitions, promises, protests, reconstruction,
+    referendum, reputation, reversals, step_free, storms, street_trees, taxis, unmatched, wage_tax,
+    warnings, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -183,6 +185,8 @@ impl App {
         page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
         page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
+        page::write("[data-trial]", &oversight::trial(&self.city));
+        page::set_hidden("[data-sue]", !oversight::can_sue(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
         page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
@@ -240,6 +244,34 @@ impl App {
         page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write(
+            "[data-electric-cars-status]",
+            &electric_cars::status(&self.city),
+        );
+        page::write("[data-warnings-status]", &warnings::status(&self.city));
+        page::write(
+            "[data-park-programs-status]",
+            &park_programs::status(&self.city),
+        );
+        page::write("[data-city-radio-status]", &city_radio::status(&self.city));
+        page::write("[data-car-tax-status]", &car_tax::status(&self.city));
+        page::write("[data-fire-aid-status]", &fire_aid::status(&self.city));
+        page::write(
+            "[data-loan-guarantees-status]",
+            &loan_guarantees::status(&self.city),
+        );
+        page::write("[data-wage-tax-status]", &wage_tax::status(&self.city));
+        page::write(
+            "[data-apprentice-wages-status]",
+            &apprentice_wages::status(&self.city),
+        );
+        page::write(
+            "[data-image-campaign-status]",
+            &image_campaign::status(&self.city),
+        );
+        page::write("[data-debt-rule-status]", &debt_rule::status(&self.city));
+        page::write("[data-taxis-status]", &taxis::status(&self.city));
+        page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
         page::write(
             "[data-referrals-status]",
@@ -499,6 +531,16 @@ impl App {
         self.show_mood();
     }
 
+    fn sue_for_fraud(&mut self) {
+        let result = self.city.sue_for_fraud();
+        self.tell(match result {
+            Ok(()) => Ok(oversight::trial(&self.city)),
+            Err(_) => Err(oversight::refused(&self.city).to_owned()),
+        });
+        self.edited();
+        self.show_books();
+    }
+
     fn answer_scandal(&mut self, is_honest: bool) {
         let result = if is_honest {
             let result = self.city.admit_fraud();
@@ -680,6 +722,7 @@ impl App {
             "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
+            "sue-for-fraud" => self.sue_for_fraud(),
             "admit-fraud" => self.answer_scandal(true),
             "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),

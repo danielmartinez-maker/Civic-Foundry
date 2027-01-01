@@ -148,6 +148,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="scholarships"></a>
+
+**Scholarships.** The `college` in `training` has `scholarships`, whether students from poor homes come for free, and `helped`, how many of the `students` did not have to pay. Both are left out if there are none. More `helped` than `students` makes a save invalid. See [Scholarships](EDU02_SCHOLARSHIPS.md).
+
 <a id="utility-board"></a>
 
 **Utility board.** `utilityBoard` is the tick in which the mayor let a board set the prices of water and sewage, and absent if there is none. A tick after now makes a save invalid. The prices themselves stay in `waterCharges` and `sewageCharges`. See [A board for water prices](INS01_UTILITY_BOARD.md).
@@ -179,6 +183,58 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 <a id="promise"></a>
 
 **Promises.** `promise` is what the mayor promised before an election: the `tick`, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 0.9, and `isKept`, only if it is true, if residents were satisfied enough at the end of the last month. It is absent if voters wait for nothing. A save is invalid if the promise was not given in the last 300 ticks before an election, is later than the city, or should be forgotten by now. See [Promises before elections](POL08_PROMISES.md).
+
+<a id="electric-cars"></a>
+
+**Electric cars.** `electricCars` has `hasPoints`, whether the city pays for charging points, and the `share` of private cars that are electric, from 0 to 0.8. Other numbers, or a field with neither, make a save invalid. See [Electric cars](HIS03_ELECTRIC_CARS.md).
+
+<a id="warnings"></a>
+
+**Warnings.** `warnings` has `isPaid`, whether the city pays for sirens and drills, and the `share` of residents who know what to do, from 0 to 0.9. Other numbers, or a field with neither, make a save invalid. See [Warnings of disasters](RSK01_WARNINGS.md).
+
+<a id="park-programs"></a>
+
+**Programs in parks.** `parkPrograms` has `areOffered`, which is true. A city that offers none leaves the field out. See [Programs in parks](PUB01_PARK_PROGRAMS.md).
+
+<a id="city-radio"></a>
+
+**City radio.** `cityRadio` has `isOnAir`, which is true. A city without a station leaves the field out. See [City radio](MED01_CITY_RADIO.md).
+
+<a id="car-tax"></a>
+
+**Tax on cars.** `carTax` has the `rate`, `none`, `low` or `high`, and what was `collected` since the last budget, in dollars, which is never below zero. The month of the household books has `carTax` and `interest` in cents, and the last budget has `carTaxRevenue`; each is absent if it was nothing. See [Tax on cars](ENV02_CAR_TAX.md) and [Banks](FIN01_BANKS.md).
+
+<a id="fire-aid"></a>
+
+**Fire aid.** `fireAid` has `isAgreed`, whether other towns send fire crews to new fires; `calls`, the ids of the jobs for fires that such crews fight now; and `came`, to how many fires they came since the last end of a month. The last two are left out if there are none, and the whole field if there is no agreement either. A job that is unknown or not for a fire that still burns makes a save invalid. See [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md).
+
+<a id="loan-guarantees"></a>
+
+**Loan guarantees.** `loanGuarantees` has `isOffered`, whether the city vouches for the debts of new firms; `loans`, each with the number of the `firm` and how many eighths (`parts`) of the first sum are left, from 1 to 7; `owed`, what the city has to pay at the end of the month; and `paid`, what it paid so far. The last three are left out if there are none, and the whole field if there is no offer either. A firm that was never there makes a save invalid. See [Loans of new firms](FIN04_LOAN_GUARANTEES.md).
+
+<a id="wage-tax"></a>
+
+**Tax on wages.** `wageTax` has the `rate`, `none`, `low` or `high`, and what was `collected` since the last budget, in dollars, which is never below zero. The month of the household books has `wageTax` in cents, and the last budget has `wageTaxRevenue`; each is absent if it was nothing. See [Tax on wages](ECO04_WAGE_TAX.md).
+
+<a id="apprentice-wages"></a>
+
+**Wages for apprentices.** `apprenticeWages` has `areRaised`, which is true. A city that adds nothing leaves the field out. See [Wages for apprentices](ECO05_APPRENTICE_WAGES.md).
+
+<a id="image-campaign"></a>
+
+**Campaign for districts.** `imageCampaign` has `isRun`, which is true. A city without a campaign leaves the field out. See [A campaign for districts](IDN02_IMAGE_CAMPAIGN.md).
+
+<a id="debt-rule"></a>
+
+**Rule on debt.** `debtRule` has `isKept` and, for up to twelve months after the city gave a rule up, `doubt` with the months that are left. A city without either leaves the field out. See [A rule on debt](GOV04_DEBT_RULE.md).
+
+<a id="taxis"></a>
+
+**Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).
+
+<a id="internet"></a>
+
+**Fast internet.** `internet` has `isGrowing`, whether the city connects more residents, and the `share` who have it, from 0 to 0.95. Other numbers, or a field with neither, make a save invalid. See [Fast internet](UTL02_INTERNET.md).
 
 <a id="family-doctors"></a>
 
@@ -238,7 +294,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Who goes to which school.** The optional `schoolRuns` has the pupils of each home who go to the same school, as they were when services were measured: `x` and `y` of the home, `schoolX` and `schoolY`, and `pupils`. Without it, that is found anew. Homes without a building, schools that are not there, a pair that is there twice, and a number of pupils that is not positive make a save invalid. See [Smaller groups](PRF03_GROWN_CITIES.md#smaller-groups).
 
-**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, `onlyPoor` if only those with low incomes get it, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, `publicRent` if it asks for less than usual in a home of its own, and `access`, `services`, `neighborhood` and `utilities`, and if they are known `schools` and `clinics`, which are how well these reach it. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
+**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, `onlyPoor` if only those with low incomes get it, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, `publicRent` if it asks for less than usual in a home of its own, and `access`, `services`, `neighborhood` and `utilities`, and if they are known `schools` and `clinics`, which are how well these reach it, `parks`, which is what parks nearby are worth, and `quiet`, from 0 in the loudest streets to 1. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
 
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
@@ -357,7 +413,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="rescue"></a>
 
-**Cities without money.** `rescue` has `shortMonths`, which is how many settlements in a row the city could not pay in full. `loan` is there while the city owes the region money, with all that it got as `granted`, what is left as `owed`, and the tick `since` which it has the last part. `defaulted` is the tick at which the city last refused to pay its bonds. A save is invalid if there are more such months than the city is old, `owed` is not above 0 or more than `granted`, or a tick is in the future. Without the field the city paid all of its last bills, owes the region nothing and never refused to pay.
+**Cities without money.** `rescue` has `shortMonths`, which is how many settlements in a row the city could not pay in full. `loan` is there while the city owes the region money, with all that it got as `granted`, what is left as `owed`, the tick `since` which it has the last part, and the `condition`, which is `services` if the city saves on services and absent if it raised taxes. `defaulted` is the tick at which the city last refused to pay its bonds. A save is invalid if there are more such months than the city is old, `owed` is not above 0 or more than `granted`, a tick is in the future, or a department gets more than 75% of its budget while the city saves on services. Without the field the city paid all of its last bills, owes the region nothing and never refused to pay.
 
 <a id="newspapers"></a>
 
@@ -409,7 +465,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 **Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, `localSchools` and `strongBuildings` (omitted when false), and `limit` (`small` or `medium`). It is absent without areas. Saved school trips must obey any resident-only boundaries; see [School districts](EDU01_SCHOOL_DISTRICTS.md). See [Policy areas](GAM02_POLICY_AREAS.md).
 
-**Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
+**Mods.** `mods` has the whole file of each mod, in the order in which the city got them, and a mod that comes before one that it `needs`, or with one in its `conflicts`, makes a save invalid. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
 
 <a id="utility-condition"></a>
 
@@ -439,7 +495,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="festivals"></a>
 
-**Festivals.** `festivals` has `planned` and `last`, each only if there is one. `planned` has the cell of the park, `x` and `y`, the `tick` when it is and the `price` of a ticket in dollars. `last` has the `tick` and `price` of the last festival and how many `people` came. A save without the field never had a festival, and a city with neither leaves it out. A save is invalid if a festival is planned where no park is, not later than the save, later than players can choose or at a tick that is not a multiple of 100, if a price is not 0, 5, 10 or 20, or if the last festival was after the save, at a tick that is not a multiple of 100 or with more than 420 people. See [Festivals in parks](TOU03_FESTIVALS.md).
+**Festivals.** `festivals` has `planned`, `last` and `yearly`, each only if there is one. `planned` has the cell of the park, `x` and `y`, the `tick` when it is and the `price` of a ticket in dollars. `last` has the `tick` and `price` of the last festival and how many `people` came. `yearly` is the next one of a festival that is held again each year and is not planned yet, with the same fields as `planned`. It is more than 100 ticks after the save, and at most 600 after the last date that players can choose. A save without the field never had a festival, and a city with none of them leaves it out. A save is invalid if a festival is planned where no park is, not later than the save, later than players can choose or at a tick that is not a multiple of 100, if a price is not 0, 5, 10 or 20, or if the last festival was after the save, at a tick that is not a multiple of 100 or with more than 420 people. See [Festivals in parks](TOU03_FESTIVALS.md).
 
 <a id="stadium"></a>
 
@@ -483,7 +539,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="oversight"></a>
 
-**Fraud and oversight.** `oversight` has whether the city pays `auditors`, left out if not. `fraud` has the tick `since` which an official takes money, and how much was `taken`. `scandal` has the same for a fraud that newspapers wrote about, and whether the mayor `denied` it. `last` has the `tick` at which the last one ended, its `end`, which is `audited`, `admitted`, `proven` or `forgotten`, and the money that was `returned`. `distrust` is the share of voters who are against the mayor for it. A save is invalid if there is a fraud and a scandal at once, a tick is later than the city, a scandal is 150 ticks old or more, `distrust` is below 0 or above 0.15, or a sum is not a number or below 0. Cities without any of this leave the field out, as do all cities from before. A settlement can have `unexplainedCost`. See [Fraud, scandals and oversight](POL06_OVERSIGHT.md).
+**Fraud and oversight.** `oversight` has whether the city pays `auditors`, left out if not. `fraud` has the tick `since` which an official takes money, and how much was `taken`. `scandal` has the same for a fraud that newspapers wrote about, and whether the mayor `denied` it. `last` has the `tick` at which the last one ended, its `end`, which is `audited`, `admitted`, `proven` or `forgotten`, and the money that was `returned`. Its `missing` is what those who took the money still have, left out if the city does not know them, went to court, or nothing is missing. `trial` has the tick `since` which the city is in court, and its `claim`. `judgment` has the `tick` at which the last trial ended and what it `returned`, left out if the city lost. `distrust` is the share of voters who are against the mayor for it. A save is invalid if there is a fraud and a scandal at once, a tick is later than the city, a scandal is 150 ticks old or more, a trial is 250 ticks old or more, something is missing after a `forgotten` fraud, `distrust` is below 0 or above 0.15, or a sum is not a number or below 0. Cities without any of this leave the field out, as do all cities from before. A settlement can have `unexplainedCost`. See [Fraud, scandals and oversight](POL06_OVERSIGHT.md).
 
 ## Road tolls
 

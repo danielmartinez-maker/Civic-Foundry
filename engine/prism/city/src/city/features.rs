@@ -74,6 +74,19 @@ features! {
     step_free: crate::step_free::StepFree,
     groundwater: crate::groundwater::Groundwater,
     deadlines: crate::deadlines::Deadlines,
+    internet: crate::internet::Internet,
+    taxis: crate::taxis::Taxis,
+    debt_rule: crate::debt_rule::DebtRule,
+    image_campaign: crate::image_campaign::ImageCampaign,
+    apprentice_wages: crate::apprentice_wages::ApprenticeWages,
+    wage_tax: crate::wage_tax::WageTax,
+    loan_guarantees: crate::loan_guarantees::LoanGuarantees,
+    fire_aid: crate::fire_aid::FireAid,
+    car_tax: crate::car_tax::CarTax,
+    city_radio: crate::city_radio::CityRadio,
+    park_programs: crate::park_programs::ParkPrograms,
+    warnings: crate::warnings::Warnings,
+    electric_cars: crate::electric_cars::ElectricCars,
 }
 
 impl City {

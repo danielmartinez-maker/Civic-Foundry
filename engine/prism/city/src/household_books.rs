@@ -67,6 +67,9 @@ impl Books {
             month.homes,
             month.rent_aid,
             month.written_off,
+            month.interest,
+            month.car_tax,
+            month.wage_tax,
         ];
         let is_valid = is_valid && amounts.iter().all(|it| (0..=MOST_IN_A_MONTH).contains(it));
         is_valid
@@ -124,6 +127,9 @@ impl Books {
         self.post(Households, Landlords, month.rent);
         self.post(Households, City, month.public_rent);
         self.post(Households, Banks, month.homes);
+        self.post(Banks, Households, month.interest);
+        self.post(Households, City, month.car_tax);
+        self.post(Households, City, month.wage_tax);
         self.month = month;
     }
 }

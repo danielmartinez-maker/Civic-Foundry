@@ -33,6 +33,8 @@ pub(crate) struct Terms {
     pub premium: f64,
     /// How much the city can owe compared with one that nobody knows.
     pub limit: f64,
+    /// The part of that which the city lets itself owe.
+    pub part: f64,
     /// What it owes besides bonds, as far as they count it, in dollars.
     pub claims: f64,
 }
@@ -100,6 +102,7 @@ impl CreditHistory {
         Terms {
             premium: self.premium(),
             limit: self.limit(),
+            part: 1.0,
             claims: 0.0,
         }
     }

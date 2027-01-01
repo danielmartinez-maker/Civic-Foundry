@@ -1017,7 +1017,7 @@ mod tests {
                 households.settle_month(
                     &Workers::default(),
                     50 * month,
-                    incomes,
+                    (incomes, &crate::households::Others::default()),
                     |_| 700.0,
                     |_| false,
                 );

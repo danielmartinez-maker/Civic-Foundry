@@ -151,9 +151,8 @@ impl City {
 
     /// Digs the tunnels that a metro line lacks, and pays for them. Returns the cost.
     pub(super) fn do_dig_tunnels(&mut self, line: LineNumber) -> Result<f64, TunnelRefusal> {
-        let grid = self.world.terrain().grid;
-        let missing = self.transit.missing_tunnels(line, &grid);
-        let cost = missing.ok_or(TunnelRefusal::Nothing)?.cost;
+        let missing = self.transit.missing_tunnels(line, self.world.terrain());
+        let cost = missing.ok_or(TunnelRefusal::Nothing)?.ground.cost();
         self.treasury
             .try_debit(cost, "Metro tunnels".into())
             .map_err(|_| TunnelRefusal::InsufficientFunds { cost })?;
@@ -447,13 +446,15 @@ mod tests {
         passengers(&mut city, metro, [stops[0], stops[2]], 7.0);
         run(&mut city, 60);
         assert_eq!(city.transit().vehicles_on(metro), 0);
-        let grid = city.world.terrain().grid;
-        let missing = city.transit().missing_tunnels(metro, &grid).unwrap();
+        let terrain = city.world.terrain();
+        let missing = city.transit().missing_tunnels(metro, terrain).unwrap();
         assert_eq!(missing.between.len(), 2);
+        let cost = missing.ground.cost();
+        assert!(cost >= crate::digging::PRICE * missing.ground.cells as f64);
 
         let cash = city.treasury.balance();
-        assert_eq!(city.dig_tunnels(metro), Ok(missing.cost));
-        assert_eq!(city.treasury.balance(), cash - missing.cost);
+        assert_eq!(city.dig_tunnels(metro), Ok(cost));
+        assert_eq!(city.treasury.balance(), cash - cost);
         assert_eq!(city.dig_tunnels(metro), Err(TunnelRefusal::Nothing));
         run(&mut city, 60);
         assert!(city.transit().vehicles_on(metro) > 0);

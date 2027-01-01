@@ -696,6 +696,13 @@ impl App {
             };
             let result = self.city.plan_festival(at, date, price);
             self.after_edit(festival::planned(result), &[FESTIVAL]);
+        } else if name == "festival-off" {
+            let result = self.city.call_off_festival();
+            self.after_edit(festival::called_off(result), &[FESTIVAL]);
+        } else if name == "festival-yearly" || name == "festival-once" {
+            let is_yearly = name == "festival-yearly";
+            let result = self.city.repeat_festival(is_yearly);
+            self.after_edit(festival::repeated(result, is_yearly), &[FESTIVAL]);
         } else if name == "stadium-set-price" {
             let price = page::value(r#"[data-testid="stadium-price"]"#);
             let Ok(price) = price.parse() else { return };
@@ -712,6 +719,16 @@ impl App {
         } else if name == "tuition-set" {
             let fee = page::value(r#"[data-testid="tuition-fee"]"#).parse();
             let Ok(fee) = fee else { return };
+            let is_wanted = page::value(r#"[data-testid="scholarships"]"#) == "yes";
+            let college = self.city.training().college();
+            let changes = college.is_some_and(|it| it.scholarships != is_wanted);
+            if changes && self.city.offer_scholarships(is_wanted).is_ok() {
+                self.after_edit(Ok(college::helped(is_wanted)), &[TUITION]);
+            }
+            let college = self.city.training().college();
+            if changes && college.is_some_and(|it| it.tuition == fee) {
+                return;
+            }
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
         } else if name == "research-file-patent" {

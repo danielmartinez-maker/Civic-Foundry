@@ -3,7 +3,9 @@
 use prism_domain::compat::city_save::ByZone;
 
 use super::City;
-use crate::rescue::{HELP, REPAYMENT, Rescue, RescueRefusal, tax_floor};
+use crate::rescue::{
+    Condition, HELP, REPAYMENT, Rescue, RescueRefusal, SERVICE_CEILING, tax_floor,
+};
 use crate::taxes::Taxes;
 
 impl City {
@@ -19,8 +21,9 @@ impl City {
 
     /// The lowest rates that the region allows, while the city owes it money.
     pub fn region_tax_floor(&self) -> Option<ByZone> {
+        let is_wanted = self.rescue.demands(Condition::Taxes);
         let limit = self.elections.tax_limit(self.tick);
-        self.rescue.loan().map(|_| tax_floor(limit.as_ref()))
+        is_wanted.then(|| tax_floor(limit.as_ref()))
     }
 
     /// The money that the region offers now.
@@ -28,9 +31,28 @@ impl City {
         self.rescue.offer(self.last_settlement(), self.tick)
     }
 
-    /// Takes the money of the region, which raises low taxes. Returns how much it is.
-    pub(super) fn do_accept_rescue(&mut self) -> Result<f64, RescueRefusal> {
+    /// The region lets a city spend less on services if it chose that.
+    pub(super) fn follow_region(&mut self) {
+        let is_wanted = self.rescue.demands(Condition::Services);
+        self.services
+            .limit_budgets(is_wanted.then_some(SERVICE_CEILING));
+        self.field_services.responders.sync(&self.services);
+    }
+
+    /// Takes the money of the region, which raises low taxes or lowers the budgets of
+    /// services. Returns how much it is.
+    pub(super) fn do_accept_rescue(&mut self, condition: Condition) -> Result<f64, RescueRefusal> {
         let amount = self.rescue_offer()?;
+        if condition == Condition::Taxes {
+            self.raise_low_taxes();
+        }
+        self.rescue.borrow(amount, condition, self.tick);
+        self.follow_region();
+        self.treasury.credit(amount, HELP.into());
+        Ok(amount)
+    }
+
+    fn raise_low_taxes(&mut self) {
         let floor = tax_floor(self.elections.tax_limit(self.tick).as_ref());
         let now = self.taxes.rates();
         let rates = ByZone {
@@ -41,9 +63,6 @@ impl City {
         if let Ok(taxes) = Taxes::new(rates) {
             self.taxes = taxes;
         }
-        self.rescue.borrow(amount, self.tick);
-        self.treasury.credit(amount, HELP.into());
-        Ok(amount)
     }
 
     /// What the city would not have to pay back if it decided that now.
@@ -70,6 +89,7 @@ impl City {
         let paid = self.treasury.try_debit(owed, REPAYMENT.into());
         paid.map_err(|_| RescueRefusal::InsufficientFunds)?;
         self.rescue.repay(owed);
+        self.follow_region();
         Ok(owed)
     }
 
@@ -79,6 +99,7 @@ impl City {
         let due = self.rescue.due(cash, self.last_settlement());
         if due > 0.0 && self.treasury.try_debit(due, REPAYMENT.into()).is_ok() {
             self.rescue.repay(due);
+            self.follow_region();
         }
     }
 }
@@ -88,8 +109,9 @@ mod tests {
     use super::*;
     use crate::bonds::BondRefusal;
     use crate::rescue::{
-        EMERGENCY_MONTHS, LOST_VOTERS, NEXT_HELP, NO_LENDERS, TAX_FLOOR, help_for,
+        EMERGENCY_MONTHS, LOST_VOTERS, NEXT_HELP, NO_LENDERS, SERVICE_CEILING, TAX_FLOOR, help_for,
     };
+    use crate::services::Department;
     use crate::taxes::TaxRefusal;
 
     fn save(city: &City) -> Vec<u8> {
@@ -141,14 +163,17 @@ mod tests {
     fn the_region_helps_after_months_without_money() {
         let mut city = poor();
         months(&mut city, EMERGENCY_MONTHS - 1);
-        assert_eq!(city.accept_rescue(), Err(RescueRefusal::NoEmergency));
+        assert_eq!(
+            city.accept_rescue(Condition::Taxes),
+            Err(RescueRefusal::NoEmergency)
+        );
         months(&mut city, 1);
         assert!(city.rescue.is_emergency());
         let settlement = *city.last_settlement();
         let missing = settlement.unpaid_operating_cost;
         assert!(missing > 0.0);
         let before = city.treasury.balance();
-        let amount = city.accept_rescue().unwrap();
+        let amount = city.accept_rescue(Condition::Taxes).unwrap();
         assert_eq!(amount, help_for(&settlement));
         assert!(amount >= missing * 6.0 && amount % 1_000.0 == 0.0);
         assert_eq!(city.treasury.balance(), before + amount);
@@ -169,7 +194,7 @@ mod tests {
     fn the_region_wants_taxes_and_no_new_bonds() {
         let mut city = broke();
         assert_eq!(city.region_tax_floor(), None);
-        city.accept_rescue().unwrap();
+        city.accept_rescue(Condition::Taxes).unwrap();
         assert_eq!(city.taxes().rates().residential, TAX_FLOOR);
         assert_eq!(city.taxes().rates().industrial, TAX_FLOOR);
         let low = ByZone {
@@ -189,6 +214,35 @@ mod tests {
     }
 
     #[test]
+    fn a_city_can_save_on_services_instead() {
+        let mut city = broke();
+        let taxes = *city.taxes().rates();
+        city.set_funding(Department::Police, 50.0);
+        city.set_funding(Department::Fire, 120.0);
+        let before = city.services().total_operating_cost();
+        city.accept_rescue(Condition::Services).unwrap();
+        assert_eq!(*city.taxes().rates(), taxes);
+        assert_eq!(city.region_tax_floor(), None);
+        let funding = |city: &City, it| city.services().funding(it);
+        assert_eq!(funding(&city, Department::Police), 50.0);
+        assert_eq!(funding(&city, Department::Fire), SERVICE_CEILING);
+        assert!(city.services().total_operating_cost() < before);
+        assert_eq!(city.set_funding(Department::Fire, 100.0), SERVICE_CEILING);
+        assert_eq!(city.bond_offer(10_000.0, 24), Err(BondRefusal::Region));
+        let mut loaded = again(&city);
+        assert_eq!(save(&loaded), save(&city));
+        assert_eq!(loaded.set_funding(Department::Fire, 100.0), SERVICE_CEILING);
+        city.treasury.credit(100_000.0, "Test".into());
+        city.repay_rescue().unwrap();
+        assert_eq!(city.set_funding(Department::Fire, 100.0), 100.0);
+        // A save cannot have more money for services than the region allows.
+        let mut bad = serde_json::to_value(loaded.saved()).unwrap();
+        let fire = bad.pointer_mut("/services/funding/fire").unwrap();
+        *fire = 100.into();
+        assert!(City::load(bad.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
     fn the_council_can_force_taxes_below_what_the_region_wants() {
         let limit = ByZone {
             residential: 0.05,
@@ -203,7 +257,7 @@ mod tests {
     #[test]
     fn a_city_with_a_surplus_pays_the_region_back() {
         let mut city = broke();
-        let amount = city.accept_rescue().unwrap();
+        let amount = city.accept_rescue(Condition::Taxes).unwrap();
         months(&mut city, 1);
         assert_eq!(city.rescue.loan().unwrap().owed, amount);
         let high = ByZone {
@@ -226,7 +280,7 @@ mod tests {
     fn a_city_that_paid_all_back_is_free_again() {
         let mut city = broke();
         assert_eq!(city.repay_rescue(), Err(RescueRefusal::NoLoan));
-        let amount = city.accept_rescue().unwrap();
+        let amount = city.accept_rescue(Condition::Taxes).unwrap();
         months(&mut city, 1);
         let before = save(&city);
         assert_eq!(city.repay_rescue(), Err(RescueRefusal::InsufficientFunds));
@@ -241,18 +295,21 @@ mod tests {
     #[test]
     fn the_region_does_not_help_twice_in_a_year() {
         let mut city = broke();
-        let first = city.accept_rescue().unwrap();
+        let first = city.accept_rescue(Condition::Taxes).unwrap();
         let since = city.tick;
         spend_all(&mut city);
         city.taxes = Taxes::new(ByZone::default()).unwrap();
         months(&mut city, EMERGENCY_MONTHS);
         let next = since + NEXT_HELP;
-        assert_eq!(city.accept_rescue(), Err(RescueRefusal::TooSoon(next)));
+        assert_eq!(
+            city.accept_rescue(Condition::Taxes),
+            Err(RescueRefusal::TooSoon(next))
+        );
         while city.tick < next {
             spend_all(&mut city);
             city.step().unwrap();
         }
-        let second = city.accept_rescue().unwrap();
+        let second = city.accept_rescue(Condition::Taxes).unwrap();
         let loan = city.rescue.loan().unwrap();
         assert_eq!((loan.owed, loan.granted), (first + second, first + second));
     }
@@ -313,7 +370,7 @@ mod tests {
         assert!(city.saved().city.rescue.is_none());
         let mut city = broke_with_bonds();
         city.default_on_bonds().unwrap();
-        city.accept_rescue().unwrap();
+        city.accept_rescue(Condition::Taxes).unwrap();
         months(&mut city, 1);
         let mut loaded = again(&city);
         assert_eq!(save(&loaded), save(&city));
@@ -326,7 +383,7 @@ mod tests {
     fn an_impossible_rescue_is_refused() {
         let mut city = broke_with_bonds();
         city.default_on_bonds().unwrap();
-        city.accept_rescue().unwrap();
+        city.accept_rescue(Condition::Taxes).unwrap();
         let loads = |change: &dyn Fn(&mut prism_domain::rescue::SavedRescue)| {
             let mut save = city.saved();
             change(save.city.rescue.as_mut().unwrap());

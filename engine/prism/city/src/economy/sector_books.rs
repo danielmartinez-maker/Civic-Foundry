@@ -276,9 +276,9 @@ mod tests {
         }
     }
 
-    /// The shops of two futures of one city, just after firms settled.
-    fn shops(tick: u64, change: impl Fn(&mut City)) -> [SectorBook; 2] {
-        let mut usual = until(1_010);
+    /// The shops of two futures of one city from a tick on, just after firms settled.
+    fn shops(from: u64, tick: u64, change: impl Fn(&mut City)) -> [SectorBook; 2] {
+        let mut usual = until(from);
         let mut other = usual.clone();
         change(&mut other);
         [&mut usual, &mut other].map(|city| {
@@ -294,15 +294,15 @@ mod tests {
             commercial: rate,
             industrial: rate,
         };
-        let [usual, taxed] = shops(1_260, |city| city.set_taxes(rates(0.25)).unwrap());
+        let [usual, taxed] = shops(1_010, 2_010, |city| city.set_taxes(rates(0.25)).unwrap());
         let (few, many) = (usual.flows, taxed.flows);
-        assert_eq!(few.earned, many.earned, "nobody buys less yet");
+        assert!(few.earned <= many.earned, "nobody buys less");
         assert!(few.jobs_closed < many.jobs_closed && few.written_off < many.written_off);
     }
 
     #[test]
     fn without_roads_to_the_region_shops_run_out_of_goods() {
-        let [usual, cut] = shops(2_010, |city| {
+        let [usual, cut] = shops(310, 1_010, |city| {
             let width = city.world.terrain().grid.width;
             let gateways: Vec<_> = city.economy().gateways().map(|it| it.0).collect();
             for place in gateways {

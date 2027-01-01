@@ -16,7 +16,7 @@ use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
 use crate::ecs::{Shared, Workers};
-use crate::emergencies::{Emergencies, EmergencyKind};
+use crate::emergencies::{Course, Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
 use crate::network::Network;
@@ -186,14 +186,13 @@ impl FieldServices {
         &self.collection
     }
 
-    /// Moves vehicles on by a tick, with everything that follows. `used` checks
-    /// whether a building is in use.
+    /// Moves vehicles on by a tick, with everything that follows.
     pub(crate) fn step(
         &mut self,
         (cores, streets): (&Workers, Streets),
         junctions: &mut Junctions,
         services: &mut Services,
-        used: impl Fn(usize) -> bool,
+        course: Course<impl Fn(usize) -> bool>,
         obstructions: &mut Obstructions,
         tick: u64,
     ) {
@@ -214,9 +213,14 @@ impl FieldServices {
         }
         self.collection.advance(&self.calls, services, tick);
         let calls = &mut self.calls;
-        let lost = self.emergencies.advance(used, calls, &streets.grid, tick);
-        for call in lost {
+        let grid = &streets.grid;
+        let ended = self.emergencies.advance(course, calls, grid, tick);
+        for call in ended.lost {
             self.call_off(&call, streets, junctions, tick);
+        }
+        for call in ended.put_out {
+            self.recall(&call, streets, junctions);
+            self.calls.finish(&call, tick);
         }
     }
 
@@ -340,9 +344,19 @@ impl FieldServices {
 
     /// Ends a call without success and calls its vehicle back.
     fn call_off(&mut self, name: &str, streets: Streets, junctions: &mut Junctions, tick: u64) {
-        if !self.calls.is_open(name) {
-            return;
+        if self.calls.is_open(name) {
+            self.recall(name, streets, junctions);
+            self.calls.cancel(name, tick);
         }
+    }
+
+    /// Whether a call is for a fire that is not over.
+    pub(crate) fn is_burning(&self, call: &str) -> bool {
+        self.emergencies.is_burning(call)
+    }
+
+    /// Sends the vehicle that answers a call back, if there is one.
+    fn recall(&mut self, name: &str, streets: Streets, junctions: &mut Junctions) {
         let vehicle = self.calls.get(name).and_then(|call| {
             let vehicle = &call.response.vehicle;
             vehicle.clone()
@@ -350,7 +364,6 @@ impl FieldServices {
         if let Some(vehicle) = vehicle {
             self.responders.recall(&vehicle, streets, junctions);
         }
-        self.calls.cancel(name, tick);
     }
 
     /// Settles what a change of the roads does to calls and vehicles.

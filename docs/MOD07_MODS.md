@@ -13,19 +13,29 @@ If a file has a mistake, the game names the thing, the field and what is allowed
 
 One JSON file. The names of fields that do not exist are refused, so that spelling mistakes do not go unnoticed.
 
-| Field | What it is |
-| --- | --- |
-| `format` | `1` |
-| `id` | Small letters, digits and underscores. All ids in the mod start with it and an underscore. |
-| `name`, `version` | What players read |
-| `buildings` | At most 32: zone, size, homes and jobs, uses, stories, costs, rents and what they need |
-| `goods` | `id`, `name` and the usual `price` of a unit in dollars, from 1 to 1,000. All mods of a city together can have four. |
-| `trades` | At most 16 lines of business |
-| `policies` | At most 16 sets of rules for policy areas |
+| Field             | What it is                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `format`          | `1`                                                                                                                  |
+| `id`              | Small letters, digits and underscores. All ids in the mod start with it and an underscore.                           |
+| `name`, `version` | What players read                                                                                                    |
+| `needs`           | At most 8 other mods that the city must have already: the `id` of each and, if it matters, the oldest `version`      |
+| `conflicts`       | At most 8 ids of mods that cannot be in the same city                                                                |
+| `buildings`       | At most 32: zone, size, homes and jobs, uses, stories, costs, rents and what they need                               |
+| `goods`           | `id`, `name` and the usual `price` of a unit in dollars, from 1 to 1,000. All mods of a city together can have four. |
+| `trades`          | At most 16 lines of business                                                                                         |
+| `policies`        | At most 16 sets of rules for policy areas                                                                            |
 
 A trade has a `kind`, one of those that firms have: `retail_local`, `wholesale_logistics`, `light_manufacturing`, `assembly_manufacturing` or `office`. The kind decides in which buildings and sectors such firms are and with whom they compete. `jobs`, `productivity`, `storage` and `stock` say how large a firm is and what it keeps. `uses` and `makes` are the goods and units of a cycle of work. Shops only have `uses`, offices neither, but `fees`. So a chain is a trade that makes a good and another that uses it. What nobody in the city makes comes from the region, at its price there.
 
 The limits of all numbers are in `engine/prism/city/src/definitions.rs`. The example is `engine/prism/city/content/example-mod.json`: a terrace, flowers with a nursery and a florist, and rules for a garden village.
+
+## Mods that need others
+
+A mod can use goods of another one, so it can say that it `needs` that one: `"needs": [{ "id": "garden_city", "version": "1.2" }]`. Without that mod, the game refuses the new one and says which to add first. It compares versions number by number, so 1.10 comes after 1.9, and 2 is the same as 2.0. A mod whose version has other letters is too old for everyone who asks for a version.
+
+If two mods do not go together, one of them has to say so under `conflicts`. Then the city refuses whichever comes second.
+
+The same rules hold when a save opens. Mods stay for as long as the city, so nothing that another mod needs can go away.
 
 ## What mods cannot do
 
