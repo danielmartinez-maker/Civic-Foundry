@@ -152,6 +152,33 @@ mod tests {
     }
 
     #[test]
+    fn assessment_multi_bill_save_survives_first_actual_collection() {
+        let (mut city, cell) = worn();
+        let quote = city.review_assessment(cell).unwrap();
+        let width = city.world.terrain().grid.width;
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        let lot = saved["buildings"]["items"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|lot| {
+                lot["x"].as_f64().unwrap() as usize + width * lot["y"].as_f64().unwrap() as usize
+                    == cell
+            })
+            .unwrap();
+        lot["assessmentBillsRemaining"] = serde_json::json!(3);
+        let mut restored = City::load(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert!(restored.granted_assessment(cell).is_some());
+        for _ in restored.tick..quote.bill_tick {
+            restored.step().unwrap();
+        }
+        assert!(
+            restored.granted_assessment(cell).is_some(),
+            "the actual first tax collection must leave two approved bills"
+        );
+    }
+
+    #[test]
     fn healthy_property_and_empty_land_cannot_receive_an_abatement() {
         let (mut city, cell) = worn();
         let at = city.buildings.by_cell()[&cell];
