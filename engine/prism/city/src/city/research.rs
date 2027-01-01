@@ -98,6 +98,30 @@ mod tests {
     }
 
     #[test]
+    fn published_research_is_retained_after_the_college_closes() {
+        let mut city = with_college();
+        pass(&mut city, 1);
+        let cell = city.training().college().unwrap().cell;
+        city.clear(cell).unwrap();
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        saved["research"] = serde_json::json!({
+            "knowledge": 0.25,
+            "patents": [1, null, null],
+        });
+        let mut loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            serde_json::to_value(loaded.saved()).unwrap()["research"]["patents"],
+            serde_json::json!([1, null, null]),
+            "a public disclosure survives the university closing"
+        );
+        for _ in 0..1_000 {
+            assert_eq!(loaded.research.pass_month(), 0.0);
+        }
+        assert_eq!(loaded.research().knowledge(), 0.05);
+        assert!((boost(loaded.research().knowledge()) - 1.004).abs() < 1e-12);
+    }
+
+    #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {
         let mut city = with_college();
         assert!(
