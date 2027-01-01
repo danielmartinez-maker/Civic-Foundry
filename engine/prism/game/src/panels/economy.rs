@@ -6,7 +6,7 @@ use prism_city::economy::firms::{FailureReason, Firm};
 use prism_city::economy::labor::LaborReport;
 use prism_city::economy::stocks::{ByGood, COMMODITIES};
 use prism_city::economy::{Economy, EconomyReport};
-use prism_domain::economy::Sector;
+use prism_domain::economy::{LoadingOverflow, Sector};
 use prism_world::js_math::clamp01;
 
 use super::escape;
@@ -50,6 +50,18 @@ pub fn receiving_status(city: &City) -> String {
             city.tick,
             city.tick.saturating_add(wait)
         )
+    }
+}
+
+/// The current last-mile policy, without reserving a bay or changing a shipment.
+pub fn loading_overflow_status(city: &City) -> &'static str {
+    match city.economy().loading_overflow() {
+        LoadingOverflow::StreetFallback => {
+            "Full designated bays: after the existing wait, trucks may unload on the street."
+        }
+        LoadingOverflow::ReturnAndRetry => {
+            "Full designated bays: after the existing wait, trucks return cargo and retry the same order."
+        }
     }
 }
 

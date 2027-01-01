@@ -151,6 +151,8 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 
 **Construction crew dispatch (BLD-01).** From `engine/prism/`, run `cargo test --locked -p prism-game --test crew_dispatch`. The portable Housing smoke exercises the calendar at two viewport sizes and the real candidate Inspector. The narrower packaged command is `python tests/smoke/rust_crew_dispatch_smoke.py`.
 
+Last-mile loading overflow (LOG-04): `cargo test -p prism-city loading_overflow` exercises the exact final-edge threshold, closed receiving pause, legacy/free/absent/shared-frontage/export controls, actual Parking holds and release, real cargo and original order return/retry, sector and ledger conservation, optional format-2 validation and typed journal/reload. Run `python tests/smoke/rust_loading_overflow_smoke.py` against the packaged game for actual Economy policy, independent receiving/warehouse/dispatch choices, unchanged paused state, undo/redo and exact 100-tick continuation at both viewport sizes.
+
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
 
 ## Street directory

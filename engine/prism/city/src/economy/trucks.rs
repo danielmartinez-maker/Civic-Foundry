@@ -2,8 +2,8 @@
 
 use crate::Invalid;
 use prism_domain::economy::{
-    Commodity, DispatchOrdering, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks,
-    TruckStatus, WarehouseAdmission,
+    Commodity, DispatchOrdering, LoadingOverflow, ReceivingWindow, SavedShipment, SavedTruck,
+    SavedTrucks, TruckStatus, WarehouseAdmission,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
@@ -69,6 +69,7 @@ pub struct Trucks {
     pub(super) receiving_window: ReceivingWindow,
     pub(super) warehouse_admission: WarehouseAdmission,
     pub(super) dispatch_ordering: DispatchOrdering,
+    pub(super) loading_overflow: LoadingOverflow,
     /// In the order they left in. After loading, the order of names comes first.
     list: Vec<Truck>,
     next: u64,
@@ -99,6 +100,7 @@ impl Trucks {
             receiving_window: saved.receiving_window,
             warehouse_admission: saved.warehouse_admission,
             dispatch_ordering: saved.dispatch_ordering,
+            loading_overflow: saved.loading_overflow,
         })
     }
 
@@ -111,6 +113,7 @@ impl Trucks {
             receiving_window: self.receiving_window,
             warehouse_admission: self.warehouse_admission,
             dispatch_ordering: self.dispatch_ordering,
+            loading_overflow: self.loading_overflow,
             vehicles: trucks.map(|truck| save_truck(truck, network)).collect(),
         }
     }
@@ -206,7 +209,7 @@ impl Trucks {
         mut arrive: impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Vec<Ending> {
         let mut endings = Vec::new();
-        let accepting = self.receiving_window.wait(tick) == 0;
+        let receiving = (self.receiving_window.wait(tick) == 0, self.loading_overflow);
         let mut is_gone = vec![false; self.list.len()];
         let order = self.by_name();
         // Some may have gone since the last tick, as when their firm closed.
@@ -218,7 +221,7 @@ impl Trucks {
         for at in order {
             let truck = &mut self.list[at];
             let Some(lateness) =
-                truck.drive(network, junctions, costs, tick, accepting, &mut arrive)
+                truck.drive(network, junctions, costs, tick, receiving, &mut arrive)
             else {
                 continue;
             };
@@ -282,9 +285,10 @@ impl Truck {
         junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
-        accepting: bool,
+        receiving: (bool, LoadingOverflow),
         arrive: &mut impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Option<Option<f64>> {
+        let (accepting, overflow) = receiving;
         if self.route.len() < 2 {
             if !accepting && matches!(self.shipment.to, Partner::Firm(_)) {
                 self.delay += 1.0;
@@ -333,9 +337,15 @@ impl Truck {
                 return None;
             }
             let is_patient = (self.progress as f64) < free.ceil() + LONGEST_WAIT;
-            if arrive(firm, self.number) == Bay::Full && is_patient {
+            let is_full = arrive(firm, self.number) == Bay::Full;
+            if is_full && is_patient {
                 self.delay += 1.0;
                 return None;
+            }
+            if is_full && overflow == LoadingOverflow::ReturnAndRetry {
+                // The existing cancellation path restores the cargo and retries its order.
+                // A full bay has not been reserved or paid, and no unloading occurred.
+                return Some(None);
             }
         }
         if is_last {
@@ -476,6 +486,7 @@ mod tests {
             receiving_window: ReceivingWindow::Anytime,
             warehouse_admission: Default::default(),
             dispatch_ordering: Default::default(),
+            loading_overflow: Default::default(),
             list: Vec::new(),
             next: 1,
             capacity: 9,

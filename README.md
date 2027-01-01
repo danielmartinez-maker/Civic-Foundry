@@ -435,6 +435,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
 
+**Last-mile loading overflow:** In **Economy**, choose whether trucks may unload on the street after the existing full-loading-bay wait, or return the real cargo and retry the same order. Free or absent designated bays and receiving hours remain as before. See [loading overflow](docs/LOG04_LOADING_OVERFLOW.md).
+
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 
 **Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).

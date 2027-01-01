@@ -1333,6 +1333,10 @@ Geological-material and watershed surveys add no save fields or version. V31 ter
 
 Municipal operating credit is computed when read from the existing settlement. No grade or reserve estimate is saved, and loading does not change the settlement.
 
+### Last-mile loading overflow
+
+Optional format-2 `economyDomain.freightVehicles.loadingOverflow`: `returnAndRetry` returns and retries an actual truck's unchanged order if its designated bays are full at the existing final-edge patience boundary. The default `streetFallback` is omitted and preserves previous saves and development. Unknown modes or nondefault values in pre-format-2 saves are refused. Existing order, inventory, vehicle and parking state retain their own fields, including in-flight progress and receiving windows. No format or version bump.
+
 ### Freight receiving windows
 
 In format 2, `economyDomain.freightVehicles.receivingWindow` is an optional enum. Missing means unrestricted, exactly the prior rule. `early` allows firm deliveries on ticks 0 through 24 modulo 50; `late` allows 25 through 49. The default (`anytime`) is omitted when writing, and an unknown value is rejected when reading a city. A waiting shipment already has an owner, position, order reference and delay in the fleet; no second copy of its cargo or timer is persisted. No version bump or conversion is required.

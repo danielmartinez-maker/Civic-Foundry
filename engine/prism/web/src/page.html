@@ -901,6 +901,14 @@
           </label>
           <p class="legend" data-receiving-status data-testid="receiving-status"></p>
           <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+          <label class="field-row"><span>Full loading bays</span>
+            <select data-loading-overflow data-testid="loading-overflow" aria-describedby="loading-overflow-help">
+              <option value="streetFallback">Unload on street (default)</option>
+              <option value="returnAndRetry">Return cargo and retry</option>
+            </select>
+          </label>
+          <p class="legend" id="loading-overflow-help">If designated loading bays are still full at the existing wait limit (24 ticks beyond rounded free-flow time on the last road edge), choose whether to use the street or return cargo. Returns free the truck and keep the original order waiting. Receiving-hour closures do not use up the bay wait; deliveries without designated bays, shared frontage and exports work as before.</p>
+          <p class="legend" data-loading-overflow-status data-testid="loading-overflow-status" role="status"></p>
           <label class="field-row"><span>Warehouse receiving capacity</span>
             <select data-warehouse-admission data-testid="warehouse-admission" aria-describedby="warehouse-admission-help">
               <option value="unrestricted">Unrestricted</option>

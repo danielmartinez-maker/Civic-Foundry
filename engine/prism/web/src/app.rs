@@ -531,6 +531,10 @@ impl App {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
                 self.show_receiving_status();
                 page::write(
+                    "[data-loading-overflow-status]",
+                    economy::loading_overflow_status(&self.city),
+                );
+                page::write(
                     "[data-freight-dispatch-status]",
                     &economy::dispatch_status(&self.city),
                 );

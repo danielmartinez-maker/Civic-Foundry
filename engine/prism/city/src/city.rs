@@ -2017,6 +2017,13 @@ impl City {
         self.economy.set_dispatch_ordering(ordering);
     }
 
+    pub(super) fn do_set_loading_overflow(
+        &mut self,
+        overflow: prism_domain::economy::LoadingOverflow,
+    ) {
+        self.economy.set_loading_overflow(overflow);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }
