@@ -2705,6 +2705,25 @@ def check_minimum_wage(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_household_months(game) -> None:
+    """Players see how households changed from month to month, also after loading."""
+    page = game.page
+    game.step(100)
+    page.get_by_test_id("tab-housing").click()
+    people = page.get_by_test_id("households-people-panel")
+    expect(people).to_contain_text("Last months of all households")
+    save = game.save()
+    months = save["residents"]["months"]
+    last = months[-1]
+    assert 0 <= save["clock"]["tick"] - last["tick"] < 50, last
+    assert len(months) <= 24, len(months)
+    text = f"{last['people']} people in {last['households']} households"
+    expect(people).to_contain_text(text)
+    expect(people).to_contain_text(f"Since month {max(months[0]['tick'], last['tick'] - 600) // 50}")
+    game.load(save)
+    expect(people).to_contain_text(text)
+
+
 def check_families(game) -> None:
     """The city supports families, and players see whom that helps."""
     page = game.page
@@ -3643,6 +3662,7 @@ def main() -> None:
         check_rent_limit(game)
         check_minimum_wage(game)
         check_families(game)
+        check_household_months(game)
         check_long_illness(game)
         check_justice(game)
         check_attendance(game)

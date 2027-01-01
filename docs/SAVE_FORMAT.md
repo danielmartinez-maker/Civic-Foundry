@@ -355,6 +355,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Earlier years of incomes and savings.** `wealth` is a list of at most 10 years, the oldest first, absent before the first year ended. Each has the `tick` at which it ended, a multiple of 600, how many `households` there were and how many of them were `poor`, and how unequal incomes and savings were, as `incomeGap` and `savingsGap` from 0 to 1. A save is invalid if a year is in the future or not in order, had no households, or had more poor households than households.
 
+<a id="household-months"></a>
+
+**Last months of households.** `residents.months` is a list of at most 24 months, the oldest first, absent before the first month ended. Each has the `tick` at which it ended, a multiple of 50, how many `people` and `households` there were, how many were `employed` and `unemployed`, and in whole cents the `income` and `spending` of the month and the `savings` and `debt` at its end. A save is invalid if a month is in the future or not in order, has more households or workers than people, or has an amount below 0.
+
 <a id="mobility"></a>
 
 **Moves to other income groups.** `mobility` has how many households have `risen` and `fallen` in `thisYear` and in `lastYear`, which is absent in the first year. Without the field, as in all cities before, none did yet. The numbers can be fractions; negative or impossibly large ones make a save invalid. Households that fell keep their savings, so the most that a household can have saved is now what one with high incomes can have, whatever its band is.
