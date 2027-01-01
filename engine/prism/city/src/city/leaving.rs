@@ -6,11 +6,36 @@ use super::City;
 use crate::homes::Home;
 use crate::leaving::{LEAVE, Leaving, Left, MANY};
 use crate::people::{Event, luck};
+use crate::residents::StressRelocation;
 use crate::stress::Stress;
 
 impl City {
     pub fn departures(&self) -> &Leaving {
         &self.leaving
+    }
+
+    pub(super) fn do_choose_stress_relocation(&mut self, enabled: bool) {
+        self.leaving.choose_stress_relocation(enabled);
+    }
+
+    /// Use a single current observation, and only when the policy and long-stress
+    /// history make a voluntary round possible. No vacant-building stress is invented.
+    pub(super) fn stress_move_snapshot(&self) -> Option<StressRelocation> {
+        if !self.leaving.stress_relocation() || self.leaving.buildings() == 0 {
+            return None;
+        }
+        let (_, buildings) = self.stress();
+        let shares: BTreeMap<_, _> = buildings
+            .into_iter()
+            .filter(|(_, stress)| stress.households > 0.0)
+            .map(|(cell, stress)| (cell, stress.share()))
+            .collect();
+        let eligible: std::collections::BTreeSet<_> = shares
+            .iter()
+            .filter(|&(&cell, &share)| share > MANY && self.leaving.is_leaving(cell))
+            .map(|(&cell, _)| cell)
+            .collect();
+        (!eligible.is_empty()).then_some(StressRelocation { eligible, shares })
     }
 
     /// At the end of a month, lets some of those leave who live where most have been under
@@ -118,6 +143,76 @@ mod tests {
             .last_year(city.tick)
             .map(|it| it.people)
             .sum()
+    }
+
+    #[test]
+    fn soc04_stress_relocation_choice_survives_existing_loading() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 100);
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        // A legacy valid Leaving state: half of an eventual departure is still due.
+        saved["leaving"] = serde_json::json!({"due": 0.5, "stressRelocation": true});
+        let loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        let roundtrip = serde_json::to_value(loaded.saved()).unwrap();
+        assert_eq!(roundtrip["leaving"]["due"], 0.5);
+        assert_eq!(roundtrip["leaving"]["stressRelocation"], true);
+    }
+
+    #[test]
+    fn soc04_stress_relocation_is_optional_and_continues_exactly() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 100);
+        let before = serde_json::to_value(city.saved()).unwrap();
+        assert!(before["leaving"].get("stressRelocation").is_none());
+        city.choose_stress_relocation(true);
+        assert!(city.departures().stress_relocation());
+        let saved = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(saved["leaving"]["stressRelocation"], true);
+        let mut bad = saved.clone();
+        bad["leaving"]["stressRelocation"] = serde_json::json!("yes");
+        assert!(City::load(bad.to_string().as_bytes()).is_err());
+        let mut loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        assert!(loaded.departures().stress_relocation());
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        assert_eq!(
+            serde_json::to_value(city.saved()).unwrap(),
+            serde_json::to_value(loaded.saved()).unwrap()
+        );
+        city.choose_stress_relocation(false);
+        assert!(
+            serde_json::to_value(city.saved()).unwrap()["leaving"]
+                .get("stressRelocation")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn soc04_snapshot_requires_real_current_stress_and_six_months() {
+        let mut city = hard();
+        city.choose_stress_relocation(true);
+        assert!(city.stress_move_snapshot().is_none());
+        let start = city.tick;
+        let snapshot = loop {
+            if let Some(snapshot) = city.stress_move_snapshot() {
+                break snapshot;
+            }
+            assert!(
+                city.tick < start + 60 * MONTH,
+                "no qualifying stressed homes"
+            );
+            pass(&mut city, 1);
+        };
+        assert!(city.tick >= u64::from(LONG) * MONTH);
+        assert!(!snapshot.eligible.is_empty());
+        let (_, measured) = city.stress();
+        for cell in snapshot.eligible {
+            assert!(city.departures().is_leaving(cell));
+            assert!(measured[&cell].share() > MANY);
+            assert_eq!(snapshot.shares[&cell], measured[&cell].share());
+        }
+        city.choose_stress_relocation(false);
+        assert!(city.stress_move_snapshot().is_none());
     }
 
     #[test]

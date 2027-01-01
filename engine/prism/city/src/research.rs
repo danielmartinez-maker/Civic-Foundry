@@ -3,8 +3,8 @@
 
 use crate::Invalid;
 use prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
-pub use prism_domain::research::Effort;
 use prism_domain::research::SavedResearch;
+pub use prism_domain::research::{ClinicalStudy, Effort};
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
@@ -77,12 +77,44 @@ pub enum PatentRefusal {
     InsufficientFunds,
 }
 
+pub const CLINICAL_STUDY_POSTING: &str = "Clinical research review";
+pub const MAX_CLINICAL_CASES: u64 = 20;
+
+impl ClinicalQuote {
+    pub fn fee_for(cases: u64) -> f64 {
+        500.0 + 50.0 * cases as f64
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClinicalQuote {
+    pub cases: u64,
+    pub fee: f64,
+    /// Earned share of total knowledge, not percentage of the whole economy.
+    pub gain: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClinicalRefusal {
+    NoHospital,
+    NoCollege,
+    NotFunded,
+    NoStaffedBeds,
+    NoInpatients,
+    AlreadyThisMonth,
+    NoGap,
+    TooSmall,
+    InsufficientFunds,
+    ChangedQuote,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Research {
     effort: Effort,
     /// From 0 to 1.
     knowledge: f64,
     patents: [Option<u64>; 3],
+    clinical_study: Option<ClinicalStudy>,
 }
 
 /// What it costs in a month.
@@ -120,6 +152,7 @@ impl Research {
             effort,
             knowledge,
             patents,
+            clinical_study,
         }) = saved
         else {
             return Ok(Self::default());
@@ -128,13 +161,20 @@ impl Research {
             effort,
             knowledge,
             patents,
+            clinical_study,
         };
         let count = patents.iter().flatten().count();
         let valid_patents = patents[..count].iter().all(Option::is_some)
             && patents.iter().flatten().all(|at| *at > 0 && *at <= tick)
             && patents.iter().flatten().is_sorted_by(|a, b| a < b);
         let is_known = knowledge == 0.0 || (LEAST..=1.0).contains(&knowledge);
+        let valid_study = clinical_study.is_none_or(|record| {
+            record.tick > 0
+                && record.tick <= tick
+                && (1..=MAX_CLINICAL_CASES).contains(&record.cases)
+        });
         let is_valid = is_known
+            && valid_study
             && valid_patents
             && knowledge >= research.published_floor()
             && (has_college || effort == Effort::None)
@@ -147,11 +187,13 @@ impl Research {
             effort,
             knowledge,
             patents,
+            clinical_study,
         } = *self;
         (*self != Self::default()).then_some(SavedResearch {
             effort,
             knowledge,
             patents,
+            clinical_study,
         })
     }
 
@@ -208,6 +250,51 @@ impl Research {
     pub(crate) fn file_patent(&mut self, stage: PatentStage, tick: u64) {
         debug_assert!(self.patent_quote(stage, tick).is_ok());
         self.patents[stage as usize] = Some(tick);
+    }
+
+    pub fn clinical_study(&self) -> Option<ClinicalStudy> {
+        self.clinical_study
+    }
+
+    pub(crate) fn clinical_quote(
+        &self,
+        tick: u64,
+        cases: u64,
+    ) -> Result<ClinicalQuote, ClinicalRefusal> {
+        debug_assert!((1..=MAX_CLINICAL_CASES).contains(&cases));
+        if self.effort == Effort::None {
+            return Err(ClinicalRefusal::NotFunded);
+        }
+        if tick == 0
+            || self.clinical_study.is_some_and(|record| {
+                record.tick / MUNICIPAL_MONTH_TICKS >= tick / MUNICIPAL_MONTH_TICKS
+            })
+        {
+            return Err(ClinicalRefusal::AlreadyThisMonth);
+        }
+        let gap = in_the_end(self.effort) - self.knowledge;
+        let gain = gap * 0.01 * cases as f64 / MAX_CLINICAL_CASES as f64;
+        if gap <= 0.0 || self.knowledge + gain <= self.knowledge {
+            return Err(ClinicalRefusal::NoGap);
+        }
+        if self.knowledge + gain < LEAST {
+            return Err(ClinicalRefusal::TooSmall);
+        }
+        Ok(ClinicalQuote {
+            cases,
+            fee: ClinicalQuote::fee_for(cases),
+            gain,
+        })
+    }
+
+    /// Only called after the city revalidated the quote and Treasury paid the fee.
+    pub(crate) fn complete_clinical_study(&mut self, tick: u64, quote: ClinicalQuote) {
+        debug_assert_eq!(self.clinical_quote(tick, quote.cases), Ok(quote));
+        self.knowledge += quote.gain;
+        self.clinical_study = Some(ClinicalStudy {
+            tick,
+            cases: quote.cases,
+        });
     }
 
     pub(crate) fn fund(&mut self, effort: Effort) {

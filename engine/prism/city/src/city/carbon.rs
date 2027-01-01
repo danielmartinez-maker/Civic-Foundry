@@ -15,6 +15,19 @@ impl City {
         self.carbon.set_clean_share(share)
     }
 
+    /// Sells power from wind and sun that nobody needs or stores to the region, or no longer.
+    pub(super) fn do_sell_power(&mut self, sells: bool) {
+        self.carbon.sell_power(sells);
+    }
+
+    /// The region takes what was left in the last round.
+    pub(super) fn hand_over_power(&mut self) {
+        if self.carbon.sells_power() {
+            let left = self.storage().wasted;
+            self.carbon.hand_over(left);
+        }
+    }
+
     pub(super) fn do_join_climate_agreement(&mut self) -> Result<(), AgreementRefusal> {
         self.carbon.join(self.tick, self.population())
     }

@@ -835,7 +835,7 @@ impl Households {
                 household,
                 income: usual
                     * income_share((workers, employed), household, incomes.factor(home.band))
-                    + incomes.for_children(household.ages.children),
+                    + incomes.for_children(home.band, household.ages.children),
                 savings: household.savings as f64 / 100.0,
                 debt: household.debt as f64 / 100.0,
                 jobless: if workers > 0 {
@@ -1223,7 +1223,7 @@ impl HouseholdMonth {
             let idle = f64::from(workers - employed) / f64::from(workers);
             earned.min(cents(usual * JOBLESS_INCOME * idle))
         };
-        let allowance = cents(incomes.for_children(household.ages.children));
+        let allowance = cents(incomes.for_children(home.band, household.ages.children));
         let income = earned + allowance;
         Some(Self {
             home,

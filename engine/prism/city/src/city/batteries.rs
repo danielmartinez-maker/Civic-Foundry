@@ -182,6 +182,52 @@ mod tests {
         assert_eq!(without.storage().batteries, 0);
     }
 
+    #[test]
+    fn the_region_pays_for_what_nobody_needs() {
+        let mut city = green(false);
+        let mut other = city.clone();
+        city.sell_power(true);
+        let mut left = 0.0;
+        loop {
+            city.step().unwrap();
+            other.step().unwrap();
+            let ends = city.tick.is_multiple_of(50);
+            if city.tick.is_multiple_of(10) && !ends {
+                left += city.storage().wasted;
+                assert!((city.carbon().power_owed() - left * 0.5).abs() < 1e-6);
+            } else if ends {
+                // Meters are read at the end of the month, before its last round.
+                let paid = city.last_settlement().power_revenue;
+                let owed = city.carbon().power_owed();
+                if left > 0.0 {
+                    assert!(paid > 0.0);
+                    let more = city.treasury.balance() - other.treasury.balance();
+                    assert!((more - paid).abs() < 1e-6, "{more} {paid}");
+                    break;
+                }
+                left = owed / 0.5;
+            }
+            assert!(city.tick < 5_000, "never any power left");
+        }
+        assert_eq!(other.last_settlement().power_revenue, 0.0);
+        assert!(
+            other
+                .saved()
+                .city
+                .carbon
+                .is_none_or(|it| !it.sells_power && it.sold == 0.0)
+        );
+        let save = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&save).ok().unwrap();
+        for city in [&mut city, &mut loaded] {
+            for _ in 0..70 {
+                city.step().unwrap();
+            }
+        }
+        let [here, there] = [&city, &loaded].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert!(here == there);
+    }
+
     /// The sun does not shine on every park, but wind can fill the battery of any.
     #[test]
     fn empty_batteries_fill_from_other_parks() {

@@ -2,13 +2,15 @@
 
 Players build parks beside roads, on free land without a zone. The toolbar has a group for them, and the keys are K, J and O.
 
-| Park         |   Price | Upkeep each month | Walk, in road cells | Room for residents | Worth while there is room |
-| ------------ | ------: | ----------------: | ------------------: | -----------------: | ------------------------: |
-| Pocket park  |  $4,000 |               $30 |                   6 |                120 |                       40% |
-| Playground   |  $7,000 |               $55 |                   9 |                240 |                       50% |
-| Sports court | $11,000 |               $80 |                  13 |                420 |                       50% |
+| Park         |   Price | Upkeep each month | Walk, in road cells | Room for people | Worth while there is room |
+| ------------ | ------: | ----------------: | ------------------: | --------------: | ------------------------: |
+| Pocket park  |  $4,000 |               $30 |                   6 |             120 |                       40% |
+| Playground   |  $7,000 |               $55 |                   9 |             240 |                       50% |
+| Sports court | $11,000 |               $80 |                  13 |             420 |                       50% |
 
 **Who a park serves.** People walk along streets, so a home that is close but not joined by streets has nothing of a park. Residents who can walk to more than one park spread over them evenly. A park with more visitors than room is worth less to each: twice as many visitors, half the worth. If the city cannot pay its bills, all parks are worth less by the share that is unpaid.
+
+**Visitors of hotels.** People who stay in a [hotel](TOU01_HOTELS.md) go to the parks within a walk of it, like those who live there. They take room and wear the parks down, so a park beside a large hotel can be crowded even where few people live. The Inspector tells how many of its visitors come from hotels.
 
 **What that does.** The worth of all parks within a walk adds up to 100% at most, and raises the quality of a residential neighborhood by up to 0.25. Rents, the value of land, where people choose to live and what developers build follow from that quality. The average over all residents adds up to 0.05 to how attractive the city is to newcomers. Parks do not make up for missing power or water.
 

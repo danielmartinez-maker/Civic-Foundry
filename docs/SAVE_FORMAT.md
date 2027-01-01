@@ -104,7 +104,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="carbon"></a>
 
-**Emissions.** `carbon` has the `traffic` since the last settlement, the `cleanShare` of power from 0 to 1 if it is not 0, the tick when the city `joined` the climate agreement if it did, and the tonnes of the `lastMonth` from `power` and `driving` once there was one. Amounts below 0, other shares and a tick in the future make a save invalid. Without the field nothing was counted and there is no policy, as in all cities before; the count starts with the next tick. A settlement has `climateRevenue` and `climateCharge` if they are not 0. See [Carbon policies](ENV06_CARBON_POLICIES.md).
+**Emissions.** `carbon` can have `sellsPower` if the region buys power that is left, and the units that it has not paid for yet as `sold`; both are absent by default, and `sold` below 0 is refused. `carbon` has the `traffic` since the last settlement, the `cleanShare` of power from 0 to 1 if it is not 0, the tick when the city `joined` the climate agreement if it did, and the tonnes of the `lastMonth` from `power` and `driving` once there was one. Amounts below 0, other shares and a tick in the future make a save invalid. Without the field nothing was counted and there is no policy, as in all cities before; the count starts with the next tick. A settlement has `climateRevenue` and `climateCharge` if they are not 0. See [Carbon policies](ENV06_CARBON_POLICIES.md).
 
 <a id="water-charges"></a>
 
@@ -116,7 +116,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="reconstruction"></a>
 
-**Rebuilding after disasters.** `reconstruction` has whose buildings crews repair `first`, which is `homes` or `firms` and absent if the city repairs nothing, whether repaired buildings get `stronger`, and whether the city is `aided`, which means that the region pays a part. `damage` has what floods and earthquakes took and no insurer covers, by the ID of a building: points of its structure, systems and exterior. `strengthened` lists the IDs of buildings that are stronger already. `prepares` is whether crews also make buildings stronger that nothing damaged. `strictSince` is the tick from which on new buildings have to be stronger, absent if they do not; a tick later than that of the save makes it invalid. Earthquakes themselves are not saved. `owed` is what the city has to pay the crews at the end of the month. All but `owed` are absent if there is nothing to say, and the whole field is absent if all are. A save is invalid if one of the buildings is not there, if damage is below 0, above 100 or nothing at all, if the region pays although nothing is damaged, or if `owed` is below 0 or not a number.
+**Rebuilding after disasters.** `reconstruction` has whose buildings crews repair `first`, which is `homes` or `firms` and absent if the city repairs nothing, whether repaired buildings get `stronger`, and whether the city is `aided`, which means that the region pays a part. `damage` has what floods and earthquakes took and no insurer covers, by the ID of a building: points of its structure, systems and exterior. `strengthened` lists the IDs of buildings that are stronger already. `prepares` is whether crews also make buildings stronger that nothing damaged. `strictSince` is the tick from which on new buildings have to be stronger, absent if they do not; a tick later than that of the save makes it invalid. `strongSites` lists the cells of building sites that began under the code of a policy area, absent without any; each must have a building or a site. Earthquakes themselves are not saved. `owed` is what the city has to pay the crews at the end of the month. All but `owed` are absent if there is nothing to say, and the whole field is absent if all are. A save is invalid if one of the buildings is not there, if damage is below 0, above 100 or nothing at all, if the region pays although nothing is damaged, or if `owed` is below 0 or not a number.
 
 An optional `reconstruction.siteOrders` lists pairs of building identifier and approved dollar ceiling for extra strengthening. Missing or empty means no site orders. The reader rejects duplicate sites, nonpositive or nonfinite ceilings, orders on undamaged or already strengthened buildings, and a redundant order alongside blanket strengthening. See [site change orders](BLD04_SITE_CHANGE_ORDERS.md).
 
@@ -142,7 +142,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="family-allowance"></a>
 
-**Family allowance.** `familyAllowance` has the `allowance`, `none`, `small` or `large`, and what is `owed` for it since the last settlement, absent for nothing. A negative amount, or a field that says nothing, makes a save invalid. See [Family allowance](SOC01_FAMILY_ALLOWANCE.md).
+**Family allowance.** `familyAllowance` has the `allowance`, `none`, `small` or `large`, and what is `owed` for it since the last settlement, absent for nothing. `families` is `poor` if only families with low incomes get it, and absent for all. A negative amount, or a field that says nothing, makes a save invalid. See [Family allowance](SOC01_FAMILY_ALLOWANCE.md).
 
 <a id="tuition"></a>
 
@@ -222,7 +222,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="advertising"></a>
 
-**Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
+**Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. `audience` is `residents` if it is for people who look for a home, and absent if it is for visitors. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
 
 <a id="parking-spaces"></a>
 
@@ -238,7 +238,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Who goes to which school.** The optional `schoolRuns` has the pupils of each home who go to the same school, as they were when services were measured: `x` and `y` of the home, `schoolX` and `schoolY`, and `pupils`. Without it, that is found anew. Homes without a building, schools that are not there, a pair that is there twice, and a number of pupils that is not positive make a save invalid. See [Smaller groups](PRF03_GROWN_CITIES.md#smaller-groups).
 
-**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, and `access`, `services`, `neighborhood` and `utilities`, and if they are known `schools` and `clinics`, which are how well these reach it. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
+**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, `onlyPoor` if only those with low incomes get it, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, `publicRent` if it asks for less than usual in a home of its own, and `access`, `services`, `neighborhood` and `utilities`, and if they are known `schools` and `clinics`, which are how well these reach it. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
 
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
@@ -269,6 +269,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With the `zone` `commercial`, it stands for [homes above shops](ECO08_MIXED_USE.md) and the district `MU4`. With `industrial`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
 
+<a id="flu-guests"></a>
+
+**Fewer guests.** `fewerGuests` in `flu` is `true` if few people may be in shops and parks while many have the flu, and absent if not. See [Flu](HLT03_FLU.md).
+
 <a id="laboratory"></a>
 
 **Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. See [Early warning](HLT06_EARLY_WARNING.md).
@@ -279,7 +283,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="culture"></a>
 
-**Culture.** `culture` has the `funding` (`some` or `generous`; absent for none) and the `traditions`, each with a `district`, where the first is 1, and a `strength` from 0.001 to 1. Unknown or repeated districts, other numbers, or a field with neither make a save invalid. See [Culture](LIF02_CULTURE.md).
+**Culture.** `culture` has the `funding` (`some` or `generous`; absent for none) and the `traditions`, each with a `district`, where the first is 1, and a `strength` from 0.001 to 1. `month` is when the city holds its month of culture each year: `spring`, `summer` or `autumn`, absent for none. Unknown or repeated districts, other numbers, or a field with nothing make a save invalid. See [Culture](LIF02_CULTURE.md).
 
 <a id="winter-market"></a>
 
@@ -287,7 +291,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="research"></a>
 
-**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
+**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Optional `clinicalStudy` holds the last completed review's positive integer `tick` (no later than save tick) and integer `cases` (1–20); no hospital identifier or patient details. Missing means no completed review, null and unknown review fields are invalid. A record without any current effort or knowledge is valid history, not a knowledge floor; no format bump. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
 
 <a id="hearings"></a>
 
@@ -303,11 +307,11 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="leaving"></a>
 
-**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. See [Household stress](SOC04_STRESS.md).
+**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. Optional boolean `stressRelocation` is present only when enabled; false/missing preserves ordinary move priorities. A true choice alone is a valid Leaving state. See [Household stress](SOC04_STRESS.md).
 
 <a id="appeals"></a>
 
-**Petitions of firms.** `appeals` has `open`, if there is one: the `wish` (`profitTax`, `propertyTax` or `utilities`), how many `firms` ask, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has at most three answers of the last year, the oldest first: `wish`, `tick`, `ending` as in `petitions`, and `envy`, how much residents missed when firms got lower taxes, only if it is above 0. Fewer than four firms, other times than the end of a month or later than the mayor could have, ticks in the future and `envy` for anything else make a save invalid. The field is absent if it would be empty, and firms of an older city remember nothing. See [Petitions of firms](POL04_FIRMS.md).
+**Petitions of firms.** `appeals` has `open`, if there is one: the `wish` (`profitTax`, `propertyTax`, `utilities` or `freight`), how many `firms` ask, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has at most four answers of the last year, the oldest first: `wish`, `tick`, `ending` as in `petitions`, and `envy`, how much residents missed when firms got lower taxes, only if it is above 0. `freight` has how many `deliveries` there had been at each of the last four ends of months, and the sum of their `delay`, the oldest first. Fewer than four firms, falling counts or more than the economy counted, other times than the end of a month or later than the mayor could have, ticks in the future and `envy` for anything else make a save invalid. The field is absent if it would be empty, and firms of an older city remember nothing. See [Petitions of firms](POL04_FIRMS.md).
 
 An optional format-2 boolean `appeals.open.continued` records the single paid continuance on an unanswered firm appeal. Absent or false means the original deadline. True requires a non-promised appeal with `until` exactly 150 ticks after a positive filing tick divisible by 250, with filing no later than the saved tick and expiry still in the future. Null, non-boolean, pre-format-2 true and contradictory dates are refused. See [Written continuance](LAW06_APPEAL_CONTINUANCE.md).
 
@@ -325,7 +329,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="reversals"></a>
 
-**Rules that changed.** `reversals` has the rules that are `known` from the end of the last month, by their names, as numbers above 0, and `changes` of the last year. A rule that is missing is 0, as in a new city. Each change has the `tick`, the `rule`, what it was `from`, and `reversal` if it went back to what it was. Rules with levels count them in their order from 0; rates are in percent; subsidies are ten times the percent plus the trade, and inspections ten times the visits plus how strict they are. These numbers must never change their meaning. A save is invalid if a known rule is 0, or if changes are in the future or not in the order of time. The field is absent as long as all rules are as in a new city and nothing changed. An older save with other rules starts with those as known. See [Mayors who change their mind](POL08_REVERSALS.md).
+**Rules that changed.** `reversals` has the rules that are `known` from the end of the last month, by their names, as numbers above 0, and `changes` of the last year. A rule that is missing is 0, as in a new city. Each change has the `tick`, the `rule`, what it was `from`, and `reversal` if it went back to what it was, or `byCouncil` if a new council took it back. Rules with levels count them in their order from 0; rates are in percent; subsidies are ten times the percent plus the trade, and inspections ten times the visits plus how strict they are. These numbers must never change their meaning. A save is invalid if a known rule is 0, or if changes are in the future or not in the order of time. The field is absent as long as all rules are as in a new city and nothing changed. An older save with other rules starts with those as known. See [Mayors who change their mind](POL08_REVERSALS.md).
 
 <a id="emission-tax"></a>
 
@@ -333,7 +337,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="subsidies"></a>
 
-**Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. It is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).
+**Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. `moving` is `half` or `all` if the city pays that of the moves of firms that lose their building. The field is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).
 
 <a id="attendance"></a>
 
@@ -397,13 +401,13 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 **Flu.** `flu` has whether the city is `vaccinating`, what is `owed` for that since the last settlement, and `buildings` with the cell `x` and `y` and the shares of residents who are `sick` and `immune`. A save is invalid if money is below 0, a share is not from 0 to 1, both shares are more than 1 together, or a cell is named twice or cannot be built on. `distance` says what closes while many are ill, `schools` or `schoolsAndWork`, and is left out if nothing does. Without the field nobody is ill or immune and nobody is vaccinated, as in all cities before, and a city like that leaves it out. See [Flu](HLT03_FLU.md).
 
-**Difficulty.** `difficulty` is `sandbox`, `easy`, `usual` or `hard`. Another value makes a save invalid. Without the field a city is at the usual level, as all cities before, and a city like that leaves it out. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
+**Difficulty.** `difficulty` is `sandbox`, `easy`, `usual` or `hard`. Another value makes a save invalid. Without the field a city is at the usual level, as all cities before, and a city like that leaves it out. `nextDifficulty` is the level that a player chose for later; it is never the level of now, and neither of them is the sandbox then. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
 
 **Goals.** `goals` has `reached`, with each `goal` and the `tick` at which the city reached it, and `underWay`, with each `goal` that takes a year and the `months` in a row for which the city was good enough. A save is invalid if a goal is unknown or named twice, a tick is in the future, months are not from 1 to 11, or a goal that is reached at once has months. Without the field no goal is reached or under way, as in all cities before, and a city like that leaves it out. See [Goals](GAM01_GOALS.md). `stepByStep` is `true` if tools come step by step, and `rewards` has what the player took (`money` or `tools`) for a `goal`. Both are absent by default.
 
 Market Street charter: format 2, no migration. The world origin `market-street-1954` selects the scenario. Optional `goals.marketStreetWonAt` records the first successful hearing (50, 100, 150 or 200), no later than the saved tick. A result on another map or outside those hearings is refused. Without the field, the scenario clock distinguishes open and missed charters; other cities have no charter.
 
-**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, `localSchools` (omitted when false), and `limit` (`small` or `medium`). It is absent without areas. Saved school trips must obey any resident-only boundaries; see [School districts](EDU01_SCHOOL_DISTRICTS.md). See [Policy areas](GAM02_POLICY_AREAS.md).
+**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, `localSchools` and `strongBuildings` (omitted when false), and `limit` (`small` or `medium`). It is absent without areas. Saved school trips must obey any resident-only boundaries; see [School districts](EDU01_SCHOOL_DISTRICTS.md). See [Policy areas](GAM02_POLICY_AREAS.md).
 
 **Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
 
@@ -455,7 +459,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="public-homes"></a>
 
-**City homes.** `publicHomes` has the `buildings` that the city owns, by the cell of their lot as `x` and `y`, and `collected`, the rents in dollars since the last settlement. The buildings themselves are saved with all others. A save without the field has none, and a city without buildings and rents leaves it out. A save is invalid if no residential building is on such a lot, if a lot is there twice, if the rents are below 0 or not a number, or if someone who is not a renter with a low income lives in such a building. The report of the last settlement has the rents as `publicRentRevenue`, absent if there were none.
+**City homes.** `publicHomes` has the `buildings` that the city owns, by the cell of their lot as `x` and `y`, and `collected`, the rents in dollars since the last settlement. `rent` is `half` or `reduced` if tenants pay less than usual, and absent otherwise. The buildings themselves are saved with all others. A save without the field has none, and a city without buildings and rents leaves it out. A save is invalid if no residential building is on such a lot, if a lot is there twice, if the rents are below 0 or not a number, or if someone who is not a renter with a low income lives in such a building. The report of the last settlement has the rents as `publicRentRevenue`, absent if there were none.
 
 <a id="petitions"></a>
 
@@ -475,7 +479,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="inspections"></a>
 
-**Inspections of buildings.** `inspections` has how many inspectors make `visits`, which is `none`, `few` or `many`, their `strictness`, which is `lenient`, `usual` or `strict`, and the ID of the building that they saw `last`, which can be gone. `orders` has by the ID of a building the tick `until` which its owner has to repair it, and how many `fines` were paid for it, left out if there were none. `owed` is what the city has to pay the inspectors, `collected` the fines that the treasury has not got yet, `repaired` how many buildings were repaired because of an order, and `fined` the sum of all fines. A save is invalid if an order is for a building that does not exist, is over or ends more than 100 ticks from now, if there are orders without inspectors, or if a sum is not a number or below 0. Cities that never had inspectors leave the field out, as do all cities from before. A settlement can have `fineRevenue`. See [Inspections of buildings](LAW04_INSPECTIONS.md).
+**Inspections of buildings.** `inspections` has how many inspectors make `visits`, which is `none`, `few` or `many`, their `strictness`, which is `lenient`, `usual` or `strict`, and the ID of the building that they saw `last`, which can be gone. `orders` has by the ID of a building the tick `until` which its owner has to repair it, and how many `fines` were paid for it, left out if there were none. `owed` is what the city has to pay the inspectors, `collected` the fines that the treasury has not got yet, `repaired` how many buildings were repaired because of an order, and `fined` the sum of all fines. `helps` is there if the city pays for repairs that owners cannot pay, and `aided` is all that it paid for that. A save is invalid if an order is for a building that does not exist, is over or ends more than 100 ticks from now, if there are orders without inspectors, or if a sum is not a number or below 0. Cities that never had inspectors leave the field out, as do all cities from before. A settlement can have `fineRevenue`. See [Inspections of buildings](LAW04_INSPECTIONS.md).
 
 <a id="oversight"></a>
 
@@ -1334,6 +1338,10 @@ Geological-material and watershed surveys add no save fields or version. V31 ter
 ## Municipal operating credit
 
 Municipal operating credit is computed when read from the existing settlement. No grade or reserve estimate is saved, and loading does not change the settlement.
+
+### Last-mile loading overflow
+
+Optional format-2 `economyDomain.freightVehicles.loadingOverflow`: `returnAndRetry` returns and retries an actual truck's unchanged order if its designated bays are full at the existing final-edge patience boundary. The default `streetFallback` is omitted and preserves previous saves and development. Unknown modes or nondefault values in pre-format-2 saves are refused. Existing order, inventory, vehicle and parking state retain their own fields, including in-flight progress and receiving windows. No format or version bump.
 
 ### Freight receiving windows
 

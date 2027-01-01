@@ -2,8 +2,8 @@
 
 use crate::Invalid;
 use prism_domain::economy::{
-    Commodity, DispatchOrdering, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks,
-    TruckStatus, WarehouseAdmission,
+    Commodity, DispatchOrdering, LoadingOverflow, ReceivingWindow, SavedShipment, SavedTruck,
+    SavedTrucks, TruckStatus, WarehouseAdmission,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
@@ -69,6 +69,7 @@ pub struct Trucks {
     pub(super) receiving_window: ReceivingWindow,
     pub(super) warehouse_admission: WarehouseAdmission,
     pub(super) dispatch_ordering: DispatchOrdering,
+    pub(super) loading_overflow: LoadingOverflow,
     /// In the order they left in. After loading, the order of names comes first.
     list: Vec<Truck>,
     next: u64,
@@ -99,6 +100,7 @@ impl Trucks {
             receiving_window: saved.receiving_window,
             warehouse_admission: saved.warehouse_admission,
             dispatch_ordering: saved.dispatch_ordering,
+            loading_overflow: saved.loading_overflow,
         })
     }
 
@@ -111,6 +113,7 @@ impl Trucks {
             receiving_window: self.receiving_window,
             warehouse_admission: self.warehouse_admission,
             dispatch_ordering: self.dispatch_ordering,
+            loading_overflow: self.loading_overflow,
             vehicles: trucks.map(|truck| save_truck(truck, network)).collect(),
         }
     }
@@ -206,7 +209,7 @@ impl Trucks {
         mut arrive: impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Vec<Ending> {
         let mut endings = Vec::new();
-        let accepting = self.receiving_window.wait(tick) == 0;
+        let receiving = (self.receiving_window.wait(tick) == 0, self.loading_overflow);
         let mut is_gone = vec![false; self.list.len()];
         let order = self.by_name();
         // Some may have gone since the last tick, as when their firm closed.
@@ -218,7 +221,7 @@ impl Trucks {
         for at in order {
             let truck = &mut self.list[at];
             let Some(lateness) =
-                truck.drive(network, junctions, costs, tick, accepting, &mut arrive)
+                truck.drive(network, junctions, costs, tick, receiving, &mut arrive)
             else {
                 continue;
             };
@@ -282,9 +285,10 @@ impl Truck {
         junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
-        accepting: bool,
+        receiving: (bool, LoadingOverflow),
         arrive: &mut impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Option<Option<f64>> {
+        let (accepting, overflow) = receiving;
         if self.route.len() < 2 {
             if !accepting && matches!(self.shipment.to, Partner::Firm(_)) {
                 self.delay += 1.0;
@@ -333,9 +337,15 @@ impl Truck {
                 return None;
             }
             let is_patient = (self.progress as f64) < free.ceil() + LONGEST_WAIT;
-            if arrive(firm, self.number) == Bay::Full && is_patient {
+            let is_full = arrive(firm, self.number) == Bay::Full;
+            if is_full && is_patient {
                 self.delay += 1.0;
                 return None;
+            }
+            if is_full && overflow == LoadingOverflow::ReturnAndRetry {
+                // The existing cancellation path restores the cargo and retries its order.
+                // A full bay has not been reserved or paid, and no unloading occurred.
+                return Some(None);
             }
         }
         if is_last {
@@ -476,6 +486,7 @@ mod tests {
             receiving_window: ReceivingWindow::Anytime,
             warehouse_admission: Default::default(),
             dispatch_ordering: Default::default(),
+            loading_overflow: Default::default(),
             list: Vec::new(),
             next: 1,
             capacity: 9,
@@ -494,6 +505,119 @@ mod tests {
         };
         trucks.send(shipment, vec![3, 4, 1], 20.0, 0);
         (network, trucks)
+    }
+
+    /// A real last road edge already near its existing maximum bay wait.
+    fn at_full_loading_bay() -> (Grid, Network, Trucks) {
+        let (network, mut trucks) = crossing();
+        let grid = Grid {
+            width: 3,
+            height: 3,
+        };
+        let way = network.way_through([3, 4]).unwrap();
+        let rounded_free = network.road_kind(way).free_flow_ticks().ceil() as u64;
+        let truck = &mut trucks.list[0];
+        truck.shipment.to = Partner::Firm(FirmNumber::new(2));
+        truck.shipment.ends = [3, 4];
+        truck.route = vec![3, 4];
+        truck.progress = rounded_free + LONGEST_WAIT as u64 - 2;
+        (grid, network, trucks)
+    }
+
+    #[test]
+    fn loading_overflow_returns_at_the_existing_patience_boundary() {
+        let (grid, network, original) = at_full_loading_bay();
+        let mut saved = serde_json::to_value(original.saved(&network)).unwrap();
+        saved["loadingOverflow"] = serde_json::json!("returnAndRetry");
+        saved["receivingWindow"] = serde_json::json!("late");
+        let mut trucks =
+            Trucks::load(serde_json::from_value(saved).unwrap(), &grid, &network).unwrap();
+        let costs: Vec<_> = (0..network.carriageways().len())
+            .map(|way| network.road_kind(way).free_flow_ticks())
+            .collect();
+        let mut junctions = Junctions::default();
+        let progress = trucks.list()[0].progress;
+        for tick in 1..25 {
+            assert!(
+                trucks
+                    .step(&network, &mut junctions, &costs, tick, |_, _| {
+                        panic!("closed receiving window must not ask for a bay")
+                    })
+                    .is_empty()
+            );
+            assert_eq!(trucks.list()[0].progress, progress);
+        }
+        assert!(
+            trucks
+                .step(&network, &mut junctions, &costs, 25, |_, _| Bay::Full)
+                .is_empty()
+        );
+        assert_eq!(trucks.list()[0].progress, progress + 1);
+        let mut loaded = Trucks::load(trucks.saved(&network), &grid, &network).unwrap();
+        for fleet in [&mut trucks, &mut loaded] {
+            let ended = fleet.step(&network, &mut junctions, &costs, 26, |_, _| Bay::Full);
+            assert_eq!(ended.len(), 1);
+            assert_eq!(ended[0].shipment, original.list()[0].shipment);
+            assert_eq!(ended[0].lateness, None, "a full bay is not a delivery");
+            assert!(fleet.list().is_empty());
+        }
+        assert_eq!(trucks.saved(&network), loaded.saved(&network));
+    }
+
+    #[test]
+    fn loading_overflow_preserves_default_free_absent_and_gateway_receiving() {
+        let (grid, network, original) = at_full_loading_bay();
+        let costs: Vec<_> = (0..network.carriageways().len())
+            .map(|way| network.road_kind(way).free_flow_ticks())
+            .collect();
+        for (policy, bay, gateway) in [
+            ("streetFallback", Bay::Full, false),
+            ("returnAndRetry", Bay::Free, false),
+            ("returnAndRetry", Bay::None, false),
+            ("returnAndRetry", Bay::Full, true),
+        ] {
+            let mut saved = serde_json::to_value(original.saved(&network)).unwrap();
+            saved["loadingOverflow"] = serde_json::json!(policy);
+            let mut fleet =
+                Trucks::load(serde_json::from_value(saved).unwrap(), &grid, &network).unwrap();
+            if gateway {
+                fleet.list[0].shipment.to =
+                    Partner::Gateway(crate::economy::names::Place::of(1, 3));
+                fleet.list[0].shipment.ends = [3, 1];
+                fleet.list[0].route = vec![3, 4, 1];
+                fleet.list[0].step = 1;
+            }
+            fleet.list[0].progress += 1;
+            let mut junctions = Junctions::default();
+            let ended = fleet.step(&network, &mut junctions, &costs, 26, |_, _| {
+                assert!(
+                    !gateway,
+                    "regional export must not ask for a firm loading bay"
+                );
+                bay
+            });
+            assert_eq!(ended.len(), 1, "{policy} {bay:?}");
+            assert!(ended[0].lateness.is_some(), "{policy} {bay:?}");
+        }
+    }
+
+    #[test]
+    fn loading_overflow_preserves_shared_frontage_without_a_road_leg() {
+        let (grid, network, mut original) = at_full_loading_bay();
+        original.list[0].shipment.from = Partner::Firm(FirmNumber::new(1));
+        original.list[0].shipment.ends = [3, 3];
+        original.list[0].route.clear();
+        original.list[0].progress = 0;
+        let mut saved = serde_json::to_value(original.saved(&network)).unwrap();
+        saved["loadingOverflow"] = serde_json::json!("returnAndRetry");
+        let mut fleet =
+            Trucks::load(serde_json::from_value(saved).unwrap(), &grid, &network).unwrap();
+        let costs = vec![1.0; network.carriageways().len()];
+        let ended = fleet.step(&network, &mut Junctions::default(), &costs, 1, |_, _| {
+            panic!("no road leg has no curb bay")
+        });
+        assert_eq!(ended.len(), 1);
+        assert!(ended[0].lateness.is_some());
     }
 
     #[test]

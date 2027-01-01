@@ -63,6 +63,7 @@ impl City {
                 self.supplied_to(|kind| kind.zone != ZoneKind::Residential)
                     .least(),
             ),
+            self.appeals.late_freight(self.economy.freight()),
         ]
     }
 
@@ -83,10 +84,10 @@ impl City {
     /// The end of a month.
     pub(super) fn review_appeals(&mut self, tick: u64) {
         let firms = self.economy.firms().filter(|it| it.is_open()).count();
+        let burdens = self.burdens();
         let mut appeals = std::mem::take(&mut self.appeals);
-        appeals.review(tick, &self.burdens(), firms as u32, || {
-            self.missing_services()
-        });
+        appeals.count_freight(self.economy.freight());
+        appeals.review(tick, &burdens, firms as u32, || self.missing_services());
         self.appeals = appeals;
     }
 }
@@ -217,7 +218,8 @@ mod tests {
     fn a_city_without_high_taxes_hears_nothing() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 260);
-        assert_eq!(*city.appeals(), Appeals::default());
+        assert_eq!(city.appeals().open(), None);
+        assert!(city.appeals().remembered().is_empty());
         assert!(city.promise_appeal().is_err());
     }
 

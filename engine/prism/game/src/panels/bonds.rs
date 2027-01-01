@@ -1,7 +1,8 @@
 //! What the city owes, and what it could borrow.
 
 use prism_city::bonds::{
-    BondRefusal, LEAST, MOST_BONDS, Refinancing, RefinancingRefusal, RepayRefusal,
+    BondRefusal, Extension, ExtensionRefusal, LEAST, MOST_BONDS, Refinancing, RefinancingRefusal,
+    RepayRefusal,
 };
 use prism_city::city::City;
 
@@ -133,7 +134,45 @@ pub fn why_not_refinanced(city: &City, refusal: RefinancingRefusal) -> String {
     }
 }
 
-/// The bonds, each with a button to repay it, and one for a lower rate if that saves money.
+/// What more time for a bond would cost and bring.
+fn longer(it: &Extension) -> String {
+    // A much lower rate can make up for the longer time.
+    let in_all = if it.more < 0.0 {
+        format!("saves {}", money(-it.more))
+    } else {
+        format!("costs {} more", money(it.more))
+    };
+    format!(
+        "Over {} at {}, the city would pay {} each month, for a fee of {}. That {in_all} in all.",
+        years(it.months),
+        percent(it.rate),
+        money(it.payment),
+        money(it.fee)
+    )
+}
+
+/// What the player reads after a bond has more time.
+pub fn extended(number: u32, it: &Extension) -> String {
+    let (years, payment) = (years(it.months), money(it.payment));
+    format!("Bond {number} runs for {years} from now on, with {payment} each month.")
+}
+
+pub fn why_not_extended(city: &City, refusal: ExtensionRefusal) -> String {
+    match refusal {
+        ExtensionRefusal::NoBond => why_not_repaid(RepayRefusal::NoBond).to_owned(),
+        ExtensionRefusal::Lenders(refusal) => why_not(city, refusal),
+        ExtensionRefusal::Longest => "No bond can run for longer.".to_owned(),
+        ExtensionRefusal::NotLower => {
+            "The city would not pay less each month, as lenders want more interest now.".to_owned()
+        }
+        ExtensionRefusal::InsufficientFunds => {
+            "The city does not have enough cash for the fee.".to_owned()
+        }
+    }
+}
+
+/// The bonds, each with a button to repay it, one for a lower rate if that saves money, and
+/// one for more time if lenders would give it.
 pub fn list(city: &City) -> String {
     let rows = city.bonds().list().iter().map(|it| {
         let text = format!(
@@ -162,7 +201,16 @@ pub fn list(city: &City) -> String {
             )
         });
         let refinancing = refinancing.unwrap_or_default();
-        format!("<li>{} {button}{refinancing}</li>", escape(&text))
+        let extension = city.bond_extension(it.number).map(|offer| {
+            format!(
+                r#" {} <button class="action-btn ghost" type="button" data-action="extend-bond" data-bond="{}">Give bond {} more time</button>"#,
+                escape(&longer(&offer)),
+                it.number,
+                it.number
+            )
+        });
+        let extension = extension.unwrap_or_default();
+        format!("<li>{} {button}{refinancing}{extension}</li>", escape(&text))
     });
     let rows: String = rows.collect();
     if rows.is_empty() {
@@ -214,5 +262,13 @@ mod tests {
         let told = refinanced(2, &offer);
         assert!(told.starts_with("Bond 2 costs "), "{told}");
         assert!(!list(&city).contains("refinance-bond"));
+        assert!(list(&city).contains("Over 10 years at "));
+        let offer = city.extend_bond(2).expect("more time");
+        let told = extended(2, &offer);
+        assert!(told.starts_with("Bond 2 runs for 10 years"), "{told}");
+        let refused = city.extend_bond(2).expect_err("the longest");
+        let why = why_not_extended(&city, refused);
+        assert_eq!(why, "No bond can run for longer.");
+        assert!(!list(&city).contains("extend-bond"));
     }
 }

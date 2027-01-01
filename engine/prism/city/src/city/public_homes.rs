@@ -3,7 +3,7 @@
 use super::City;
 use crate::building_types::Definition;
 use crate::buildings::LotBuilding;
-use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, upkeep};
+use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, PublicRent, upkeep};
 use crate::zones::{ZoneKind, Zoning};
 use prism_domain::buildings::{LotBuildingStatus, ProjectTerms};
 
@@ -80,6 +80,11 @@ impl City {
         self.units = None;
         self.settle_buildings();
         Ok(plan)
+    }
+
+    /// Changes what tenants of the city pay, from when homes get new prices.
+    pub(super) fn do_set_public_rent(&mut self, rent: PublicRent) {
+        self.public_homes.ask(rent);
     }
 
     /// The finished buildings of the city.
@@ -240,6 +245,54 @@ mod tests {
         assert_eq!(rental.capacity, f64::from(kind.resident_capacity));
         let owned = city.market().offer(address, Tenure::Owner).unwrap();
         assert_eq!(owned.capacity, 0.0);
+    }
+
+    #[test]
+    fn a_lower_rent_counts_from_the_next_month_and_after_loading() {
+        let (mut city, cell) = town_with_homes();
+        let usual = serde_json::to_value(city.saved()).unwrap();
+        assert!(usual["publicHomes"].get("rent").is_none());
+        let pays = |city: &City| {
+            let rental = city.market().offer(city.address(cell), Tenure::Renter);
+            rental.unwrap().cost_for(Band::Lower)
+        };
+        let others = |city: &City| {
+            let offers = city.market().offers().iter();
+            let others = offers.filter(|it| it.address.cell != cell);
+            others.map(|it| it.monthly_cost).collect::<Vec<_>>()
+        };
+        assert_eq!(pays(&city), RENT);
+        let mut usual = city.clone();
+        city.set_public_rent(PublicRent::Half);
+        assert_eq!(pays(&again(&city)), RENT, "tenants have a contract");
+        months(&mut city, 1);
+        months(&mut usual, 1);
+        assert_eq!((pays(&city), pays(&usual)), (250.0, RENT));
+        assert_eq!(others(&city), others(&usual));
+        let (less, more) = (city.public_rents(None), usual.public_rents(None));
+        assert!(less > 0.0 && less < more, "{less}, {more}");
+        // Rents change only when homes get new prices, also if it is loaded before that.
+        city.set_public_rent(PublicRent::Reduced);
+        let mut loaded = again(&city);
+        assert_eq!(pays(&loaded), 250.0);
+        months(&mut city, 2);
+        months(&mut loaded, 2);
+        assert_eq!(pays(&city), 375.0);
+        assert_eq!(save(&loaded), save(&city));
+    }
+
+    #[test]
+    fn no_save_has_a_rent_of_the_city_for_homes_of_others() {
+        let (mut city, _) = town_with_homes();
+        city.set_public_rent(PublicRent::Half);
+        months(&mut city, 1);
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        let homes = saved["homePrices"]["buildings"].as_array_mut().unwrap();
+        let with = |it: &serde_json::Value| it.get("publicRent").is_some();
+        assert_eq!(homes.iter().filter(|it| with(it)).count(), 1);
+        let other = homes.iter_mut().find(|it| !with(it)).unwrap();
+        other["publicRent"] = serde_json::json!(250);
+        assert!(City::load(saved.to_string().as_bytes()).is_err());
     }
 
     #[test]

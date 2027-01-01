@@ -35,6 +35,9 @@ pub struct SavedFlu {
     /// Whether a laboratory looks for the flu. Absent if not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub laboratory: bool,
+    /// Whether few people may be in shops and parks while many are ill. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fewer_guests: bool,
     /// What they cost since the treasury last paid.
     pub owed: f64,
     /// Residential buildings with anybody who is ill or immune.

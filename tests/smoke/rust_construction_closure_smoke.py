@@ -64,8 +64,14 @@ def check(width: int, height: int) -> None:
         assert not active_works(game.save())
         game.load(closed)
         game.call("inspect", 6, 6)
-        game.step(10)
-        expect(works).not_to_contain_text("completely closed until tick")
+        # Use ordinary gameplay ticks; the test-only bulk step hook does not run
+        # the tick-following Inspector notifications.
+        game.call("setSpeed", 4)
+        try:
+            expect(works).not_to_contain_text("completely closed until tick", timeout=30_000)
+        finally:
+            game.call("setSpeed", 0)
+        assert game.save()["clock"]["tick"] >= record["endTick"]
         assert not active_works(game.save())
         assert not game.save()["transportation3R"]["dynamicRouting"]["state"]["blockedCarriagewayIds"]
         print(f"BLD02_COMPLETE_CLOSURE_PASS {width}x{height}: both directions, refusal, undo/redo, reload, clear, expiry")

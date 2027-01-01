@@ -6,19 +6,23 @@
 //! be one of them.
 
 use crate::Invalid;
-use prism_domain::advertising::Reach;
+use crate::culture::MonthHasBegun;
+use crate::difficulty::SandboxStays;
+use prism_domain::advertising::{Audience, Reach};
 use prism_domain::appeals::SavedAppeal as Appeal;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::community::Support;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
-use prism_domain::culture::Funding;
+use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::difficulty::Difficulty;
 use prism_domain::economy::Sector;
-use prism_domain::economy::{DispatchOrdering, ReceivingWindow, WarehouseAdmission};
+use prism_domain::economy::{
+    DispatchOrdering, LoadingOverflow, ReceivingWindow, WarehouseAdmission,
+};
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::evictions::Rule;
-use prism_domain::family_allowance::Allowance;
+use prism_domain::family_allowance::{Allowance, Families};
 use prism_domain::flood_insurance::Cover;
 use prism_domain::flu::Distance;
 use prism_domain::grants::Ask;
@@ -49,7 +53,9 @@ use super::{
 };
 use crate::areas::{AreaRefusal, AreaRules};
 use crate::batteries::BatteryRefusal;
-use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
+use crate::bonds::{
+    BondRefusal, Extension, ExtensionRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal,
+};
 use crate::breakdowns::CareRefusal;
 use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
@@ -77,18 +83,18 @@ use crate::profit_tax::ProfitRate;
 use crate::promises::{Promise, PromiseRefusal};
 use crate::property::mortgages::{LoanOffer, LoanRefusal};
 use crate::protests::{March, ProtestRefusal};
-use crate::public_homes::{HomesRefusal, Plan};
+use crate::public_homes::{HomesRefusal, Plan, PublicRent};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
-use crate::research::{NoCollege, PatentRefusal, PatentStage};
+use crate::research::{ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage};
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, FleetRefusal, ServiceKind};
 use crate::shelters::BedsRefusal;
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::NoSuchPrice;
-use crate::subsidies::Support as Subsidy;
+use crate::subsidies::{MovingHelp, Support as Subsidy};
 use crate::tariffs::{NoSuchShare, SocialTariff};
 use crate::taxes::TaxRefusal;
 use crate::tolls::{InvalidTollRate, TollRefusal};
@@ -214,11 +220,14 @@ edits! {
     AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
+    AddressAdvertising address_advertising do_address_advertising(audience: Audience) -> ();
     Advertise advertise do_advertise(reach: Reach) -> ();
     ApplyRentCovenant apply_rent_covenant do_apply_rent_covenant(cell: usize, identity: u64, gross_cents: i64, first_bill: u64, months: u8) -> Result<(), crate::rent_limit::CovenantRefusal>;
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();
+    ChangeLevel change_level do_change_level(level: Difficulty) -> Result<(), SandboxStays>;
+    SetPublicRent set_public_rent do_set_public_rent(rent: PublicRent) -> ();
     BuildPublicHomes build_public_homes do_build_public_homes(cell: usize, kind: &str => String) -> Result<Plan, HomesRefusal>;
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
     BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();
@@ -246,6 +255,7 @@ edits! {
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
     FileResearchPatent file_research_patent do_file_research_patent(stage: PatentStage) -> Result<f64, PatentRefusal>;
+    CommissionClinicalStudy commission_clinical_study do_commission_clinical_study(cell: usize, cases: u64) -> Result<ClinicalQuote, ClinicalRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
@@ -258,6 +268,7 @@ edits! {
     KeepDistance keep_distance do_keep_distance(distance: Distance) -> ();
     LeaveClimateAgreement leave_climate_agreement do_leave_climate_agreement() -> Result<(), AgreementRefusal>;
     LightParks light_parks do_light_parks(are_lit: bool) -> ();
+    LimitGuests limit_guests do_limit_guests(limited: bool) -> ();
     LimitRents limit_rents do_limit_rents(rise: Option<Rise>) -> ();
     LimitRooms limit_rooms do_limit_rooms(percent: u32) -> Result<(), NoSuchLimit>;
     OfferCheckups offer_checkups do_offer_checkups(offered: bool) -> ();
@@ -270,6 +281,7 @@ edits! {
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    ChooseStressRelocation choose_stress_relocation do_choose_stress_relocation(enabled: bool) -> ();
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
     PayMedicines pay_medicines do_pay_medicines(are_paid: bool) -> ();
@@ -287,6 +299,9 @@ edits! {
     PlaceUtility place_utility do_place_utility(kind: UtilityKind, x: f64, y: f64) -> Result<(), PlaceUtilityRefusal>;
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
+    HelpToMove help_to_move do_help_to_move(help: MovingHelp) -> ();
+    HelpWithRepairs help_with_repairs do_help_with_repairs(helps: bool) -> ();
+    PlanCultureMonth plan_culture_month do_plan_culture_month(month: Option<CultureMonth>) -> Result<(), MonthHasBegun>;
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
     SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
@@ -302,6 +317,7 @@ edits! {
     PutUpFloodBarriers put_up_flood_barriers do_put_up_flood_barriers(on_call: bool) -> ();
     Recruit recruit do_recruit(recruits: bool) -> ();
     PayToStay pay_to_stay do_pay_to_stay(are_paid: bool) -> ();
+    ExtendBond extend_bond do_extend_bond(number: u32) -> Result<Extension, ExtensionRefusal>;
     Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
     RenewPark renew_park do_renew_park(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;
@@ -321,6 +337,7 @@ edits! {
     SaveWater save_water do_save_water(saves: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
+    SellPower sell_power do_sell_power(sells: bool) -> ();
     SetAreaRules set_area_rules do_set_area_rules(area: u32, rules: AreaRules) -> Result<(), AreaRefusal>;
     SetCurbRule set_curb_rule do_set_curb_rule(cell: usize, rule: Option<CurbRule>) -> Result<(), CurbRefusal>;
     SetDeadlines set_deadlines do_set_deadlines(are_set: bool) -> ();
@@ -350,6 +367,7 @@ edits! {
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
     SetDispatchOrdering set_dispatch_ordering do_set_dispatch_ordering(ordering: DispatchOrdering) -> ();
+    SetLoadingOverflow set_loading_overflow do_set_loading_overflow(overflow: LoadingOverflow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
@@ -366,6 +384,7 @@ edits! {
     AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
     SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
+    SupportOnly support_only do_support_only(families: Families) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();
     SupportGroups support_groups do_support_groups(support: Support) -> ();
     TalkWithProtesters talk_with_protesters do_talk_with_protesters() -> Result<March, ProtestRefusal>;

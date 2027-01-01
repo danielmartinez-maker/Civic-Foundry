@@ -32,6 +32,9 @@ pub struct AreaRules {
     /// Whether elementary and secondary enrollment stays inside this area.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_schools: bool,
+    /// Whether new buildings there have to withstand floods and earthquakes better.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strong_buildings: bool,
     /// Absent if buildings can be as large as elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Limit>,

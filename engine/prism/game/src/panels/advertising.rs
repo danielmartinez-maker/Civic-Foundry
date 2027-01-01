@@ -1,6 +1,6 @@
 //! Where the city advertises, and who has heard of it.
 
-use prism_city::advertising::{Reach, in_the_end, price};
+use prism_city::advertising::{Audience, Reach, in_the_end, price};
 use prism_city::city::City;
 
 use super::economy::sector_name;
@@ -21,9 +21,13 @@ fn subject(city: &City) -> String {
 pub fn status(city: &City) -> String {
     let advertising = city.advertising();
     let (reach, heard) = (advertising.reach(), advertising.heard());
+    let (who, what) = match advertising.audience() {
+        Audience::Visitors => ("visitors", "visit"),
+        Audience::Residents => ("new residents", "live here"),
+    };
     let now = if heard > 0.0 {
         format!(
-            " {} of the people outside have heard of it, and {} more want to visit.",
+            " {} of the people outside have heard of it, and {} more want to {what}.",
             percent(heard),
             percent(city.advertised(heard))
         )
@@ -34,7 +38,7 @@ pub fn status(city: &City) -> String {
     if reach == Reach::None {
         let [near, far] = [Reach::Region, Reach::Country].map(|it| {
             format!(
-                "{} a month and brings up to {} more visitors",
+                "{} a month and brings up to {} more {who}",
                 money(price(it)),
                 percent(city.advertised(in_the_end(it)))
             )
@@ -44,7 +48,7 @@ pub fn status(city: &City) -> String {
         );
     }
     format!(
-        "{subject}{now} It costs {} a month and brings up to {} more visitors in the end.",
+        "{subject}{now} It costs {} a month and brings up to {} more {who} in the end.",
         money(price(reach)),
         percent(city.advertised(in_the_end(reach)))
     )
@@ -71,5 +75,10 @@ mod tests {
             city.step().ok().unwrap();
         }
         assert!(status(&city).contains("of the people outside have heard of it"));
+        assert!(status(&city).contains("more want to visit."));
+        city.address_advertising(Audience::Residents);
+        let text = status(&city);
+        assert!(text.contains("more new residents in the end"), "{text}");
+        assert!(!text.contains("have heard"), "{text}");
     }
 }

@@ -35,6 +35,13 @@ const SMALLEST: f64 = 0.001;
 pub const GAIN: f64 = 0.1;
 /// What it costs to promote a trade each month: fairs, courses and advice.
 pub const PROMOTION_PRICE: f64 = 300.0;
+/// From here on, people elsewhere know a city for a trade: its name goes around, and buyers
+/// come to see its goods.
+const WELL_KNOWN: f64 = 0.25;
+/// How many shops the buyers of the trade that a city knows perfectly are worth.
+const MOST_SIGHTS: f64 = 15.0;
+/// Fairs bring so many times as many.
+const FAIRS: f64 = 1.5;
 
 /// One college working with an actual cluster, not another source of know-how.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,6 +119,25 @@ impl Specialties {
             .collect();
         known.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         known
+    }
+
+    /// The trade that people elsewhere know the city for.
+    pub fn famous_for(&self) -> Option<Sector> {
+        let (sector, value) = *self.known().first()?;
+        (value >= WELL_KNOWN).then_some(sector)
+    }
+
+    /// How many shops the trades that the city is known for are worth to visitors.
+    pub fn sights(&self) -> f64 {
+        let known = self.0.known.iter().filter(|it| *it.1 >= WELL_KNOWN);
+        known.fold(0.0, |sum, (&sector, &value)| {
+            let fairs = if self.0.promoted == Some(sector) {
+                FAIRS
+            } else {
+                1.0
+            };
+            sum + MOST_SIGHTS * value * fairs
+        })
     }
 
     pub fn promoted(&self) -> Option<Sector> {
@@ -192,6 +218,24 @@ mod tests {
         assert_eq!(goal(60.0, 150.0), 1.0);
         assert_eq!(goal(30.0, 30.0), 0.5);
         assert_eq!(goal(60.0, 300.0), 0.5);
+    }
+
+    #[test]
+    fn a_trade_has_to_be_well_known_before_buyers_come() {
+        let steel = |value| {
+            let known = [(STEEL, value), (Sector::Machinery, 0.1)].into();
+            let promoted = None;
+            Specialties(SavedSpecialties { known, promoted })
+        };
+        let early = steel(0.24);
+        assert_eq!((early.famous_for(), early.sights()), (None, 0.0));
+        let mut famous = steel(0.5);
+        assert_eq!((famous.famous_for(), famous.sights()), (Some(STEEL), 7.5));
+        // Fairs for a trade that nobody knows bring nobody.
+        famous.promote(Some(Sector::Machinery));
+        assert_eq!(famous.sights(), 7.5);
+        famous.promote(Some(STEEL));
+        assert_eq!(famous.sights(), 11.25);
     }
 
     #[test]

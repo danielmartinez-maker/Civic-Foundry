@@ -187,6 +187,9 @@ impl App {
         if let Some(text) = reversals::turned_after(&self.city, known) {
             self.toast(&text, Mood::Bad);
         }
+        if let Some(text) = reversals::repealed_after(&self.city, known) {
+            self.toast(&text, Mood::Bad);
+        }
         if let Some((text, is_good)) = protests::ended_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }

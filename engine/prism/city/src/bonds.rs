@@ -31,6 +31,8 @@ const TERM_PREMIUMS: [f64; TERMS.len()] = [0.0, 0.005, 0.01];
 const FULL_DEBT_PREMIUM: f64 = 0.03;
 /// What lenders ask to change the rate of a bond, as a share of what the city owes on it.
 const REFINANCING_FEE: f64 = 0.01;
+/// For less time than that, lenders do not write a new contract.
+const LEAST_EXTENSION: u32 = 12;
 /// No city ever paid this much.
 const HIGHEST_RATE: f64 = 0.2;
 
@@ -97,6 +99,30 @@ pub enum RefinancingRefusal {
     Lenders(BondRefusal),
     /// The fee is more than the city would save.
     NotCheaper,
+    InsufficientFunds,
+}
+
+/// What more time for a bond would change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Extension {
+    /// From now on.
+    pub months: u32,
+    pub rate: f64,
+    pub fee: f64,
+    pub payment: f64,
+    /// What the city pays more until the bond is paid back, with the fee.
+    pub more: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtensionRefusal {
+    NoBond,
+    /// Nobody would lend to the city.
+    Lenders(BondRefusal),
+    /// No bond runs for so much longer.
+    Longest,
+    /// The city would not pay less each month.
+    NotLower,
     InsufficientFunds,
 }
 
@@ -318,6 +344,49 @@ impl Bonds {
     pub(crate) fn refinance(&mut self, number: u32, offer: &Refinancing) {
         for bond in self.list.iter_mut().filter(|it| it.number == number) {
             bond.rate = offer.rate;
+        }
+    }
+
+    /// What it would change to pay a bond back over the next longer term, at the rate of today.
+    pub(crate) fn extension(
+        &self,
+        number: u32,
+        settlement: &Settlement,
+        terms: Terms,
+    ) -> Result<Extension, ExtensionRefusal> {
+        let bond = self.list.iter().find(|it| it.number == number);
+        let bond = bond.ok_or(ExtensionRefusal::NoBond)?;
+        let is_longer = |it: &u32| *it >= bond.months_left + LEAST_EXTENSION;
+        let months = TERMS.into_iter().find(is_longer);
+        let months = months.ok_or(ExtensionRefusal::Longest)?;
+        let rate = rate_of(self.owed(), months, settlement, terms);
+        let rate = rate.map_err(ExtensionRefusal::Lenders)?;
+        let longer = Bond {
+            rate,
+            months,
+            months_left: months,
+            ..*bond
+        };
+        let payment = longer.payment();
+        if payment >= bond.payment() {
+            return Err(ExtensionRefusal::NotLower);
+        }
+        let fee = cents(bond.balance * REFINANCING_FEE);
+        let in_all = |it: &Bond| it.payment() * f64::from(it.months_left);
+        Ok(Extension {
+            months,
+            rate,
+            fee,
+            payment,
+            more: in_all(&longer) - in_all(bond) + fee,
+        })
+    }
+
+    pub(crate) fn extend(&mut self, number: u32, offer: &Extension) {
+        for bond in self.list.iter_mut().filter(|it| it.number == number) {
+            bond.rate = offer.rate;
+            bond.months = offer.months;
+            bond.months_left = offer.months;
         }
     }
 

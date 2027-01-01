@@ -120,7 +120,7 @@ While the city repairs disaster damage, inspect one building to approve or withd
 
 ## Flu
 
-In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools, limit who may be in shops and parks, or have people work at home. See [Flu](docs/HLT03_FLU.md).
 
 ## City news
 
@@ -154,7 +154,7 @@ Browser or Electron
 What is there now, besides land, zones, streets, transit, services, utilities and freight:
 
 - Municipal finance: **bonds** — the city borrows for 2, 5 or 10 years at a rate that follows its finances, and pays back each month or early. See [Municipal bonds](docs/GOV02_BONDS.md).
-- Municipal finance: **lower rates for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee. See [Lower rates for old bonds](docs/GOV02_REFINANCING.md).
+- Municipal finance: **lower rates and more time for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee, or pay it back over more years. See [Lower rates and more time](docs/GOV02_REFINANCING.md).
 - Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
 - Regional money: **grants** — the region offers money for what the city lacks, or the mayor can apply for a specific project. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
 - Public space: **first parks** — pocket parks, playgrounds and sports courts with upkeep, a walking distance and limited room, which make homes nearby worth more. See [Parks](docs/PUB01_PARKS.md).
@@ -189,18 +189,18 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones or let losses lower later tax if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
 - Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
 - Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
-- Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
+- Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes, and after a lost election the new council takes back the newest rule. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
 - Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. Lenders count part of what is missing in the fund as debt. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
 - Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
-- Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
+- Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. Buyers come to cities that are famous for a trade. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
-- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
+- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
 - Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).
@@ -225,7 +225,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Zones: **policy areas** — draw areas with taxes, budgets for services, building sizes and traffic rules of their own, or watch their traffic closely in a large city. See [Policy areas](docs/GAM02_POLICY_AREAS.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
-- Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
+- Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come, to visit or to live here. See [Advertising](docs/IDN03_ADVERTISING.md).
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
 - Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
 - Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).
@@ -253,7 +253,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Institutions: **a board for water prices** — experts set the prices of water and sewage, so that they cover the costs and no more. See [A board for water prices](docs/INS01_UTILITY_BOARD.md).
 - Money: **help with water bills** — households with low incomes pay half or nothing for water and sewage, and the city earns less. See [Help with water bills](docs/UTL09_SOCIAL_TARIFF.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
-- Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
+- Residents: **family allowance** — all families, or only those with low incomes, get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **municipal rental covenant** — inspect a private rented building and set a 3-, 6-, or 12-bill fixed ceiling at 90% of the current gross rent. The existing rent and aid rules take the lower price, without a new subsidy. See [Rental covenants](docs/REA05_RENTAL_COVENANTS.md).
@@ -270,11 +270,11 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **how the city would age** — see how many children, workers and seniors would live here in 5, 10 and 20 years if nobody moved. See [How the city would age](docs/HOU05_POPULATION_OUTLOOK.md).
 - Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
 - Business: **banks** — see what people, firms and owners have saved and owe, and in which sectors loans cost more because firms did not repay them. What banks lose in one sector makes loans dearer for all, and the panel warns of loans at risk. See [Banks](docs/FIN01_BANKS.md).
-- Business: **firms that move** — a firm that loses its building moves to an empty one nearby with its workers, if there is one and it can pay. See [Firms that lose their building](docs/URB05_FIRM_MOVES.md).
+- Business: **firms that move** — a firm that loses its building moves to an empty one nearby with its workers, if there is one and it can pay, with or without help from the city. See [Firms that lose their building](docs/URB05_FIRM_MOVES.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
-- Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
+- Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford and that you choose. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
 
 New cities are saved in format 2 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). Format 1 and V9 to V34 saves still load; V1 to V8 do not. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
 
@@ -304,13 +304,15 @@ Press `/` to find tools, panels, map layers, problems, what is on the map, homes
 
 ### Difficulty
 
-A new city can be easy, normal or hard, or a sandbox in which money does not run out and nothing goes wrong by itself. See [Difficulty and sandbox](docs/GAM01_DIFFICULTY.md).
+A new city can be easy, normal or hard, or a sandbox in which money does not run out and nothing goes wrong by itself. Players can change easy, normal and hard later. See [Difficulty and sandbox](docs/GAM01_DIFFICULTY.md).
 
 ### Undo and redo
 
 Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. Open History to compare the available checkpoints and restore one directly. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
+
+The menu of a running city can also start a new one. See [A new city from the menu](docs/UX07_NEW_CITY.md).
 
 The menu keeps up to five cities and an autosave that is made every five minutes of play. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
@@ -438,6 +440,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 **Factory equipment:** Open an operating manufacturer's Inspector to buy firm-funded equipment. It adds up to 25% rated output, wears over 20 productive shifts, and respects the firm's base payroll reserve and existing stock limits. [Factory equipment](docs/ECO02_FIRM_EQUIPMENT.md).
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
+
+**Last-mile loading overflow:** In **Economy**, choose whether trucks may unload on the street after the existing full-loading-bay wait, or return the real cargo and retry the same order. Free or absent designated bays and receiving hours remain as before. See [loading overflow](docs/LOG04_LOADING_OVERFLOW.md).
 
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 

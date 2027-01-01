@@ -1,8 +1,8 @@
 //! Pays families for their children.
 
 use super::City;
-use crate::family_allowance::{Allowance, CITY_SHARE, FamilyAllowance, each};
-use crate::homes::{Incomes, MinimumWage};
+use crate::family_allowance::{Allowance, CITY_SHARE, Families, FamilyAllowance, Promise, each};
+use crate::homes::{Band, Incomes, MinimumWage};
 
 impl City {
     pub fn family_allowance(&self) -> &FamilyAllowance {
@@ -14,30 +14,40 @@ impl City {
         self.family_allowance.choose(allowance);
     }
 
+    /// Changes who gets it from the next month on.
+    pub(super) fn do_support_only(&mut self, families: Families) {
+        self.family_allowance.give_to(families);
+    }
+
     /// What they get now. A city that did not pay all its bills of the last month gives
     /// nothing.
-    pub fn paid_allowance(&self) -> Allowance {
+    pub fn paid_allowance(&self) -> Promise {
+        let promise = self.family_allowance.promise();
         if self.conditions.settlement.unpaid_operating_cost > 0.0 {
-            return Allowance::None;
+            return Promise {
+                allowance: Allowance::None,
+                ..promise
+            };
         }
-        self.family_allowance.allowance()
+        promise
     }
 
-    /// Children who live with their parents.
-    pub fn children(&self) -> f64 {
+    /// Children who live with their parents, in these families.
+    pub fn children(&self, families: Families) -> f64 {
         let groups = self.households.groups();
-        groups.fold(0.0, |sum, it| sum + it.people.children)
+        let those = groups.filter(|it| families == Families::All || it.home.band == Band::Lower);
+        those.fold(0.0, |sum, it| sum + it.people.children)
     }
 
-    /// What this allowance would cost the city in a month, with the children of now.
-    pub fn allowance_cost(&self, allowance: Allowance) -> f64 {
-        each(allowance) * self.children() * CITY_SHARE
+    /// What this would cost the city in a month, with the children of now.
+    pub fn allowance_cost(&self, promise: Promise) -> f64 {
+        each(promise.allowance) * self.children(promise.families) * CITY_SHARE
     }
 
     /// What people would earn and get with these rules.
-    pub fn incomes_with(&self, wage: Option<MinimumWage>, allowance: Allowance) -> Incomes {
+    pub fn incomes_with(&self, wage: Option<MinimumWage>, promise: Promise) -> Incomes {
         Incomes::with(wage)
-            .and_for_each_child(each(allowance))
+            .and_for_each_child(each(promise.allowance), promise.families == Families::Poor)
             .at_wages(self.economy.markets().wages)
     }
 }
@@ -66,7 +76,7 @@ mod tests {
     fn families_get_money_and_the_city_pays_a_part() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 50);
-        let children = city.children();
+        let children = city.children(Families::All);
         assert!(children > 1.0);
         let mut other = city.clone();
         city.support_families(Allowance::Large);
@@ -76,17 +86,47 @@ mod tests {
         pass(&mut other, 100);
         assert!(wealth(&city) > wealth(&other));
         let less = other.treasury.balance() - city.treasury.balance();
-        let month = city.allowance_cost(Allowance::Large);
+        let month = city.allowance_cost(city.family_allowance.promise());
         assert!(less > 0.5 * month && less < 2.5 * month, "{less}, {month}");
+    }
+
+    #[test]
+    fn only_families_with_low_incomes_get_it_if_the_city_wants_that() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 50);
+        let months = |city: &City| {
+            let all = city.households.all();
+            let months = all.filter_map(|it| city.household_month(it.number));
+            months
+                .map(|it| (it.home.band, it.allowance))
+                .collect::<Vec<_>>()
+        };
+        city.support_families(Allowance::Large);
+        let all = months(&city);
+        let richer = |it: &&(Band, i64)| it.0 != Band::Lower;
+        assert!(all.iter().filter(richer).any(|it| it.1 > 0));
+        let poor_now = city.wealth().all.poor;
+        let cost = city.allowance_cost(city.paid_allowance());
+        city.support_only(Families::Poor);
+        let poor = months(&city);
+        for (now, before) in poor.iter().zip(&all) {
+            let expected = if now.0 == Band::Lower { before.1 } else { 0 };
+            assert_eq!(now.1, expected);
+        }
+        let less = city.allowance_cost(city.paid_allowance());
+        let paid = poor.iter().map(|it| it.1).sum::<i64>() as f64 / 100.0;
+        assert!((less - paid * CITY_SHARE).abs() < 1e-6, "{less}, {paid}");
+        assert!(less < cost);
+        assert!(city.wealth().all.poor >= poor_now);
     }
 
     #[test]
     fn a_city_that_does_not_pay_its_bills_gives_nothing() {
         let mut city = City::living().ok().unwrap();
         city.support_families(Allowance::Small);
-        assert_eq!(city.paid_allowance(), Allowance::Small);
+        assert_eq!(city.paid_allowance().allowance, Allowance::Small);
         city.conditions.settlement.unpaid_operating_cost = 1.0;
-        assert_eq!(city.paid_allowance(), Allowance::None);
+        assert_eq!(city.paid_allowance().allowance, Allowance::None);
     }
 
     #[test]
@@ -94,6 +134,7 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         assert!(!save(&city).contains("familyAllowance"));
         city.support_families(Allowance::Small);
+        city.support_only(Families::Poor);
         pass(&mut city, 60);
         let mut loaded = City::load(save(&city).as_bytes()).unwrap();
         assert_eq!(loaded.family_allowance(), city.family_allowance());

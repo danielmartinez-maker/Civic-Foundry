@@ -62,4 +62,14 @@ pub struct SavedInspections {
     pub repaired: u64,
     /// All fines ever, in dollars.
     pub fined: f64,
+    /// Whether the city pays for repairs that owners cannot pay.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub helps: bool,
+    /// All that the city paid for that, in dollars.
+    #[serde(skip_serializing_if = "is_nothing")]
+    pub aided: f64,
+}
+
+fn is_nothing(dollars: &f64) -> bool {
+    *dollars == 0.0
 }

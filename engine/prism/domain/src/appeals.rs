@@ -15,6 +15,16 @@ pub enum Wish {
     PropertyTax,
     /// Enough power and water.
     Utilities,
+    /// Deliveries that are not late.
+    Freight,
+}
+
+/// How many ticks late deliveries came, and how many there were, from the founding of a city to
+/// the end of a month.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct SavedFreight {
+    pub delay: f64,
+    pub deliveries: u64,
 }
 
 /// The numbers are not checked here.
@@ -24,7 +34,8 @@ pub struct SavedAppeal {
     pub wish: Wish,
     /// How many firms signed.
     pub firms: u32,
-    /// What the tax may be at most, or how much power or water may be missing, from 0 to 1.
+    /// What the tax may be at most, how much power or water may be missing, or how late
+    /// deliveries may come as a share of a month, from 0 to 1.
     pub target: f64,
     /// The tick by when the mayor has to answer, or has to be done.
     pub until: u64,
@@ -58,4 +69,7 @@ pub struct SavedAppeals {
     /// Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remembered: Vec<SavedAnswer>,
+    /// The deliveries until each of the last ends of months, oldest first. Absent without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub freight: Vec<SavedFreight>,
 }

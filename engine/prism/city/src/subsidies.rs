@@ -1,11 +1,13 @@
 //! Money that the city pays to firms: a share of their wages.
 //!
 //! Firms get it when their books are settled, into their own accounts. It keeps weak ones
-//! open, and more people start one.
+//! open, and more people start one. Besides, the city can pay for the moves of firms that lose
+//! their building.
 
 use crate::Invalid;
 use prism_domain::economy::{FirmKind, Statement};
 use prism_domain::js_math::round;
+pub use prism_domain::subsidies::MovingHelp;
 use prism_domain::subsidies::{SavedSubsidies, Trade};
 
 pub const MOST_SHARE: f64 = 0.3;
@@ -70,11 +72,21 @@ impl Support {
     }
 }
 
+/// What the city pays for a move with this price, in cents.
+pub(crate) fn part_of_move(help: MovingHelp, price: i64) -> i64 {
+    match help {
+        MovingHelp::None => 0,
+        MovingHelp::Half => price / 2,
+        MovingHelp::All => price,
+    }
+}
+
 /// Who gets money, and what the treasury has not paid yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Subsidies {
     support: Support,
     owed: f64,
+    moving: MovingHelp,
 }
 
 /// What firms would get if their next books are like the last.
@@ -95,7 +107,11 @@ impl Subsidies {
         let support = Support::new(saved.share, saved.trade).map_err(|_| Invalid("subsidies"))?;
         let owed = saved.owed;
         (owed.is_finite() && owed >= 0.0)
-            .then_some(Self { support, owed })
+            .then_some(Self {
+                support,
+                owed,
+                moving: saved.moving,
+            })
             .ok_or(Invalid("subsidies"))
     }
 
@@ -104,6 +120,7 @@ impl Subsidies {
             share: self.support.share,
             trade: self.support.trade,
             owed: self.owed,
+            moving: self.moving,
         })
     }
 
@@ -113,6 +130,15 @@ impl Subsidies {
 
     pub(crate) fn choose(&mut self, support: Support) {
         self.support = support;
+    }
+
+    /// How much of a move the city pays.
+    pub fn moving(&self) -> MovingHelp {
+        self.moving
+    }
+
+    pub(crate) fn help_to_move(&mut self, help: MovingHelp) {
+        self.moving = help;
     }
 
     /// Notes what firms got.
@@ -165,6 +191,7 @@ mod tests {
             share: 0.1,
             trade: Trade::Shops,
             owed: 5.0,
+            moving: MovingHelp::Half,
         };
         assert_eq!(Subsidies::load(Some(good)).unwrap().saved(), Some(good));
         for (share, owed) in [(0.5, 0.0), (0.1, -1.0), (0.1, f64::NAN)] {

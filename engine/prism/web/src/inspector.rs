@@ -8,6 +8,7 @@ use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
 use prism_city::reconstruction::SiteOrder;
 use prism_city::rent_limit::CovenantQuote;
+use prism_city::research::{ClinicalQuote, ClinicalRefusal, ClinicalStudy};
 use prism_city::services::{Department, ServiceKind};
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
@@ -54,6 +55,9 @@ const RESEARCH: &str = "#research-heading";
 const PATENTS: &str = "#research-patents-heading";
 const PATENT_FORM: &str = r#"[data-testid="research-patents"]"#;
 const PATENT_BUTTON: &str = r#"[data-testid="research-file-patent"]"#;
+const CLINICAL: &str = "#clinical-study-heading";
+const CLINICAL_FORM: &str = r#"[data-testid="clinical-study"]"#;
+const CLINICAL_BUTTON: &str = r#"[data-testid="clinical-study-commission"]"#;
 const HERITAGE: &str = "#heritage-heading";
 const AREA: &str = "#area-heading";
 const OPENING: &str = "#library-heading";
@@ -80,6 +84,10 @@ pub struct Offers {
     assessment_bill: Option<u64>,
     /// Last rendered patent form; only the selected college needs an update.
     patents: Option<String>,
+    clinical: Option<(
+        Result<ClinicalQuote, ClinicalRefusal>,
+        Option<ClinicalStudy>,
+    )>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -258,6 +266,11 @@ impl App {
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             if service.definition.department == Department::Healthcare {
                 html += &closed("hospital-board", "Hospital bed review");
+            }
+            if service.definition.kind == ServiceKind::Hospital {
+                let quote = self.city.clinical_study_quote(at);
+                html += &inspect::clinical_study(&self.city, quote);
+                self.offers.clinical = Some((quote, self.city.research().clinical_study()));
             }
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
             self.offers.renewals = quotes.into_iter().flatten().collect();
@@ -512,6 +525,50 @@ impl App {
         }
     }
 
+    /// Only the selected hospital's offer is read on a panel round or paused edit.
+    /// A stable quote and history require no DOM replacement.
+    pub fn follow_clinical_study(&mut self) {
+        let Some(previous) = self.offers.clinical else {
+            return;
+        };
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let current = (
+            self.city.clinical_study_quote(at),
+            self.city.research().clinical_study(),
+        );
+        if previous == current {
+            return;
+        }
+        let Some(host) = page::find::<Element>(CLINICAL_FORM) else {
+            self.offers.clinical = None;
+            return;
+        };
+        let focused = page::document()
+            .active_element()
+            .filter(|it| host.contains(Some(it)));
+        let on_button = focused
+            .as_ref()
+            .is_some_and(|it| testid(it) == "clinical-study-commission");
+        let html = inspect::clinical_study(&self.city, current.0);
+        let exists = !html.is_empty();
+        host.set_outer_html(&html);
+        self.offers.clinical = exists.then_some(current);
+        if focused.is_some() {
+            if !exists {
+                focus_inspector();
+            } else {
+                let button = on_button
+                    .then(|| page::find::<HtmlElement>(CLINICAL_BUTTON))
+                    .flatten();
+                if let Some(target) = button.or_else(|| page::find::<HtmlElement>(CLINICAL)) {
+                    page::focus_quietly(&target);
+                }
+            }
+        }
+    }
+
     pub fn follow_works(&mut self) {
         if self.offers.works_end.is_some_and(|it| self.city.tick >= it) {
             self.show_works();
@@ -760,6 +817,17 @@ impl App {
             let Ok(fee) = fee else { return };
             let result = self.city.set_tuition(fee);
             self.after_edit(college::asked(fee, result), &[TUITION]);
+        } else if name == "clinical-study-commission" {
+            let Some((Ok(quote), _)) = self.offers.clinical else {
+                return;
+            };
+            let current = self.city.clinical_study_quote(at);
+            let result = if current == Ok(quote) {
+                self.city.commission_clinical_study(at, quote.cases)
+            } else {
+                Err(ClinicalRefusal::ChangedQuote)
+            };
+            self.after_edit(inspect::clinical_study_completed(result), &[CLINICAL]);
         } else if name == "research-file-patent" {
             let label = button.get_attribute("data-patent").unwrap_or_default();
             let Some(stage) = college::patent_stage(&label) else {
@@ -777,13 +845,15 @@ impl App {
                 "area-taxes",
                 "area-funding",
                 "area-limit",
+                "area-code",
                 "area-traffic",
                 "area-detail-level",
                 "area-school-enrollment",
             ];
-            let [taxes, funding, limit, traffic, detail, schools] =
+            let [taxes, funding, limit, code, traffic, detail, schools] =
                 fields.map(|it| page::value(&format!(r#"[data-testid="{it}"]"#)));
-            let rules = area::choice([&taxes, &funding, &limit, &traffic, &detail, &schools]);
+            let rules =
+                area::choice([&taxes, &funding, &limit, &code, &traffic, &detail, &schools]);
             let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
                 return;
             };

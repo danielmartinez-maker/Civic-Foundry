@@ -1,7 +1,7 @@
 //! The money that the city pays to firms.
 
 use super::City;
-use crate::subsidies::{Outlook, Subsidies, Support};
+use crate::subsidies::{MovingHelp, Outlook, Subsidies, Support};
 
 impl City {
     pub fn subsidies(&self) -> &Subsidies {
@@ -11,6 +11,11 @@ impl City {
     /// Sets who gets money when books are settled next, and how much.
     pub(super) fn do_support_firms(&mut self, support: Support) {
         self.subsidies.choose(support);
+    }
+
+    /// Chooses how much of a move the city pays for firms that lose their building.
+    pub(super) fn do_help_to_move(&mut self, help: MovingHelp) {
+        self.subsidies.help_to_move(help);
     }
 
     pub fn forecast_subsidies(&self, support: Support) -> Outlook {

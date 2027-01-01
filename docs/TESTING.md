@@ -92,6 +92,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib chronicle` checks what the [chronicle](HIS04_CHRONICLE.md) tells, the limits of the notes that players write, and saves. `check_chronicle` of the play smoke writes a note in the browser and takes it out.
 
+`cargo test -p prism-city --lib advertising` checks [advertising](IDN03_ADVERTISING.md): who has heard of the city, how many more visitors or new residents want to come, and saves. `check_advertising` of the play smoke chooses both in the browser.
+
 `cargo test -p prism-game --lib sound` checks what can be [heard](AUD01_CITY_SOUNDS.md) and how captions say it. `check_sounds` and `check_sound_captions` of the play smoke use both in a browser.
 
 `cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.
@@ -153,6 +155,8 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 
 **Construction crew dispatch (BLD-01).** From `engine/prism/`, run `cargo test --locked -p prism-game --test crew_dispatch`. The portable Housing smoke exercises the calendar at two viewport sizes and the real candidate Inspector. The narrower packaged command is `python tests/smoke/rust_crew_dispatch_smoke.py`.
 
+Last-mile loading overflow (LOG-04): `cargo test -p prism-city loading_overflow` exercises the exact final-edge threshold, closed receiving pause, legacy/free/absent/shared-frontage/export controls, actual Parking holds and release, real cargo and original order return/retry, sector and ledger conservation, optional format-2 validation and typed journal/reload. Run `python tests/smoke/rust_loading_overflow_smoke.py` against the packaged game for actual Economy policy, independent receiving/warehouse/dispatch choices, unchanged paused state, undo/redo and exact 100-tick continuation at both viewport sizes.
+
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
 
 ## Street directory
@@ -190,6 +194,10 @@ at desktop and compact widths, via keyboard, with a balanced save fixture.
 
 From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.
 
+### Clinical research review (EDU-05)
+
+Native research tests cover a real staffed/occupied hospital, case cap, exact Treasury expense and knowledge gain, no healthcare mutation, refused quotes and insufficient cash, monthly boundary, malformed history, the minimum representable knowledge, typed replay and deterministic reload. Run `python tests/smoke/rust_clinical_research_smoke.py` on the production bundle for both viewport sizes, keyboard focus, actual quote, payment/undo/redo and closure/reload.
+
 ### Public research patents (EDU-03)
 
 Native research tests cover the exact paid threshold, one-time posting, refusals, bounded sequence, corrupt saves, expiration and retained knowledge, typed replay, and continuation. Run `python tests/smoke/rust_public_patents_smoke.py` on the production bundle for keyboard filing, exact charge, undo/redo, college removal and deterministic reload at 1600×1000 and 1024×650.
@@ -206,6 +214,8 @@ it checks direct and cancelled feeders, invalid settings and saves, counter
 subset, and both line orders. Run python tests/smoke/rust_timed_metro_connection_smoke.py
 against built or packaged game contents at both viewport sizes for the real
 UI control, fare and hold readings, reload, disabled surface mode and Inspector.
+
+Stress relocation: `cargo test -p prism-city soc04_stress` covers real market priority competition, whole-household capacity, affordability, unknown destinations, existing forced-round precedence, optional save validation and exact continuation. `python tests/smoke/rust_stress_relocation_smoke.py` verifies the Housing control, measured status, exact undo/redo and 50-tick continuation in two viewports.
 
 **Municipal utility corridors (UTL-07).** From `engine/prism`, run `cargo test -p prism-domain --test cadastre_easement_mutation` and `cargo test -p prism-city --test municipal_corridors`. The portable housing smoke now calls `tests/smoke/rust_utility_corridor_smoke.py` at two viewport sizes to check reservation, refusal of conflicting edits, keyboard undo/redo, save reload, release and resumed zoning.
 

@@ -52,10 +52,17 @@ const DOUBLES_RISK: f64 = 15.0;
 /// For each vacancy and open job, so many people come to an attractive city in a month.
 const NEWCOMER_SHARE: f64 = 0.02;
 
-/// How many people want to come to a city in a month that has homes for `free` more. `luck`
-/// is from 0 to 1. With it, the part of a person comes in some months and not in others.
-pub(crate) fn newcomers(attractiveness: f64, free: f64, open_jobs: f64, luck: f64) -> i64 {
-    let drawn = attractiveness.min(1.0) * NEWCOMER_SHARE * (free + open_jobs);
+/// How many people want to come to a city in a month that has homes for `free` more.
+/// Advertising brings `more` of them, as a share. `luck` is from 0 to 1. With it, the part of a
+/// person comes in some months and not in others.
+pub(crate) fn newcomers(
+    attractiveness: f64,
+    free: f64,
+    open_jobs: f64,
+    more: f64,
+    luck: f64,
+) -> i64 {
+    let drawn = attractiveness.min(1.0) * NEWCOMER_SHARE * (free + open_jobs) * (1.0 + more);
     let least = f64::max(1.0, (2.0 * attractiveness).floor());
     f64::max(least, (drawn + luck).floor()).min(free) as i64
 }
@@ -668,7 +675,7 @@ mod tests {
     fn newcomers_arrive_in_proportion_to_vacancies_and_jobs() {
         let usual = |attractiveness, free, jobs| {
             let months = (0..1_000).map(|it| f64::from(it) / 1_000.0);
-            let came = months.map(|luck| newcomers(attractiveness, free, jobs, luck));
+            let came = months.map(|luck| newcomers(attractiveness, free, jobs, 0.0, luck));
             came.sum::<i64>() as f64 / 1_000.0
         };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} {b}");
@@ -681,9 +688,9 @@ mod tests {
         );
         close(usual(0.5, 200.0, 100.0), few / 2.0);
         // A quiet town still grows, but nobody comes without a home.
-        assert_eq!(newcomers(0.6, 3.0, 0.0, 0.0), 1);
-        assert_eq!(newcomers(1.0, 0.0, 5_000.0, 0.9), 0);
-        assert_eq!(newcomers(1.0, 4.0, 5_000.0, 0.9), 4);
+        assert_eq!(newcomers(0.6, 3.0, 0.0, 0.0, 0.0), 1);
+        assert_eq!(newcomers(1.0, 0.0, 5_000.0, 0.3, 0.9), 0);
+        assert_eq!(newcomers(1.0, 4.0, 5_000.0, 0.3, 0.9), 4);
     }
 
     /// So many people who all have a home.

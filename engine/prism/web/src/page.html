@@ -129,6 +129,14 @@
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
+        <label class="field-row" data-level-row>
+          <span>Difficulty from now on</span>
+          <select data-level data-testid="level">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
         <section class="economy-summary" aria-label="Who finds nothing"><h3>Who finds nothing</h3><div data-unmatched data-testid="unmatched"></div></section>
         <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>
@@ -322,6 +330,14 @@
             </select>
           </label>
           <p class="legend" data-clean-power-status data-testid="clean-power-status"></p>
+          <label class="field-row">
+            <span>Power that is left</span>
+            <select data-power-sales data-testid="power-sales">
+              <option value="none" selected>Goes to waste</option>
+              <option value="sell">Sell it to the region</option>
+            </select>
+          </label>
+          <p class="legend" data-power-sales-status data-testid="power-sales-status"></p>
           <p data-climate-agreement data-testid="climate-agreement"></p>
           <button class="action-btn" type="button" data-action="join-agreement">Join the agreement</button>
           <button class="action-btn" type="button" data-action="leave-agreement" hidden>Leave the agreement</button>
@@ -418,6 +434,13 @@
               <option value="strict">Strict: 80%</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Owners without money</span>
+            <select data-repair-help data-testid="repair-help">
+              <option value="none" selected>Pay fines</option>
+              <option value="city">The city repairs</option>
+            </select>
+          </label>
           <p class="legend" data-inspections-status data-testid="inspections-status"></p>
           <button type="button" class="action-btn" data-commission-page="0" aria-controls="commissioning-report">Inspect construction openings</button>
           <div id="commissioning-report" data-testid="commissioning-report"></div>
@@ -466,6 +489,14 @@
             </select>
           </label>
           <p class="legend" data-distance-status data-testid="distance-status"></p>
+          <label class="field-row">
+            <span>Shops and parks</span>
+            <select data-flu-guests data-testid="flu-guests">
+              <option value="open" selected>Open to all</option>
+              <option value="few">Few people at once</option>
+            </select>
+          </label>
+          <p class="legend" data-guests-status data-testid="guests-status"></p>
         </section>
         <section class="economy-summary" aria-label="Schools"><h3>Schools</h3>
           <p class="legend">Pupils who stay at home learn less. Fewer of them finish school, and fewer households rise.</p>
@@ -567,6 +598,16 @@
             </select>
           </label>
           <p class="legend" data-culture-status data-testid="culture-status"></p>
+          <label class="field-row">
+            <span>Month of culture</span>
+            <select data-culture-month data-testid="culture-month">
+              <option value="none" selected>None</option>
+              <option value="spring">Each spring</option>
+              <option value="summer">Each summer</option>
+              <option value="autumn">Each autumn</option>
+            </select>
+          </label>
+          <p class="legend" data-culture-month-status data-testid="culture-month-status"></p>
           <div data-traditions data-testid="traditions"></div>
         </section>
         <section class="economy-summary" aria-label="Opening hours"><h3>Nights out</h3>
@@ -901,6 +942,14 @@
           </label>
           <p class="legend" data-receiving-status data-testid="receiving-status"></p>
           <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+          <label class="field-row"><span>Full loading bays</span>
+            <select data-loading-overflow data-testid="loading-overflow" aria-describedby="loading-overflow-help">
+              <option value="streetFallback">Unload on street (default)</option>
+              <option value="returnAndRetry">Return cargo and retry</option>
+            </select>
+          </label>
+          <p class="legend" id="loading-overflow-help">If designated loading bays are still full at the existing wait limit (24 ticks beyond rounded free-flow time on the last road edge), choose whether to use the street or return cargo. Returns free the truck and keep the original order waiting. Receiving-hour closures do not use up the bay wait; deliveries without designated bays, shared frontage and exports work as before.</p>
+          <p class="legend" data-loading-overflow-status data-testid="loading-overflow-status" role="status"></p>
           <label class="field-row"><span>Warehouse receiving capacity</span>
             <select data-warehouse-admission data-testid="warehouse-admission" aria-describedby="warehouse-admission-help">
               <option value="unrestricted">Unrestricted</option>
@@ -989,6 +1038,18 @@
             </label>
             <p class="legend" data-rent-status data-testid="rent-status"></p>
           </section>
+          <section class="economy-summary" aria-label="City homes"><h3>City homes</h3>
+            <p class="legend">The city builds them on free lots, with Inspect, for people with low incomes. With a lower rent, tenants are poor less often, and the city earns less.</p>
+            <label class="field-row">
+              <span>Rent at most</span>
+              <select data-public-rent data-testid="public-rent">
+                <option value="half">$250 a month</option>
+                <option value="reduced">$375 a month</option>
+                <option value="full" selected>$500 a month</option>
+              </select>
+            </label>
+            <p class="legend" data-public-rent-status data-testid="public-rent-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Rent limit"><h3>Rent limit</h3>
             <p class="legend">Private owners can only raise the rent of a home by so much. New buildings start with the rent of the market. Owners who earn less repair less, and developers expect less from new homes.</p>
             <label class="field-row">
@@ -1026,6 +1087,13 @@
                 <option value="large">$120 a month</option>
               </select>
             </label>
+            <label class="field-row">
+              <span>Who gets it</span>
+              <select data-supported-families data-testid="supported-families">
+                <option value="all" selected>All families</option>
+                <option value="poor">Those with low incomes</option>
+              </select>
+            </label>
             <p class="legend" data-families-status data-testid="families-status"></p>
             <div data-families-effects data-testid="families-effects"></div>
           </section>
@@ -1052,6 +1120,16 @@
           <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-label="Voluntary stress relocation">
+            <h3>Voluntary stress relocation</h3>
+            <label class="field-row"><span>Move priority</span>
+              <select data-stress-relocation data-testid="stress-relocation" aria-describedby="stress-relocation-help">
+                <option value="none">Ordinary priority (default)</option>
+                <option value="priority">Prefer chronically stressed homes</option>
+              </select>
+            </label>
+            <p class="legend" id="stress-relocation-help">Uses the existing voluntary move allowance. A household may move first only to a better, affordable home of the same tenure with room for everyone, where measured building stress is at least 10 percentage points lower. Empty or unmeasured destinations do not receive priority. Forced moves and people without homes retain their existing precedence. No additional city spending.</p>
+          </section>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
           <details data-testid="contractor-dispatch" data-crew-dispatch class="economy-summary">
             <summary>Contractor dispatch calendar</summary>
@@ -1221,6 +1299,14 @@
             <option value="factories">Factories</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>If a firm loses its building</span>
+          <select data-moving-help data-testid="moving-help">
+            <option value="none" selected>It pays for its move</option>
+            <option value="half">The city pays half of its move</option>
+            <option value="all">The city pays for its move</option>
+          </select>
+        </label>
         <p data-subsidy-status data-testid="subsidy-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="room-tax-heading">
         <h3 id="room-tax-heading">Room tax</h3>
@@ -1270,6 +1356,13 @@
             <option value="none" selected>None</option>
             <option value="region">In the region</option>
             <option value="country">In the whole country</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Advertise to</span>
+          <select data-advertising-audience data-testid="advertising-audience">
+            <option value="visitors" selected>Visitors</option>
+            <option value="residents">People who look for a home</option>
           </select>
         </label>
         <p data-advertising-status data-testid="advertising-status" role="status"></p>
@@ -1843,6 +1936,8 @@
     <button type="button" data-do="tutorial">Start tutorial</button>
     <button type="button" data-do="play-living">Play populated city</button>
     <button type="button" data-do="play" data-testid="start-city">Play starter city</button>
+    <button type="button" data-do="new-city" data-testid="new-city" hidden>Start a new city</button>
+    <button type="button" data-do="play-starter" hidden>Play starter city</button>
     <button type="button" data-do="play-market-charter">Market Street, 1954: restore bus service</button>
     <button type="button" data-do="play-valley">Play Mountain Valley</button>
     <button type="button" data-do="load-saved" disabled>Load saved city</button>

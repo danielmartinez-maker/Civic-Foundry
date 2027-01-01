@@ -7,7 +7,12 @@ use super::ground::position;
 use crate::numbers::dollars;
 
 fn price(there: &Move) -> String {
-    dollars(there.price_cents as f64 / 100.0, 2)
+    let money = |cents: i64| dollars(cents as f64 / 100.0, 2);
+    let price = money(there.price_cents);
+    match there.help_cents {
+        0 => price,
+        help => format!("{price}, of which the city pays {},", money(help)),
+    }
 }
 
 /// For the Inspector. `None` without an open firm.
@@ -40,6 +45,19 @@ pub fn in_short(city: &City, cell: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn players_read_what_the_city_pays_of_a_move() {
+        let there = |help_cents| Move {
+            to: 0,
+            price_cents: 75_600,
+            help_cents,
+        };
+        assert_eq!(price(&there(0)), "$756.00");
+        let helped = price(&there(37_800));
+        assert_eq!(helped, "$756.00, of which the city pays $378.00,");
+    }
+
     use crate::preview;
     use crate::tools::TOOLS;
 

@@ -4,8 +4,11 @@ use prism_city::city::City;
 pub use prism_city::specialties::TRADES;
 use prism_city::specialties::{CollegePartnership, GAIN, PROMOTION_PRICE};
 
+use prism_domain::economy::Sector;
+
 use super::economy::sector_name;
 use super::rows::{Row, money, percent, rows_html};
+use crate::numbers::whole;
 
 /// How many trades players see.
 const SHOWN: usize = 4;
@@ -18,6 +21,32 @@ fn renown(known: f64) -> &'static str {
         0.05.. => "Some know-how",
         _ => "First steps",
     }
+}
+
+/// What people elsewhere call a city that is known for a trade.
+fn nickname(sector: Sector) -> Option<&'static str> {
+    Some(match sector {
+        Sector::FoodProcessing => "Bread Town",
+        Sector::ConstructionMaterials => "Brick Town",
+        Sector::SteelMetals => "Steel City",
+        Sector::Machinery => "Machine Town",
+        Sector::Automotive => "Motor City",
+        Sector::LogisticsWarehousing => "Freight Town",
+        Sector::Wholesale => "Market Town",
+        _ => return None,
+    })
+}
+
+/// How the city is called, and who comes because of it.
+fn fame(city: &City) -> String {
+    let specialties = city.specialties();
+    let Some(name) = specialties.famous_for().and_then(nickname) else {
+        return String::new();
+    };
+    format!(
+        r#"<p class="legend">People call it {name}. Its trades bring as many visitors to hotels as {} shops.</p>"#,
+        whole(specialties.sights())
+    )
 }
 
 pub fn html(city: &City) -> String {
@@ -37,8 +66,9 @@ pub fn html(city: &City) -> String {
         Row::new(sector_name(sector), value)
     });
     format!(
-        r#"<p class="legend">{text}A trade in which many people work gets up to {} better over the years, and draws new firms. Cities forget it only slowly.</p>{}"#,
+        r#"<p class="legend">{text}A trade in which many people work gets up to {} better over the years, and draws new firms. Cities forget it only slowly.</p>{}{}"#,
         percent(GAIN),
+        fame(city),
         rows_html(&rows.collect::<Vec<_>>())
     )
 }
@@ -100,5 +130,21 @@ mod tests {
         let sector = city.specialties().known()[0].0;
         city.promote_trade(Some(sector));
         assert!(status(&city).contains("learns twice as fast"));
+        assert!(!text.contains("People call it"));
+    }
+
+    #[test]
+    fn a_famous_city_has_a_name_and_visitors() {
+        for &trade in &TRADES {
+            assert!(nickname(trade).is_some(), "{trade:?}");
+        }
+        let city = City::living().ok().unwrap();
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["specialties"] = serde_json::json!({ "known": { "steel_metals": 0.6 } });
+        let famous = City::load(save.to_string().as_bytes()).ok().unwrap();
+        let text = html(&famous);
+        assert!(text.contains("People call it Steel City."), "{text}");
+        assert!(text.contains("as 9 shops"), "{text}");
+        assert!(famous.interest().visitors() > city.interest().visitors());
     }
 }

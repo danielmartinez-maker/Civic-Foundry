@@ -61,6 +61,12 @@ const AT_CLOSED_SCHOOL: f64 = 0.1;
 /// How much is left at work and elsewhere if people keep their distance.
 const AT_DISTANT_WORK: f64 = 0.4;
 const ELSEWHERE_DISTANT: f64 = 0.6;
+/// The same if few people may be in shops and parks.
+const ELSEWHERE_FEWER: f64 = 0.5;
+/// The share of what people want to buy that shops sell with fewer guests.
+pub const SOLD_TO_FEWER: f64 = 0.75;
+/// What parks without playgrounds and courts are still worth.
+pub(crate) const PARKS_LEFT: f64 = 0.5;
 /// For so many pupils who stay at home, a worker does too.
 const PUPILS_PER_PARENT: f64 = 4.0;
 /// The share of the work that nobody can do from home.
@@ -89,6 +95,7 @@ pub struct Flu {
     vaccinating: bool,
     laboratory: bool,
     distance: Distance,
+    fewer_guests: bool,
     owed: f64,
     /// By cell. Those that are not there have nobody who is ill or immune.
     buildings: BTreeMap<usize, Outbreak>,
@@ -165,6 +172,7 @@ impl Flu {
             vaccinating: saved.vaccinating,
             laboratory: saved.laboratory,
             distance: saved.distance,
+            fewer_guests: saved.fewer_guests,
             owed: saved.owed,
             buildings,
         })
@@ -184,6 +192,7 @@ impl Flu {
             vaccinating: self.vaccinating,
             laboratory: self.laboratory,
             distance: self.distance,
+            fewer_guests: self.fewer_guests,
             owed: self.owed,
             buildings: buildings.collect(),
         })
@@ -242,9 +251,28 @@ impl Flu {
         self.distance = distance;
     }
 
+    /// Whether shops and parks may have few guests while many are ill.
+    pub fn allows_fewer_guests(&self) -> bool {
+        self.fewer_guests
+    }
+
+    pub(crate) fn limit_guests(&mut self, limited: bool) {
+        self.fewer_guests = limited;
+    }
+
+    /// Whether so many are ill that the rules hold.
+    fn is_severe(&self, report: &FluReport) -> bool {
+        report.sick > 0.0 && report.sick >= self.closes_at() * report.people
+    }
+
+    /// Whether shops and parks may have few guests now.
+    pub(crate) fn limits_guests(&self, report: &FluReport) -> bool {
+        self.fewer_guests && self.is_severe(report)
+    }
+
     /// What is closed now, with these many who are ill.
     pub(crate) fn closed(&self, report: &FluReport) -> Distance {
-        if report.sick > 0.0 && report.sick >= self.closes_at() * report.people {
+        if self.is_severe(report) {
             self.distance
         } else {
             Distance::None
@@ -350,6 +378,11 @@ impl Flu {
             ],
         };
         let all: f64 = homes.iter().map(|it| it.people).sum();
+        let elsewhere = if self.limits_guests(&report) {
+            elsewhere * ELSEWHERE_FEWER
+        } else {
+            elsewhere
+        };
         for home in homes {
             let Outbreak { sick, immune } = self.at(home.cell);
             let risk = AT_HOME * sick

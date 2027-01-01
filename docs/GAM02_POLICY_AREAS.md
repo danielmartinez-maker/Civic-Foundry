@@ -9,14 +9,15 @@
 
 ### Rules
 
-| Rule | Choices | What it does |
-| --- | --- | --- |
-| Taxes | 50% or 25% less, like the city, 25% or 50% more | Buildings and firms there pay that much of the taxes of the city. Developers, founders of firms and voters count with it. |
-| Money for its services | the same steps | Stations, clinics and schools that stand there get that much of the budget of their department, and cost as much. |
-| New buildings | like the city, no taller than blocks and rows, only houses and small shops | Nothing larger is built there. What stands there stays. |
-| Through traffic | open to all, or drivers avoid its streets | For people who choose a way for their car, a street there counts two more times the time that it takes when empty. They go around if that is worth it. Buses, trucks and fire engines drive as before. |
-| Traffic in a large city | like the city, or watched closely | From 30,000 people on, drivers know how full streets are now, but not where each car will be. In an area that is watched closely, they foresee each car, as in a small city. In smaller cities it changes nothing. |
-| School enrollment | citywide or district residents only | Reserve elementary and high-school seats for residents of the same painted district. School capacity and travel still apply. See [School districts](EDU01_SCHOOL_DISTRICTS.md). |
+| Rule                    | Choices                                                                    | What it does                                                                                                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Taxes                   | 50% or 25% less, like the city, 25% or 50% more                            | Buildings and firms there pay that much of the taxes of the city. Developers, founders of firms and voters count with it.                                                                                          |
+| Money for its services  | the same steps                                                             | Stations, clinics and schools that stand there get that much of the budget of their department, and cost as much.                                                                                                  |
+| New buildings           | like the city, no taller than blocks and rows, only houses and small shops | Nothing larger is built there. What stands there stays.                                                                                                                                                            |
+| Building code           | like the city, or withstand disasters better                               | What is built there from then on costs its owners 3% more and loses half as much in floods and earthquakes. See [Building code](RSK03_BUILDING_CODE.md).                                                           |
+| Through traffic         | open to all, or drivers avoid its streets                                  | For people who choose a way for their car, a street there counts two more times the time that it takes when empty. They go around if that is worth it. Buses, trucks and fire engines drive as before.             |
+| Traffic in a large city | like the city, or watched closely                                          | From 30,000 people on, drivers know how full streets are now, but not where each car will be. In an area that is watched closely, they foresee each car, as in a small city. In smaller cities it changes nothing. |
+| School enrollment       | citywide or district residents only                                        | Reserve elementary and high-school seats for residents of the same painted district. School capacity and travel still apply. See [School districts](EDU01_SCHOOL_DISTRICTS.md).                                    |
 
 - A cell belongs to one area at most. An area without land is gone.
 - An area without rules changes nothing.
@@ -37,7 +38,7 @@ For each goal that takes a year, players choose one thing: $20 for each resident
 
 ## Saves
 
-`areas` has the `number`, the `cells` and the rules that differ from the city: `taxes`, `funding`, `isCalm`, `isWatched`, `localSchools` and `limit`. `goals` can have `stepByStep` and `rewards`. All are absent by default, so the format stays 2. A save is refused if two areas have the same cell or number, if a cell is not on the map, if a rule is not one of the choices, or if a reward is for a goal that was not reached.
+`areas` has the `number`, the `cells` and the rules that differ from the city: `taxes`, `funding`, `isCalm`, `isWatched`, `localSchools`, `strongBuildings` and `limit`. `goals` can have `stepByStep` and `rewards`. All are absent by default, so the format stays 2. A save is refused if two areas have the same cell or number, if a cell is not on the map, if a rule is not one of the choices, or if a reward is for a goal that was not reached.
 
 ## Where it is
 

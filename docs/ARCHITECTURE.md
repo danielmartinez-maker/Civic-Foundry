@@ -113,7 +113,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
-| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
+| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it and owns optional voluntary relocation priority; `Residents` performs actual moves in the existing allowance | [Stress](SOC04_STRESS.md) |
 | Groups of neighbors, ramps and lifts, service reach audit | `Community`, `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
@@ -148,7 +148,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md), [who leaves](EDU04_GRADUATES_LEAVE.md) |
 | Who is at school, meals, buses and catch-up lessons | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [catch-up teaching](EDU06_CATCH_UP.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
-| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing fees; the existing monthly research update and factory boost remain authoritative. |
+| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing and [clinical review](EDU05_CLINICAL_RESEARCH.md) fees. Research owns the last completed review and capped target-gap gain, reads staffed and occupied inpatient counts from Services, and never changes patient queues. The existing monthly research update and factory boost remain authoritative. |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
@@ -235,7 +235,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |
-| How hard a city is | `Difficulty`, set when a city begins | [Difficulty](GAM01_DIFFICULTY.md) |
+| How hard a city is | `Difficulty`, set when a city begins or later by `City::change_level` | [Difficulty](GAM01_DIFFICULTY.md) |
 
 None of this is a part of the city, except how hard it is. Nothing here may be needed to know what happens next.
 
@@ -288,6 +288,10 @@ Planned times decide which streets people take. Whether and how they travel depe
 ## Emissions
 
 `Carbon` owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are, and what `Supply` served when a month ends. `Utilities` owns what each station runs on, and `Skies` in `city/src/renewables.rs` says what wind and sun give in the weather of a tick.
+
+### Last-mile loading overflow (LOG-04)
+
+The existing freight fleet owns the optional full-loading-bay policy. Parking remains the authority over real designated curb capacity and holds; it returns the same Free, Full or None result. At the existing final-edge patience boundary, the opt-in policy issues the ordinary canceled shipment ending for Full, so Economy returns local cargo through the existing stock and sector path and puts the same order back to waiting. No receipt, money settlement, new loading hold, route, capacity or return vehicle is created. Closed receiving hours pause the existing patience calculation, and free or absent bays, zero-road shared frontage and regional exports retain their existing paths. Only the optional policy is persisted. See [loading overflow](LOG04_LOADING_OVERFLOW.md).
 
 ### Freight receiving windows (LOG-03)
 

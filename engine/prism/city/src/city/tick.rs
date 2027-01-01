@@ -218,6 +218,7 @@ impl City {
         Month "dirty ground" => |city, _| city.wash_soil();
         Round "water charges" => |city, _| city.charge_for_water();
         Round "sewage charges" => |city, _| city.charge_for_sewage();
+        Round "power for the region" => |city, _| city.hand_over_power();
         Round "batteries" => |city, _| city.use_batteries();
         Round "breakdowns" => |city, tick| city.check_utilities(tick);
         Round "earthquakes at utilities" => |city, tick| city.shake_utilities(tick);
@@ -237,6 +238,7 @@ impl City {
             city.units = None;
         };
         Month "months of households" => |city, tick| city.households.end_month(tick);
+        Month "difficulty" => |city, tick| city.start_next_level(tick);
         Tick "treasury" => |city, _| city.refill_treasury();
         Round "chronicle" => |city, tick| city.write_chronicle(tick);
     };
