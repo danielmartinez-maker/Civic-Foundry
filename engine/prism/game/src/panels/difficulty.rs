@@ -44,10 +44,24 @@ pub fn hint(difficulty: Difficulty) -> &'static str {
     }
 }
 
-/// How hard the city is that the player has.
+/// How hard the city is that the player has, and what it will be.
 pub fn status(city: &City) -> String {
     let difficulty = city.difficulty();
-    format!("{}. {}", title(difficulty), hint(difficulty))
+    // The money at the start is long gone.
+    let hint = match difficulty {
+        Difficulty::Sandbox => hint(difficulty),
+        _ => hint(difficulty).split_once(". ").map_or("", |it| it.1),
+    };
+    let change = change(city).map(|it| format!(" {it}")).unwrap_or_default();
+    format!("{}. {hint}{change}", title(difficulty))
+}
+
+/// What a player chose for later.
+pub fn change(city: &City) -> Option<String> {
+    let next = title(city.next_level()?);
+    Some(format!(
+        "{next} begins at the end of the first month without any trouble underway or announced."
+    ))
 }
 
 #[cfg(test)]
@@ -65,6 +79,14 @@ mod tests {
             let mut city = City::starter().ok().unwrap();
             city.begin(difficulty);
             assert!(status(&city).starts_with(title(difficulty)));
+            assert_eq!(change(&city), None);
+            let answer = city.change_level(Difficulty::Hard);
+            assert_eq!(answer.is_err(), difficulty == Difficulty::Sandbox);
+            let is_waiting = status(&city).contains("Hard begins at the end of");
+            assert_eq!(
+                is_waiting,
+                [Difficulty::Easy, Difficulty::Usual].contains(&difficulty)
+            );
         }
         assert_eq!(of_id("impossible"), None);
     }

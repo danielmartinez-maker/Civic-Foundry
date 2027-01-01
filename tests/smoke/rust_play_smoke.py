@@ -2180,6 +2180,13 @@ def check_difficulty() -> None:
         assert save["roads"] == usual["roads"]
         page.get_by_test_id("tab-city").click()
         expect(page.get_by_test_id("difficulty-status")).to_contain_text("Hard.")
+        # Another level waits until nothing goes wrong, and can be taken back.
+        page.get_by_test_id("level").select_option("easy")
+        expect(page.get_by_test_id("difficulty-status")).to_contain_text("Easy begins")
+        assert game.save()["nextDifficulty"] == "easy"
+        page.get_by_test_id("level").select_option("hard")
+        expect(page.get_by_test_id("difficulty-status")).not_to_contain_text("begins")
+        assert "nextDifficulty" not in game.save()
         # It is not a choice for a city that is there already.
         page.locator('[data-do="menu"]').first.click()
         expect(level).to_be_hidden()
@@ -2196,6 +2203,9 @@ def check_difficulty() -> None:
         save = game.save()
         assert save["difficulty"] == "sandbox"
         assert save["treasury"]["balance"] == 100_000_000
+        page.get_by_test_id("tab-city").click()
+        expect(page.get_by_test_id("difficulty-status")).to_contain_text("Sandbox.")
+        expect(page.get_by_test_id("level")).to_be_hidden()
         # Lessons go on with this city.
         page.get_by_test_id("tab-budget").click()
         page.locator('#dock-budget [data-do="coach-budget"]').click()

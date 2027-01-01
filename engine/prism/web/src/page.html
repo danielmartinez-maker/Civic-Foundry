@@ -129,6 +129,14 @@
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
+        <label class="field-row" data-level-row>
+          <span>Difficulty from now on</span>
+          <select data-level data-testid="level">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
         <section class="economy-summary" aria-label="Who finds nothing"><h3>Who finds nothing</h3><div data-unmatched data-testid="unmatched"></div></section>
         <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>

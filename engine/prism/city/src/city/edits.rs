@@ -6,6 +6,7 @@
 //! be one of them.
 
 use crate::Invalid;
+use crate::difficulty::SandboxStays;
 use prism_domain::advertising::{Audience, Reach};
 use prism_domain::appeals::SavedAppeal as Appeal;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
@@ -222,6 +223,7 @@ edits! {
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();
+    ChangeLevel change_level do_change_level(level: Difficulty) -> Result<(), SandboxStays>;
     SetPublicRent set_public_rent do_set_public_rent(rent: PublicRent) -> ();
     BuildPublicHomes build_public_homes do_build_public_homes(cell: usize, kind: &str => String) -> Result<Plan, HomesRefusal>;
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;

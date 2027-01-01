@@ -562,6 +562,7 @@ pub struct City {
     carbon: Carbon,
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
+    next_difficulty: Option<Difficulty>,
     is_saving_water: bool,
     water_reuse: bool,
     /// Whether factories have to filter what they emit.
@@ -1101,6 +1102,7 @@ impl City {
             carbon,
             cooling_centers,
             difficulty: saved.difficulty,
+            next_difficulty: crate::difficulty::next(saved.difficulty, saved.next_difficulty)?,
             is_saving_water: saved.is_saving_water,
             water_reuse: saved.water_reuse,
             has_factory_filters: saved.has_factory_filters,

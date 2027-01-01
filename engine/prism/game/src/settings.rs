@@ -2,6 +2,7 @@
 //! page needs to show it, to change it and to undo that.
 
 use prism_city::city::City;
+use prism_city::difficulty::Difficulty;
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::inspections::{Strictness, Visits};
@@ -26,8 +27,9 @@ use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
 
 use crate::panels::{
-    counselors, crowds, family_allowance, flood_insurance, justice, minimum_wage, reconstruction,
-    rent_limit, reserve_fund, rows::percent, specialties, subsidies, tariffs, utility_board,
+    counselors, crowds, difficulty, family_allowance, flood_insurance, justice, minimum_wage,
+    reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies, tariffs,
+    utility_board,
 };
 
 /// What players read after a change, or why there was none.
@@ -315,6 +317,12 @@ pub const SETTINGS: &[Setting] = &[
             Visits::None => "Nobody inspects buildings.",
             Visits::Few | Visits::Many => "Inspectors check buildings from the next month on.",
         }.to_owned()),
+    setting!("level", "Difficulty", |city| city.next_level().unwrap_or(city.difficulty()),
+        |city: &mut City, level| city.change_level(level)
+            .map_err(|_| "A city cannot get into the sandbox or out of it.".to_owned()),
+        "easy" = Difficulty::Easy; "normal" = Difficulty::Usual; "hard" = Difficulty::Hard;
+        says |city| difficulty::change(city)
+            .unwrap_or_else(|| "The city stays at its level.".to_owned())),
     setting!("repair-help", "Help with repairs", |city| city.inspections().helps(), City::help_with_repairs,
         "none" = false, "Owners who cannot pay for repairs pay fines.";
         "city" = true, "The city pays for repairs that owners cannot pay.";),

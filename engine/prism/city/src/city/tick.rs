@@ -237,6 +237,7 @@ impl City {
             city.units = None;
         };
         Month "months of households" => |city, tick| city.households.end_month(tick);
+        Month "difficulty" => |city, tick| city.start_next_level(tick);
         Tick "treasury" => |city, _| city.refill_treasury();
         Round "chronicle" => |city, tick| city.write_chronicle(tick);
     };

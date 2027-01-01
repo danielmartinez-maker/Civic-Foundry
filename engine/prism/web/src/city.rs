@@ -150,6 +150,8 @@ impl App {
     /// What people think, the weather, droughts, storms, floods, earthquakes and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
+        let is_sandbox = self.city.difficulty() == Difficulty::Sandbox;
+        page::set_hidden("[data-level-row]", is_sandbox);
         page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-unmatched]", &unmatched::html(&self.city));

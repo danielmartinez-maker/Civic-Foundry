@@ -298,7 +298,7 @@ Press `/` to find tools, panels, map layers, problems, what is on the map, homes
 
 ### Difficulty
 
-A new city can be easy, normal or hard, or a sandbox in which money does not run out and nothing goes wrong by itself. See [Difficulty and sandbox](docs/GAM01_DIFFICULTY.md).
+A new city can be easy, normal or hard, or a sandbox in which money does not run out and nothing goes wrong by itself. Players can change easy, normal and hard later. See [Difficulty and sandbox](docs/GAM01_DIFFICULTY.md).
 
 ### Undo and redo
 
