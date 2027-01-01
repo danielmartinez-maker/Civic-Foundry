@@ -393,7 +393,9 @@ mod tests {
             students > 0.0 && students <= expected + 2.0,
             "{students} of {expected}"
         );
-        assert!(close(city.training().graduates()[0], students / 3.0));
+        // The first firms only open now, so some of the first graduates left for other cities.
+        let learned = city.training().graduates()[0] / (students / 3.0);
+        assert!((0.9..=1.0).contains(&learned), "{learned}");
         // They may fill buses, but reports about residents do not count them.
         let ways = |city: &City| city.travel_report().of_residents();
         assert_eq!(ways(&city), ways(&other));
