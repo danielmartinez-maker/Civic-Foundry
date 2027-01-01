@@ -533,6 +533,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("research-licences", "Research licences", |city| city.research_licences().are_sold(), City::sell_licences,
         "none" = false, "What the college finds out is only for the city.";
         "sold" = true, "Firms in other cities can buy what the college finds out.";),
+    setting!("ground-cleaning", "Cleaning dirty ground", |city| city.ground_cleaning().are_paid(), City::clean_ground,
+        "none" = false, "Only rain and time clean the ground.";
+        "crews" = true, "Crews now take the dirt of sewage out of the ground.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

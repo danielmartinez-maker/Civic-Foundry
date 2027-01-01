@@ -45,6 +45,7 @@ use crate::flu::SavedFlu;
 use crate::funerals::SavedFunerals;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::ground_cleaning::SavedGroundCleaning;
 use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
 use crate::heating::SavedHeating;
@@ -423,6 +424,9 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if nobody was ever paid to clean the ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_cleaning: Option<SavedGroundCleaning>,
     /// Absent if the city never sold what its college found out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research_licences: Option<SavedResearchLicences>,
@@ -1942,6 +1946,7 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub ground_cleaning: Option<SavedGroundCleaning>,
     pub research_licences: Option<SavedResearchLicences>,
     pub service_tunnels: Option<SavedServiceTunnels>,
     pub woods: Option<SavedWoods>,
@@ -2371,6 +2376,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        ground_cleaning: save.ground_cleaning,
         research_licences: save.research_licences,
         service_tunnels: save.service_tunnels,
         woods: save.woods,

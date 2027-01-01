@@ -603,6 +603,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "college knowledge patents sell firms income licenses",
     ),
     (
+        "Cleaning dirty ground",
+        "city",
+        Some("ground-cleaning"),
+        "soil sewage pollution remediation reclamation contaminated land",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

@@ -193,6 +193,7 @@ pub use city::debt_rule;
 pub use city::electric_cars;
 pub use city::family_doctors;
 pub use city::fire_aid;
+pub use city::ground_cleaning;
 pub use city::image_campaign;
 pub use city::internet;
 pub use city::loan_guarantees;

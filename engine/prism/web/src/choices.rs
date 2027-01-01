@@ -49,6 +49,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="start-campaign"]"#, "Campaign"),
     (r#"[data-action="give-promise"]"#, "Promise"),
     (r#"[data-action="call-referendum"]"#, "Referendum"),
+    (r#"[data-action="speak-for-yes"]"#, "Campaign for a yes"),
     (r#"[data-action="vote-on-bonds"]"#, "Council bond motion"),
     (r#"[data-action="apply-for-grant"]"#, "Grant application"),
     (r#"[data-action="accept-grant"]"#, "Grant"),

@@ -244,6 +244,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Research licences.** `researchLicences` has whether the city sells them, `areSold`, and what it `earned` in the last month, from 0 to 6,000 dollars. Cities that never sold any leave it out. See [Licences for research](EDU04_RESEARCH_LICENCES.md).
 
+<a id="ground-cleaning"></a>
+
+**Cleaning dirty ground.** `groundCleaning` has whether crews `arePaid`, and how much they `cleaned` in the last month, 1 for each spot that was as dirty as it can be. Cities that never paid any leave it out. See [Cleaning dirty ground](RES06_CLEAN_GROUND.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).
@@ -499,7 +503,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="referendums"></a>
 
-**Referendums.** `referendums` lists what the mayor asked voters since the last election, oldest first: the `tick` of the call, the `question` and, once residents have voted, the `result` with `eligible` (adults), `yes` and `no`. The question is `"bonds"` or `{"taxes": {"points": n}}` with 2, 5 or 10 points. The vote is at the first end of a month that is at least 150 ticks after the call. A city without any leaves the field out, and it ends on election day. A higher limit of taxes that voters allowed is not saved again: it follows from the result and `taxLimit`. A save is invalid if the council does not watch the money, if a call is before the election, before the vote on an earlier question or later than the save, if a vote would not be before the next election, if two questions are both about taxes or both about bonds, if a result is there before the day or missing after it, if fewer than 100 adults could vote, or if there are more votes than adults. See [Referendums](POL05_REFERENDUMS.md).
+**Referendums.** `referendums` lists what the mayor asked voters since the last election, oldest first: the `tick` of the call, the `question`, `campaign` if the mayor spoke for a yes, and, once residents have voted, the `result` with `eligible` (adults), `yes` and `no`. The question is `"bonds"` or `{"taxes": {"points": n}}` with 2, 5 or 10 points. The vote is at the first end of a month that is at least 150 ticks after the call. A city without any leaves the field out, and it ends on election day. A higher limit of taxes that voters allowed is not saved again: it follows from the result and `taxLimit`. A save is invalid if the council does not watch the money, if a call is before the election, before the vote on an earlier question or later than the save, if a vote would not be before the next election, if two questions are both about taxes or both about bonds, if a result is there before the day or missing after it, if fewer than 100 adults could vote, or if there are more votes than adults. See [Referendums](POL05_REFERENDUMS.md).
 
 <a id="grants"></a>
 

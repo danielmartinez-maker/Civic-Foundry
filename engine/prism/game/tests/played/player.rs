@@ -701,6 +701,7 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.clean_ground(are_planted);
     city.sell_licences(are_planted);
     city.warn_each_other(are_planted);
     city.keep_service_tunnels(are_planted);
@@ -1067,7 +1068,8 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         let points = pick(random, &POINTS).ok_or("no points")?;
         Question::Taxes { points }
     };
-    city.call_referendum(question).map(|_| ()).map_err(refusal)
+    city.call_referendum(question).map_err(refusal)?;
+    city.speak_for_a_yes().map(|_| ()).map_err(refusal)
 }
 
 /// What only a city without money can do, or one that the region helped.

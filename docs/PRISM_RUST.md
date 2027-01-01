@@ -202,6 +202,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
 | Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Cleaning dirty ground | `city/src/city/ground_cleaning.rs`, `domain/src/ground_cleaning.rs`, `game/src/panels/ground_cleaning.rs` | None. Only this game has it; see [Cleaning dirty ground](RES06_CLEAN_GROUND.md) |
 | Research licences | `city/src/city/research_licences.rs`, `domain/src/research_licences.rs`, `game/src/panels/research_licences.rs` | None. Only this game has it; see [Licences for research](EDU04_RESEARCH_LICENCES.md) |
 | Service tunnels | `city/src/city/service_tunnels.rs`, `domain/src/service_tunnels.rs`, `game/src/panels/service_tunnels.rs` | None. Only this game has it; see [Service tunnels](SUB05_SERVICE_TUNNELS.md) |
 | Credits | `assets/register.json`, `game/src/panels/credits.rs` | None. Only this game has it; see [The register of pictures and libraries](ART05_ASSET_REGISTER.md) |

@@ -220,6 +220,7 @@ pub mod founding;
 mod funerals;
 mod goals;
 mod grants;
+pub mod ground_cleaning;
 mod groundwater;
 pub mod hearings;
 mod heat_waves;
@@ -1636,7 +1637,9 @@ impl City {
         }
         let water = &self.world.terrain().surface_water;
         let receiver = &self.world.hydrology().receiver;
+        let taken = self.dirt_taken();
         self.soil.pass_month(
+            taken,
             |cell| water[cell] != 0,
             |cell| usize::try_from(receiver[cell]).ok(),
         );

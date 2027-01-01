@@ -237,6 +237,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - A network for **fast internet** lets office workers stay at home on some days, and offices earn more. See [Fast internet](docs/UTL02_INTERNET.md).
 - **Taxis** help people who have no car or find no place to park, and fill the streets. See [Taxis](docs/MOB01_TAXIS.md).
+- **Cleaning crews** take the dirt of sewage out of the ground. See [Cleaning dirty ground](docs/RES06_CLEAN_GROUND.md).
 - **Licences for research** bring money from firms in other cities, but factories at home gain less. See [Licences for research](docs/EDU04_RESEARCH_LICENCES.md).
 - **Service tunnels** let crews repair power stations and water plants in half the time. See [Service tunnels](docs/SUB05_SERVICE_TUNNELS.md).
 - **Leased fields and timber** bring money from empty land. Soil wears out and forests grow back. See [Leased fields and timber](docs/RES01_FIELDS.md).

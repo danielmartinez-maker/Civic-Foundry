@@ -19,12 +19,12 @@ use prism_game::panels::{
     air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
     city_radio, climate, community, council, counselors, culture, deadlines, debt_advice,
     debt_rule, difficulty, drought, earthquakes, elections, electric_cars, emission_tax, escape,
-    family_doctors, fields, fire_aid, flood_insurance, floods, flu, goals, grants, groundwater,
-    hearings, image_campaign, inspections, internet, justice, loan_guarantees, long_illness,
-    medicines, mods, nightlife, opinion, oversight, park_lights, park_programs, petitions,
-    promises, protests, reconstruction, referendum, reputation, research_licences, reversals,
-    service_tunnels, step_free, storms, street_trees, taxis, unmatched, wage_tax, warnings,
-    weather, woods,
+    family_doctors, fields, fire_aid, flood_insurance, floods, flu, goals, grants, ground_cleaning,
+    groundwater, hearings, image_campaign, inspections, internet, justice, loan_guarantees,
+    long_illness, medicines, mods, nightlife, opinion, oversight, park_lights, park_programs,
+    petitions, promises, protests, reconstruction, referendum, reputation, research_licences,
+    reversals, service_tunnels, step_free, storms, street_trees, taxis, unmatched, wage_tax,
+    warnings, weather, woods,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -67,6 +67,7 @@ const PROTEST_ANSWERS: &str = "[data-protest-answers]";
 const GIVE_PROMISE: &str = r#"[data-action="give-promise"]"#;
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
+const SPEAK_FOR_YES: &str = r#"[data-action="speak-for-yes"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
 const REDO: &str = r#"[data-do="redo"]"#;
@@ -285,6 +286,10 @@ impl App {
             "[data-research-licences-status]",
             &research_licences::status(&self.city),
         );
+        page::write(
+            "[data-ground-cleaning-status]",
+            &ground_cleaning::status(&self.city),
+        );
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
@@ -328,6 +333,12 @@ impl App {
         page::set_disabled(CALL_REFERENDUM, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-referendum-offer]", &text.unwrap_or_default());
+        let campaign = referendum::campaign(&self.city);
+        page::set_disabled(SPEAK_FOR_YES, campaign.is_err());
+        page::write(
+            "[data-referendum-campaign]",
+            &campaign.unwrap_or_else(|why| why),
+        );
         page::write(
             "[data-referendum-answers]",
             &referendum::answers(&self.city),
@@ -361,6 +372,17 @@ impl App {
                 })
                 .map_err(council::why_not),
         );
+    }
+
+    fn speak_for_yes(&mut self) {
+        if let Ok(price) = self.city.speak_for_a_yes() {
+            let price = prism_game::numbers::dollars(price, 0);
+            let text = format!("The mayor speaks for a yes until the vote. It cost {price}.");
+            self.tell(Ok::<_, String>(text));
+        }
+        self.edited();
+        self.show_mood();
+        self.show_books();
     }
 
     fn call_referendum(&mut self) {
@@ -727,6 +749,7 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
+            "speak-for-yes" => self.speak_for_yes(),
             "vote-on-bonds" => self.vote_on_bonds(),
             "apply-for-grant" => self.apply_for_grant(),
             "accept-grant" => self.accept_grant(),

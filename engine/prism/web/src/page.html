@@ -188,6 +188,8 @@
           <p data-referendum-offer data-testid="referendum-offer"></p>
           <p data-referendum-answers data-testid="referendum-answers"></p>
           <button class="action-btn" type="button" data-action="call-referendum">Call the vote</button>
+          <p data-referendum-campaign data-testid="referendum-campaign"></p>
+          <button class="action-btn" type="button" data-action="speak-for-yes" data-testid="speak-for-yes" disabled>Speak for a yes</button>
         </section>
         <section class="economy-summary" aria-label="City hall"><h3>City hall</h3>
           <label class="field-row">
@@ -765,6 +767,17 @@
             </select>
           </label>
           <p class="legend" data-research-licences-status data-testid="research-licences-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Dirty ground"><h3>Dirty ground</h3>
+          <p class="legend">Crews take the dirt that sewage left out of the ground. It harms those who live there, and water plants make less.</p>
+          <label class="field-row">
+            <span>Cleaning</span>
+            <select data-ground-cleaning data-testid="ground-cleaning">
+              <option value="none" selected>None</option>
+              <option value="crews">Crews</option>
+            </select>
+          </label>
+          <p class="legend" data-ground-cleaning-status data-testid="ground-cleaning-status"></p>
         </section>
         <section class="economy-summary" aria-label="Taxis"><h3>Taxis</h3>
           <p class="legend">They help people who have no car, or find no place to park.</p>
