@@ -3,7 +3,11 @@
 use prism_world::terrain::Vegetation;
 
 use super::City;
-use crate::air::{Air, BAD, Dirt, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICLE, WORRY, Wind};
+use super::tick::{TICKS_PER_MONTH, TICKS_PER_ROUND};
+use crate::air::{
+    Air, BAD, Breeze, Dirt, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICLE, WORRY, Wind, as_one,
+    cleaning,
+};
 use crate::economy::firms::is_manufacturer;
 use crate::renewables::Source;
 use crate::services::ServiceKind;
@@ -28,15 +32,60 @@ impl City {
     }
 
     /// The air everywhere now.
-    pub fn air(&self) -> Air {
-        self.air_with_trees(self.street_trees().grown())
+    pub fn air(&self) -> &Air {
+        &self.air
     }
 
-    /// The same if trees along streets were that far.
-    pub fn air_with_trees(&self, grown: f64) -> Air {
-        let grid = &self.world.terrain().grid;
-        let empty = || Layer::new(grid.width, grid.height);
-        let [mut factories, mut stations, mut traffic, mut waste] = [(); 4].map(|()| empty());
+    fn breeze(&self) -> Breeze {
+        let skies = self.skies();
+        Breeze {
+            wind: self.wind(),
+            strength: skies.wind(),
+            wetness: skies.wetness(),
+        }
+    }
+
+    /// Lets a round pass for what is in the air.
+    pub(super) fn pass_air(&mut self) {
+        let (emitted, green) = (self.emitted(), self.green(self.street_trees().grown()));
+        let breeze = self.breeze();
+        let ticks = TICKS_PER_ROUND as usize;
+        self.air.pass(&self.cores, &emitted, &green, breeze, ticks);
+    }
+
+    /// How dirty the air at home would be in a month if trees along streets were that far and
+    /// nothing else changed, from 0 to 100.
+    pub fn air_with_trees(&self, grown: f64) -> f64 {
+        let mut air = self.air.as_one();
+        let emitted = as_one(self.emitted());
+        let ticks = TICKS_PER_MONTH as usize;
+        let green = self.green(grown);
+        air.pass(&self.cores, &emitted, &green, self.breeze(), ticks);
+        self.breathing(&air).mean
+    }
+
+    /// What trees and parks take from the air in each cell in a tick.
+    fn green(&self, grown: f64) -> Vec<u64> {
+        let terrain = self.world.terrain();
+        let cells = terrain.vegetation.iter().enumerate();
+        let green = cells.map(|(cell, &plants)| {
+            let is_used = self.roads.cells()[cell].is_some() || self.is_built_on(cell);
+            if plants == Vegetation::Forest as u8 && !is_used || self.parks.at(cell).is_some() {
+                cleaning(1.0)
+            } else if grown > 0.0 && self.has_room_for_trees(cell) {
+                cleaning(GREEN * grown)
+            } else {
+                0
+            }
+        });
+        green.collect()
+    }
+
+    /// What comes into the air in each cell in a tick, as in `DIRT`.
+    fn emitted(&self) -> [Layer; 4] {
+        let cells = self.world.terrain().grid.len();
+        let [mut factories, mut stations, mut traffic, mut waste] =
+            [(); 4].map(|()| Layer::new(cells));
 
         let rules = self.emission_rules();
         let open = self.economy.firms().filter(|it| it.is_open());
@@ -66,22 +115,7 @@ impl City {
             waste.add(cell, PER_DEPOT);
         }
 
-        let mut green = empty();
-        let terrain = self.world.terrain();
-        for (cell, &plants) in terrain.vegetation.iter().enumerate() {
-            let is_used = self.roads.cells()[cell].is_some() || self.is_built_on(cell);
-            if plants == Vegetation::Forest as u8 && !is_used || self.parks.at(cell).is_some() {
-                green.add(cell, 1.0);
-            } else if grown > 0.0 && self.has_room_for_trees(cell) {
-                green.add(cell, GREEN * grown);
-            }
-        }
-        Air::of(
-            &self.cores,
-            [factories, stations, traffic, waste],
-            green,
-            self.wind(),
-        )
+        [factories, stations, traffic, waste]
     }
 
     /// Who breathes the air of now.
@@ -120,6 +154,7 @@ pub(super) fn in_air(satisfaction: f64, harm: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::CityError;
     use super::*;
     use crate::air::{FILTER_COST, FILTERED};
     use crate::opinion::Concern;
@@ -128,6 +163,15 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         for _ in 0..ticks {
             city.step().unwrap();
+        }
+        city
+    }
+
+    /// The air if all else stays as it is for long.
+    fn settled(city: &City) -> City {
+        let mut city = city.clone();
+        for _ in 0..60 {
+            city.pass_air();
         }
         city
     }
@@ -152,7 +196,7 @@ mod tests {
     fn factories_stations_traffic_and_waste_dirty_the_air() {
         let city = town(250);
         let air = city.air();
-        let breathing = city.breathing(&air);
+        let breathing = city.breathing(air);
         assert!(
             breathing.mean > 1.0 && breathing.mean < 60.0,
             "{breathing:?}"
@@ -165,7 +209,7 @@ mod tests {
         let parts = breathing.sources.iter().fold(0.0, |sum, it| sum + it.1);
         assert!((parts - 1.0).abs() < 1e-9);
         let empty = City::starter().ok().unwrap();
-        assert_eq!(empty.breathing(&empty.air()), Breathing::default());
+        assert_eq!(empty.breathing(empty.air()), Breathing::default());
     }
 
     #[test]
@@ -174,11 +218,12 @@ mod tests {
         city.treasury.credit(1e6, "Test".to_owned());
         let stations = city.utilities.of_kind(UtilityKind::Power);
         let cells: Vec<_> = stations.into_iter().map(|it| it.cell).collect();
-        let before = city.air();
+        let before = settled(&city);
         for &cell in &cells {
             city.change_source(cell, Source::Wind).unwrap();
         }
-        let after = city.air();
+        let after = settled(&city);
+        let (before, after) = (before.air(), after.air());
         assert!(after.index(cells[0]) < before.index(cells[0]));
         assert!(
             after
@@ -192,9 +237,9 @@ mod tests {
     fn filters_clean_the_air_and_cost_factories_money() {
         let mut city = town(250);
         let mut other = city.clone();
-        let before = from_factories(&city);
+        let before = from_factories(&settled(&city));
         city.require_factory_filters(true);
-        let after = from_factories(&city);
+        let after = from_factories(&settled(&city));
         assert!((after / before - FILTERED).abs() < 0.01, "{before} {after}");
         let costs = |city: &mut City| {
             for _ in 0..50 {
@@ -223,7 +268,8 @@ mod tests {
         };
         let mut dirty = city.clone();
         dirty.traffic.jam(60.0);
-        assert!(dirty.breathing(&dirty.air()).in_bad_air > 0.0);
+        let dirty = settled(&dirty);
+        assert!(dirty.breathing(dirty.air()).in_bad_air > 0.0);
         assert!(health(&dirty) < health(&city));
         assert!(dirty.stress().0.share() > city.stress().0.share());
     }
@@ -232,10 +278,12 @@ mod tests {
     fn a_loaded_city_has_the_same_air() {
         let city = town(63);
         let loaded = City::load(json(&city).as_bytes()).ok().unwrap();
-        let (before, after) = (city.air(), loaded.air());
-        for cell in 0..city.world.terrain().grid.len() {
-            assert_eq!(before.index(cell), after.index(cell));
-        }
+        assert!(city.air().saved().is_some());
+        assert_eq!(city.air(), loaded.air());
+        let mut bad = serde_json::to_value(city.saved()).unwrap();
+        bad["air"]["traffic"][0]["x"] = serde_json::json!(100_000);
+        let refused = City::load(bad.to_string().as_bytes());
+        assert!(matches!(refused, Err(CityError::Air)));
     }
 
     #[test]

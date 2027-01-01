@@ -194,6 +194,8 @@ mod tests {
     fn help_counts_as_it_does_for_what_homes_cost() {
         let mut city = town();
         pass(&mut city, 1_200);
+        // Homes get the prices of now, as they do when help starts.
+        city.assist_renters(Help::None);
         let expected = city.wealth_if(false, Help::Full, city.incomes());
         assert_ne!(expected, city.wealth());
         city.assist_renters(Help::Full);

@@ -232,7 +232,8 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Social mobility (only this game has that) | `city/src/mobility.rs`, `city/src/city/mobility.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/mobility.rs`, `game/src/panels/mobility.rs` | none |
 | Incomes, savings and poverty (only this game has that) | `city/src/wealth.rs`, `city/src/city/wealth.rs`, `city/src/households.rs`, `domain/src/wealth.rs`, `game/src/panels/wealth.rs`, `game/src/overlays/housing.rs` | none |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
-| Air pollution (only this game has that) | `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
+| Air pollution and noise (only this game has that) | `city/src/spreading.rs`, `city/src/noise.rs`, `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
+| Sectors and equipment of firms (only this game has that) | `city/src/economy/sector_books.rs`, `city/src/economy/accounts.rs`, `domain/src/sectors.rs`, `game/src/panels/sectors.rs` | none |
 | People hurt by disasters, and fires after earthquakes | `city/src/casualties.rs`, `city/src/city/casualties.rs`, `domain/src/casualties.rs`, `game/src/panels/casualties.rs` | None. Only this game has them; see [People hurt by disasters](RSK01_PEOPLE_HURT.md) |
 | Inspections of buildings | `city/src/inspections.rs`, `city/src/city/inspections.rs`, `domain/src/inspections.rs`, `game/src/panels/inspections.rs` | None. Only this game has them; see [Inspections of buildings](LAW04_INSPECTIONS.md) |
 | Fraud and oversight | `city/src/oversight.rs`, `city/src/city/oversight.rs`, `domain/src/oversight.rs`, `game/src/panels/oversight.rs` | None. Only this game has them; see [Fraud, scandals and oversight](POL06_OVERSIGHT.md) |

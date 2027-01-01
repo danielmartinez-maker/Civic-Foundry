@@ -49,7 +49,7 @@ The First city guide owns its presentation language. Each lesson has one action 
 
 - **Only the owner changes its state.** Others call its methods. Two owners never keep the same fact.
 - **`City` connects owners.** An owner does not know the others. The files in `city/src/city/` read from some and tell others. So a rule about parks is in `parks.rs`, and what parks do to prices is in the file of `City` that asks for prices.
-- **What can be worked out is not kept.** Stress, public opinion, air, poverty and the weather have no owner. If working something out takes long, a cache may keep it, which is never saved and never decides anything.
+- **What can be worked out is not kept.** Stress, public opinion, noise, poverty and the weather have no owner. If working something out takes long, a cache may keep it, which is never saved and never decides anything.
 - **Money moves by posting.** `Treasury` has the money of the city, `accounts.rs` that of firms, the property `Ledger` that of owners and lenders, and `Books` that of households. Whoever pays says who gets it.
 - **Buildings have an identity** that is never used again: `BuildingId`, from the `Store` in `city/src/kernel/`. A map cell is a place and not a building. Other things have numbers that their owners never give out twice, with a type for each kind, such as `StopNumber` in `city/src/economy/names.rs`. See [ADR 0008](adr/0008-kernel-authority.md) and [Entity counters](KRN01_ENTITY_COUNTERS.md).
 - **Columns of entities** are in `city/src/ecs/` ([ADR 0010](adr/0010-entity-component-system.md)). A `Column` shares blocks between copies of a city and notes what changed, and a `Kept` list reads only what changed. Kinds that already have numbers of their own, which are never used again, are `Numbered`: `Households` and the firms of `Economy` (`economy/directory.rs`) are. Who lives in which building, and what follows from that, is counted by `residences.rs`, again only for buildings where something changed, and never decides anything. Buildings that stand are in a column, in the order of their identifiers, and are found by cell without a search. The other owners of today stay as they are. Service calls, emergencies (`records.rs`) and the payments of the treasury are kept in columns by their owners, so that copies of a city share them.
@@ -95,6 +95,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
+| What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
+| Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
 | Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
 | What a city is known for | `Specialties` in `city/src/specialties.rs` | [Specialties](IDN04_SPECIALTIES.md) |
@@ -150,7 +152,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md) |
 | Dirty ground, ground water | `Soil`, `Groundwater` | [Dirty ground](UTL11_PIPES.md), [ground water](ENV03_GROUNDWATER.md) |
-| Air | nobody: `City::air`; `EmissionTax` has the tax | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md) |
+| Air | `Air` in `city/src/air.rs`; `EmissionTax` has the tax | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md) |
 | Footprint, clean power, climate agreement | `Carbon` in `city/src/carbon.rs` | [Carbon](ENV06_CARBON_POLICIES.md), [emissions](#emissions) |
 
 ### Weather and disasters

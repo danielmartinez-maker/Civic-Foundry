@@ -66,20 +66,21 @@ The next two were part of phase 1. They come here because flows change how much 
 
 ## Phase 5 — SIM-05: Matching
 
-- [ ] `matching.rs`: seekers, places with room, a cost and who comes first. Tests: nobody over the room, nobody twice, nobody could change with another so that both gain, the same in any order of input.
-- [ ] Services use it, then jobs, then homes, each compared with before.
-- [ ] Panels say how many found nothing and why.
+- [x] `matching.rs`: seekers, places with room, a cost and who comes first. Tests: nobody over the room, nobody twice, nobody could change with another so that both gain, the same in any order of input.
+- [x] Services use it, with the same results as before, and then jobs, compared with before in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md#who-gets-which-job).
+- [x] Homes do not use it. Those who need one the most choose first, and each takes the best that is left. With that order nobody could change with another so that both gain, so there is nothing to win. `nobody_is_passed_over_by_those_who_choose_later` checks it.
+- [x] The city panel says how many found nothing and why.
 
 ## Phase 6 — SIM-04: Spreading
 
-- [ ] `spreading.rs`: a step on the grid with loss to wind, rain and the edge. Tests: sums match to 1e-9 per cell, an even field stays even, one source ends in the known steady state.
-- [ ] Dirt in air, then noise; land values and moves read them; overlay and reason at a parcel.
+- [x] `spreading.rs`: a step on the grid with loss to wind, rain and the edge. Tests: sums match to 1e-9 per cell, an even field stays even, one source ends in the known steady state.
+- [x] Dirt in air, then noise; land values and moves read them; overlay and reason at a parcel.
 
 ## Phase 7 — SIM-03: Stocks
 
-- [ ] `economy/stocks.rs`: labor, goods, capital and money of each sector with what flowed in and out in the month. An invariant compares them with firms and households.
-- [ ] Wages and prices follow scarcity, slowly and within limits. Compare grown cities for 6,000 ticks; test an interrupted supply and a change of tax.
-- [ ] Panel of sectors with the flows and why they changed.
+- [x] `economy/sector_books.rs`: labor, goods, capital and money of each sector with what flowed in and out between two settlements. Equipment of firms is real and wears out. An invariant compares them with firms and households.
+- [x] Wages and prices follow scarcity, slowly and within limits: they did already, since ECO-08. Compare a grown city for 5,000 ticks; test an interrupted supply and a change of tax.
+- [x] Panel of sectors with the flows and why they changed.
 
 ## Phase 8 — 400,000 people
 

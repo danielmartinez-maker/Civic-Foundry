@@ -108,6 +108,16 @@ impl Skies {
         }
     }
 
+    /// How strong the wind is, from 0 to 1.
+    pub(crate) fn wind(self) -> f64 {
+        self.wind
+    }
+
+    /// How wet it is, from 0, dry, to 1, a storm.
+    pub(crate) fn wetness(self) -> f64 {
+        self.wetness
+    }
+
     /// What a station gives now, in units of power.
     pub fn output(self, source: Source) -> f64 {
         source.output(self.warmth, self.wind, self.wetness)

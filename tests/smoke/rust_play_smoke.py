@@ -1921,8 +1921,12 @@ def check_air() -> None:
         air = page.get_by_test_id("air")
         expect(air).to_contain_text("Gas power stations (")
         expect(air).to_contain_text("From the ")
+        expect(air).to_contain_text("fell to the ground")
         page.get_by_test_id("service-overlay").select_option("air")
         expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        assert game.save()["air"]["traffic"]
+        page.get_by_test_id("service-overlay").select_option("noise")
+        expect(page.locator("#overlay-legend")).to_contain_text("Buildings, trees and parks")
         page.get_by_test_id("service-overlay").select_option("none")
 
         assert "factoryFilters" not in game.save()
@@ -3094,6 +3098,20 @@ def check_family_doctors() -> None:
         expect(doctors).to_have_value("paid")
 
 
+def check_unmatched() -> None:
+    """Players read who finds no work, home, seat or help, and why."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        game.step(100)
+        reasons = page.get_by_test_id("unmatched")
+        for label in ("Work", "Homes", "Elementary schools", "Fire", "Police"):
+            expect(reasons).to_contain_text(label)
+        # This town has no police station.
+        expect(reasons).to_contain_text("100% too far")
+
+
 def check_street_trees() -> None:
     """The city plants trees along streets, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -3297,6 +3315,22 @@ def check_specialties() -> None:
         assert all(0 < it <= 1 for it in save["specialties"]["known"].values())
         game.load(save)
         expect(page.get_by_test_id("promoted-trade")).to_have_value("3")
+
+
+def check_sectors() -> None:
+    """Players read what each sector had, got and used, and what held it back."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        sectors = page.get_by_test_id("sectors")
+        expect(sectors).to_contain_text("every 5 months")
+        game.step(1000)
+        expect(sectors).to_contain_text("mostly held back by")
+        sectors.locator("summary").first.click()
+        expect(sectors).to_contain_text("worn out")
+        books = game.save()["economyDomain"]["sectors"]["last"]
+        assert sum(book["flows"]["worn"] for book in books.values()) > 0
 
 
 def check_clusters() -> None:
@@ -3604,6 +3638,7 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_unmatched()
     check_community()
     check_step_free()
     check_wells()
@@ -3619,6 +3654,7 @@ def main() -> None:
     check_hearings()
     check_chronicle()
     check_clusters()
+    check_sectors()
     check_keys()
     check_key_preferences()
     check_reading()

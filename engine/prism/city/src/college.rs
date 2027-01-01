@@ -409,15 +409,16 @@ mod tests {
 
     #[test]
     fn firms_get_more_done_with_graduates() {
+        // It takes a while until there are many of them.
         let (mut city, cell) = city();
-        run_to(&mut city, 1000);
+        run_to(&mut city, 2000);
         let mut other = city.clone();
         other.tear_down(cell).unwrap();
         other.training = Training::default();
+        // Later, other firms are open in one city than in the other.
         let made = |city: &mut City| {
             let before = city.economy().report(city.tick).industrial_output;
-            // It takes a while until there are many of them.
-            run_to(city, 3000);
+            run_to(city, 2250);
             city.economy().report(city.tick).industrial_output - before
         };
         let (with, without) = (made(&mut city), made(&mut other));
