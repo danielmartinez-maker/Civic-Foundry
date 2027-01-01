@@ -6,23 +6,6 @@ use prism_city::family_allowance::{ALLOWANCES, Allowance, CITY_SHARE, each};
 use super::rows::{Row, integer, money, percent, rows_html};
 use crate::numbers::fixed;
 
-/// The choices on the page.
-const CHOICES: [(&str, Allowance); 3] = [
-    ("none", Allowance::None),
-    ("small", Allowance::Small),
-    ("large", Allowance::Large),
-];
-
-pub fn of_choice(choice: &str) -> Option<Allowance> {
-    CHOICES.iter().find(|it| it.0 == choice).map(|it| it.1)
-}
-
-pub fn choice(city: &City) -> &'static str {
-    let allowance = city.family_allowance().allowance();
-    let found = CHOICES.iter().find(|it| it.1 == allowance);
-    found.map_or("none", |it| it.0)
-}
-
 pub fn status(city: &City) -> String {
     let children = integer(city.children());
     let chosen = city.family_allowance().allowance();
@@ -85,10 +68,7 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         assert!(status(&city).starts_with("Families get nothing for their children."));
         assert!(html(&city).contains("With $120"));
-        assert_eq!(of_choice("much"), None);
-        let small = of_choice("small").unwrap();
-        city.support_families(small);
-        assert_eq!(choice(&city), "small");
+        city.support_families(Allowance::Small);
         let text = status(&city);
         assert!(
             text.contains("Families get $60 a month for each of "),

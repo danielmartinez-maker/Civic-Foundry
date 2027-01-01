@@ -39,15 +39,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_planted: bool) -> &'static str {
-    if are_planted {
-        "The city plants trees along all streets."
-    } else {
-        "The city no longer cares for trees along streets."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +60,5 @@ mod tests {
         assert!(text.contains(" °C less heat. In "), "{text}");
         city.plant_street_trees(false);
         assert!(status(&city).contains("slowly die"));
-        assert_ne!(chosen(true), chosen(false));
     }
 }

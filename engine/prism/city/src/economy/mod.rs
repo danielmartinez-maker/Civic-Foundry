@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod clusters;
 mod directory;
+pub mod equipment;
 pub mod firms;
 pub mod input_stock;
 pub mod labor;
@@ -470,6 +471,7 @@ impl Economy {
             last_operating_margin: firm.margin,
             distress_reason: firm.trouble,
             trade: firm.trade().is_extra.then(|| firm.trade().id.to_owned()),
+            equipment_shifts: firm.equipment_shifts,
         }
     }
 
@@ -1986,6 +1988,7 @@ fn load_firm(saved: &SavedFirm, grid: &Grid, definitions: &Definitions) -> Optio
         margin: saved.last_operating_margin,
         trouble: saved.distress_reason,
         stocks: Default::default(),
+        equipment_shifts: saved.equipment_shifts,
         financials: None,
         account: None,
         supplier: None,
@@ -1998,7 +2001,10 @@ fn load_firm(saved: &SavedFirm, grid: &Grid, definitions: &Definitions) -> Optio
         && (0.0..=1.0).contains(&firm.health)
         && firm.productivity.is_finite()
         && firm.productivity >= 0.0
-        && firm.margin.is_finite();
+        && firm.margin.is_finite()
+        && firm.equipment_shifts.is_none_or(|shifts| {
+            firm.can_run_equipment() && (1..=equipment::EQUIPMENT_SHIFTS).contains(&shifts)
+        });
     is_valid.then_some(firm)
 }
 

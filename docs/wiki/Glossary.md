@@ -132,6 +132,8 @@
 
 **Save V14** — Save V13 plus `realEstate`, the 7R owner registry and property ledger.
 
+**Factory equipment**: Temporary production tooling paid from a manufacturer’s cash, with one base-payroll settlement left in reserve. It does not replace the reusable equipment stock. Starts at +25% rated output and wears over 20 productive shifts. [Factory equipment](../ECO02_FIRM_EQUIPMENT.md).
+
 **Save V13** — Economy 2.0 envelope (`saveVersion: 13`, `gameVersion: 0.13.0-economy`): Save V12 plus `firmAccounts`, the 6R firm accounts and economic ledger.
 
 **Save V12** — Mobility & Transit envelope (`saveVersion: 12`, `gameVersion: 0.12.0-mobility-transit`): Save V11 plus `transitFleet` depots, vehicle units and timetabled runs.

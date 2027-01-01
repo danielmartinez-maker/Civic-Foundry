@@ -29,6 +29,9 @@ pub struct AreaRules {
     /// Whether a large city foresees where each car will be on its streets.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_watched: bool,
+    /// Whether elementary and secondary enrollment stays inside this area.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_schools: bool,
     /// Absent if buildings can be as large as elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Limit>,

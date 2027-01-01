@@ -357,6 +357,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
 
+**Factory equipment.** Temporary production tooling is separate from an account's reusable equipment stock. A firm in economyDomain.firms.firms may have equipmentShifts from 1 through 20. Only an operating or distressed manufacturer with a produced good may have it. Normally the field is absent; absent means usual rated capacity. The value counts productive shifts left, not calendar time. Closed firms and expired equipment leave it out. Purchase postings use existing firmAccounts.balances.region and firmAccounts.flows.capex in whole cents. This optional field does not change format 2. See [Factory equipment](ECO02_FIRM_EQUIPMENT.md).
+
 <a id="factory-filters"></a>
 
 **Filters for factories.** `factoryFilters` is `true` if factories have to filter what they emit. Another kind of value makes a save invalid. Without the field they do not have to, as in all cities before, and a city like that leaves it out. The air itself is not saved. See [Air pollution](ENV02_AIR.md).
@@ -377,7 +379,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 Market Street charter: format 2, no migration. The world origin `market-street-1954` selects the scenario. Optional `goals.marketStreetWonAt` records the first successful hearing (50, 100, 150 or 200), no later than the saved tick. A result on another map or outside those hearings is refused. Without the field, the scenario clock distinguishes open and missed charters; other cities have no charter.
 
-**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
+**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, `localSchools` (omitted when false), and `limit` (`small` or `medium`). It is absent without areas. Saved school trips must obey any resident-only boundaries; see [School districts](EDU01_SCHOOL_DISTRICTS.md). See [Policy areas](GAM02_POLICY_AREAS.md).
 
 **Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
 

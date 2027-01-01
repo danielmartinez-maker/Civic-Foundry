@@ -1,29 +1,14 @@
 //! What a city is known for, and the trade that it promotes.
 
 use prism_city::city::City;
-use prism_city::specialties::{CollegePartnership, GAIN, PROMOTION_PRICE, TRADES};
-use prism_domain::economy::Sector;
+pub use prism_city::specialties::TRADES;
+use prism_city::specialties::{CollegePartnership, GAIN, PROMOTION_PRICE};
 
 use super::economy::sector_name;
 use super::rows::{Row, money, percent, rows_html};
 
 /// How many trades players see.
 const SHOWN: usize = 4;
-
-/// The value of a choice in the page.
-pub fn choice(sector: Option<Sector>) -> String {
-    let at = sector.and_then(|sector| TRADES.iter().position(|&it| it == sector));
-    at.map_or("none".to_owned(), |at| at.to_string())
-}
-
-/// The trade of a choice. `None` if there is no such choice.
-pub fn of_choice(value: &str) -> Option<Option<Sector>> {
-    if value == "none" {
-        return Some(None);
-    }
-    let at: usize = value.parse().ok()?;
-    TRADES.get(at).map(|&it| Some(it))
-}
 
 fn renown(known: f64) -> &'static str {
     match known {
@@ -115,15 +100,5 @@ mod tests {
         let sector = city.specialties().known()[0].0;
         city.promote_trade(Some(sector));
         assert!(status(&city).contains("learns twice as fast"));
-    }
-
-    #[test]
-    fn every_trade_has_a_choice() {
-        for sector in TRADES.map(Some).into_iter().chain([None]) {
-            assert_eq!(of_choice(&choice(sector)), Some(sector));
-        }
-        for value in ["", "7", "-1", "steel"] {
-            assert_eq!(of_choice(value), None);
-        }
     }
 }

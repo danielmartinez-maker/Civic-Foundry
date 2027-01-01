@@ -20,6 +20,7 @@ use prism_city::inspections::{Strictness, Visits};
 use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
+use prism_city::pensions::SetAside;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
@@ -31,7 +32,10 @@ use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
+use prism_domain::emission_tax::EmissionRate;
+use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
+use prism_domain::subsidies::Trade;
 use prism_domain::transit::{StopKind, TransitMode};
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
@@ -432,25 +436,39 @@ fn promote_trade(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
 }
 
 fn promise_pensions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    let set_aside = prism_game::panels::pensions::CHOICES[random.next_below(3)].0;
+    let set_aside = [SetAside::Nothing, SetAside::Half, SetAside::All][random.next_below(3)];
     city.promise_pensions(random.next_below(3) > 0);
     city.save_for_pensions(set_aside);
     Ok(())
 }
 
 fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.keep_distance(prism_game::panels::flu::RULES[random.next_below(3)].0);
+    city.keep_distance(
+        [Distance::None, Distance::Schools, Distance::SchoolsAndWork][random.next_below(3)],
+    );
     Ok(())
 }
 
 fn tax_emissions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.tax_emissions(prism_game::panels::emission_tax::RATES[random.next_below(4)].0);
+    let rates = [
+        EmissionRate::None,
+        EmissionRate::Low,
+        EmissionRate::Medium,
+        EmissionRate::High,
+    ];
+    city.tax_emissions(rates[random.next_below(4)]);
     Ok(())
 }
 
 fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let share = random.next_below(4) as f64 / 10.0;
-    let (trade, _) = prism_game::panels::subsidies::TRADES[random.next_below(4)];
+    let trades = [
+        Trade::All,
+        Trade::Shops,
+        Trade::Warehouses,
+        Trade::Factories,
+    ];
+    let trade = trades[random.next_below(4)];
     let support = prism_city::subsidies::Support::new(share, trade);
     support.map_or(Err("no such share".to_owned()), |support| {
         city.support_firms(support);
@@ -610,6 +628,7 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         limit: [None, Some(Limit::Small), Some(Limit::Medium)][random.next_below(3)],
         is_calm: false,
         is_watched: false,
+        local_schools: false,
     };
     // One number for both, so that players go on as they did before areas could be watched.
     let traffic = random.next_below(4);

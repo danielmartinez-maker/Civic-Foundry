@@ -74,6 +74,5 @@ mod tests {
             "{}",
             why_not(refusal)
         );
-        assert_ne!(chosen(true), chosen(false));
     }
 }

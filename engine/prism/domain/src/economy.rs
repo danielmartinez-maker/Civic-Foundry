@@ -177,6 +177,9 @@ pub struct SavedFirm {
     /// Its line of business, if that is one of a mod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<String>,
+    /// Remaining productive shifts of purchased equipment; absent at usual capacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment_shifts: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -325,13 +328,6 @@ impl WarehouseAdmission {
     pub fn is_limited(self) -> bool {
         self == Self::ShelfSpace
     }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Unrestricted => "unrestricted",
-            Self::ShelfSpace => "shelfSpace",
-        }
-    }
 }
 
 /// The part of each 50-tick economic month when firms take delivery.
@@ -356,14 +352,6 @@ impl ReceivingWindow {
             Self::Early if phase >= 25 => 50 - phase,
             Self::Late if phase < 25 => 25 - phase,
             _ => 0,
-        }
-    }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Anytime => "anytime",
-            Self::Early => "early",
-            Self::Late => "late",
         }
     }
 }

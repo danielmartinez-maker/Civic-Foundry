@@ -57,15 +57,6 @@ pub fn market(city: &City) -> String {
     )
 }
 
-/// What the player reads after a choice.
-pub fn chosen(is_held: bool) -> &'static str {
-    if is_held {
-        "The city holds a market each winter."
-    } else {
-        "The city no longer holds a winter market."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

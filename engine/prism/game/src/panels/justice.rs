@@ -6,21 +6,6 @@ use prism_city::justice::{FINDS_WORK, MADE_WORSE, PRISON_COST, Sentence, TRAININ
 use super::rows::{Row, money, number, percent, rows_html};
 use prism_city::justice::{BENCH_COST, Bench};
 
-pub fn bench_choice(city: &City) -> &'static str {
-    match city.justice().bench() {
-        Bench::Direct => "direct",
-        Bench::One => "one",
-        Bench::Two => "two",
-    }
-}
-pub fn parse_bench(key: &str) -> Option<Bench> {
-    match key {
-        "direct" => Some(Bench::Direct),
-        "one" => Some(Bench::One),
-        "two" => Some(Bench::Two),
-        _ => None,
-    }
-}
 pub fn court_status(city: &City) -> String {
     let j = city.justice();
     if j.judges() == 0 {
@@ -39,25 +24,6 @@ pub fn court_status(city: &City) -> String {
         j.hearing_capacity(),
         money(f64::from(j.judges()) * BENCH_COST)
     )
-}
-
-/// Each choice as the page has it.
-const CHOICES: [(&str, Sentence); 3] = [
-    ("warning", Sentence::Warning),
-    ("prison", Sentence::Prison),
-    ("training", Sentence::Training),
-];
-
-/// What the field shows.
-pub fn choice(city: &City) -> &'static str {
-    let now = city.justice().sentence();
-    let own = CHOICES.iter().find(|it| it.1 == now);
-    own.map_or("warning", |it| it.0)
-}
-
-pub fn of_choice(name: &str) -> Option<Sentence> {
-    let own = CHOICES.iter().find(|it| it.0 == name);
-    own.map(|it| it.1)
 }
 
 /// What happens to those who are caught from now on, and whether there are any.
@@ -138,12 +104,9 @@ mod tests {
     fn staffing_round_trips_and_charges_only_while_staffed() {
         let mut city = City::starter().ok().unwrap();
         let initial = serde_json::to_vec(&city.saved()).unwrap();
-        assert_eq!(bench_choice(&city), "direct");
-        assert_eq!(parse_bench("four"), None);
         let _ = court_status(&city);
         assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), initial);
-        city.staff_court(parse_bench("two").unwrap());
-        assert_eq!(bench_choice(&city), "two");
+        city.staff_court(Bench::Two);
         assert!(court_status(&city).contains("8 hearings"));
         let raw = serde_json::to_vec(&city.saved()).unwrap();
         let mut loaded = City::load(&raw).unwrap();
@@ -163,19 +126,16 @@ mod tests {
     #[test]
     fn players_read_what_each_sentence_means() {
         let mut city = City::living().ok().unwrap();
-        assert_eq!(choice(&city), "warning");
         assert!(html(&city).contains("As with warnings only"));
-        for (name, part) in [
-            ("warning", "go home"),
-            ("prison", "$600 a month"),
-            ("training", "$200 a month"),
+        for (sentence, part) in [
+            (Sentence::Warning, "go home"),
+            (Sentence::Prison, "$600 a month"),
+            (Sentence::Training, "$200 a month"),
         ] {
-            city.choose_sentence(of_choice(name).unwrap());
-            assert_eq!(choice(&city), name);
+            city.choose_sentence(sentence);
             assert!(status(&city).contains("no police station"));
             assert!(status(&city).contains(part), "{}", status(&city));
         }
-        assert_eq!(of_choice("exile"), None);
     }
 
     #[test]

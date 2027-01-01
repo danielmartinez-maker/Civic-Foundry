@@ -19,15 +19,6 @@ pub fn status(city: &City) -> String {
     )
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_set: bool) -> &'static str {
-    if are_set {
-        "The city now decides about permits in half of the time."
-    } else {
-        "The city takes its time for permits again."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

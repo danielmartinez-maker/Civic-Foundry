@@ -4,9 +4,10 @@ use prism_game::undo::{Before, Choice};
 use web_sys::Element;
 
 use crate::app::App;
+use crate::budget::setting;
 
-/// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: &[(&str, &str)] = &[
+/// Other fields than [`SETTINGS`] that hold a value, by what finds them, and what they are called.
+const FIELDS: [(&str, &str); 9] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -15,72 +16,6 @@ const FIELDS: &[(&str, &str)] = &[
     (r#"[data-service-budget="healthcare"]"#, "Healthcare budget"),
     (r#"[data-service-budget="education"]"#, "Education budget"),
     (r#"[data-service-budget="garbage"]"#, "Garbage budget"),
-    ("[data-parking-rate]", "Parking price"),
-    ("[data-toll-rate]", "Toll"),
-    ("[data-water-price]", "Water price"),
-    ("[data-utility-board]", "Who sets water prices"),
-    ("[data-water-share]", "Water price for firms"),
-    ("[data-water-reuse]", "Treated wastewater"),
-    ("[data-sewage-price]", "Sewage price"),
-    ("[data-sewage-share]", "Sewage price for firms"),
-    ("[data-profit-tax]", "Tax on profits"),
-    ("[data-promoted]", "The trade to promote"),
-    ("[data-recruiting]", "Help for skilled newcomers"),
-    ("[data-apprentices]", "Apprentices"),
-    ("[data-room-tax]", "The room tax"),
-    ("[data-pensions]", "Pensions of city staff"),
-    ("[data-pension-fund]", "The pension fund"),
-    ("[data-subsidy-share]", "Subsidies for firms"),
-    ("[data-subsidy-trade]", "Firms with subsidies"),
-    ("[data-profit-relief]", "Relief for new firms"),
-    ("[data-cooling-centers]", "Cooling centers"),
-    ("[data-clean-power]", "Share of clean power"),
-    ("[data-water-saving]", "Rules for saving water"),
-    ("[data-storm-crews]", "Storm crews"),
-    ("[data-flood-barriers]", "Flood barriers"),
-    ("[data-flood-insurance]", "Flood insurance"),
-    ("[data-rebuilding], [data-rebuilt]", "Plan for rebuilding"),
-    ("[data-factory-filters]", "Rule for factory filters"),
-    ("[data-emission-tax]", "Tax on emissions"),
-    ("[data-safer-buildings]", "Safer buildings"),
-    ("[data-inspections], [data-strictness]", "Inspections"),
-    ("[data-rent-assistance]", "Help with rents"),
-    ("[data-receiving-window]", "When firms accept deliveries"),
-    ("[data-warehouse-admission]", "Warehouse receiving capacity"),
-    ("[data-rent-limit]", "Limit on rents"),
-    ("[data-minimum-wage]", "Minimum wage"),
-    ("[data-families]", "Family allowance"),
-    ("[data-evictions]", "Rule for evictions"),
-    ("[data-vaccinations]", "Vaccinations"),
-    ("[data-laboratory]", "Laboratory against the flu"),
-    ("[data-flu-distance]", "Rules during the flu"),
-    ("[data-checkups]", "Check-ups"),
-    ("[data-counselors]", "Counselors"),
-    ("[data-family-doctors]", "Family doctors"),
-    ("[data-specialist-referrals]", "Specialist referrals"),
-    ("[data-community]", "Groups of neighbors"),
-    ("[data-culture]", "Money for culture"),
-    ("[data-room-limit]", "Rooms of hotels"),
-    ("[data-advertising]", "Advertising"),
-    ("[data-hotel-pricing]", "Hotel room prices"),
-    ("[data-winter-market]", "Winter market"),
-    ("[data-hearings]", "Public hearings"),
-    ("[data-opening-hours]", "Opening hours"),
-    ("[data-medicines]", "Medicines"),
-    ("[data-reserve-fund]", "Reserve fund"),
-    ("[data-street-trees]", "Trees along streets"),
-    ("[data-building-code]", "Building code"),
-    ("[data-step-free]", "Ramps and lifts"),
-    ("[data-wells]", "Deep wells"),
-    ("[data-deadlines]", "Deadlines for permits"),
-    ("[data-park-lights]", "Lights in parks"),
-    ("[data-court-bench]", "Criminal court staffing"),
-    ("[data-sentence]", "Sentence"),
-    ("[data-meals]", "Free school meals"),
-    ("[data-catch-up]", "Catch-up lessons"),
-    ("[data-school-buses]", "School buses"),
-    ("[data-auditors]", "Auditors"),
-    ("[data-books]", "Open books"),
     (r#"[data-testid="stadium-set-price"]"#, "Ticket price"),
 ];
 
@@ -156,6 +91,10 @@ const DEEDS: &[(&str, &str)] = &[
     ("[data-terrain-sculpt-form]", "Earthworks"),
     (r#"[data-testid^="service-renewal-"]"#, "Renewal"),
     (
+        r#"[data-testid="firm-equipment-purchase"]"#,
+        "Factory equipment purchase",
+    ),
+    (
         r#"[data-testid="decommission-landfill"]"#,
         "Closing the landfill",
     ),
@@ -206,16 +145,12 @@ fn choice(control: &Element) -> Option<Choice> {
         let found = names.iter().find(|it| control.matches(it.0) == Ok(true));
         found.map(|it| it.1)
     };
-    let field = find(FIELDS).map(|label| Choice {
-        label,
-        has_value: true,
-    });
-    field.or_else(|| {
-        find(DEEDS).map(|label| Choice {
-            label,
-            has_value: false,
-        })
-    })
+    let value = setting(control)
+        .map(|it| it.label)
+        .or_else(|| find(&FIELDS));
+    let has_value = value.is_some();
+    let label = value.or_else(|| find(DEEDS))?;
+    Some(Choice { label, has_value })
 }
 
 impl App {

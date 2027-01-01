@@ -411,7 +411,7 @@ fn change(app: &mut App, control: &Element) {
         }
     }
     app.choose(control, |app| {
-        app.budget_change(control);
+        app.setting_changed(control);
     });
 }
 

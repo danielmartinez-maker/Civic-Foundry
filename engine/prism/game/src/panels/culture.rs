@@ -67,37 +67,9 @@ pub fn status(city: &City) -> String {
     text
 }
 
-/// The funding with this name on the page.
-pub fn choice(name: &str) -> Option<Funding> {
-    match name {
-        "none" => Some(Funding::None),
-        "some" => Some(Funding::Some),
-        "generous" => Some(Funding::Generous),
-        _ => None,
-    }
-}
-
-pub fn name(funding: Funding) -> &'static str {
-    match funding {
-        Funding::None => "none",
-        Funding::Some => "some",
-        Funding::Generous => "generous",
-    }
-}
-
-/// What the player reads after a choice.
-pub fn chosen(funding: Funding) -> &'static str {
-    match funding {
-        Funding::None => "The city no longer pays for culture. Traditions fade slowly.",
-        Funding::Some => "Clubs and choirs get some money from the city.",
-        Funding::Generous => "Clubs, choirs and theater groups get a lot of money from the city.",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prism_city::culture::FUNDINGS;
 
     #[test]
     fn players_read_what_culture_costs_and_where_it_grows() {
@@ -109,9 +81,6 @@ mod tests {
             offer.contains("bring that to 10% over the years"),
             "{offer}"
         );
-        for funding in FUNDINGS {
-            assert_eq!(choice(name(funding)), Some(funding));
-        }
         city.fund_culture(Funding::Generous);
         for _ in 0..1_200 {
             city.step().ok().unwrap();
