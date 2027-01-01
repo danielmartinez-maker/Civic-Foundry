@@ -178,7 +178,7 @@ fn atomic_corridor_relocation_moves_one_exclusive_right_and_round_trips() {
     let right = city
         .utility_corridor_at(target)
         .expect("replacement protected");
-    assert_eq!(right.parcel_ids, [to.clone()]);
+    assert_eq!(right.parcel_ids.as_slice(), std::slice::from_ref(&to));
     assert_ne!(right.id, old_id);
     assert_eq!(city.parcels().list_easements().len(), 1);
     assert!(city.public_home_plans(source).is_ok());
