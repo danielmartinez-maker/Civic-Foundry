@@ -29,6 +29,7 @@ use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
+use prism_city::tariffs::SocialTariff;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
@@ -48,7 +49,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 99] = [
+const EDITS: [(&str, Edit); 100] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -147,6 +148,7 @@ const EDITS: [(&str, Edit); 99] = [
     ("water price", set_water_price),
     ("sewage price", set_sewage_price),
     ("firm share", set_firm_share),
+    ("social tariff", set_social_tariff),
     ("referendum", ask_voters),
     ("clean power", buy_clean_power),
     ("climate agreement", change_agreement),
@@ -1001,6 +1003,12 @@ fn set_firm_share(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         city.set_sewage_share(share)
     };
     result.map_err(refusal)
+}
+
+fn set_social_tariff(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let tariffs = [SocialTariff::Full, SocialTariff::Half, SocialTariff::Free];
+    city.set_social_tariff(tariffs[random.next_below(3)]);
+    Ok(())
 }
 
 fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

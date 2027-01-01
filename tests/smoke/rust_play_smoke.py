@@ -3224,6 +3224,32 @@ def check_utility_board() -> None:
         expect(board).to_have_value("board")
 
 
+def check_social_tariff() -> None:
+    """Households with low incomes pay less for water, and the save keeps the choice."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        tariff = page.get_by_test_id("social-tariff")
+        status = page.get_by_test_id("social-tariff-status")
+        expect(status).to_contain_text("Nobody pays yet")
+        assert "socialTariff" not in game.save()
+        page.get_by_test_id("water-price").select_option("0.5")
+        game.step(60)
+        expect(status).to_contain_text("The city would get $")
+        tariff.select_option("half")
+        expect(page.locator("#notification")).to_contain_text("now pay half for water and sewage")
+        expect(status).to_contain_text("instead of $")
+        save = game.save()
+        assert save["socialTariff"] == "half", save["socialTariff"]
+        tariff.select_option("free")
+        expect(status).to_contain_text("pay $0.00 each month")
+        game.load(save)
+        expect(tariff).to_have_value("half")
+        tariff.select_option("full")
+        assert "socialTariff" not in game.save()
+
+
 def check_opening_hours() -> None:
     """Shops may stay open late, and the save keeps the hours."""
     with open_game(start="play-living") as game:
@@ -3641,6 +3667,7 @@ def main() -> None:
     check_counselors()
     check_opening_hours()
     check_utility_board()
+    check_social_tariff()
     check_neighbors()
     check_medicines()
     check_reserve_fund()
