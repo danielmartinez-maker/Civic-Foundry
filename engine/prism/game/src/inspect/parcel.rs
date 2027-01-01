@@ -456,7 +456,7 @@ pub fn utility_corridor(city: &City, cell: usize) -> String {
         )
     };
     format!(
-        r#"<section data-testid="utility-corridor" class="panel-section"><h3 id="utility-corridor-heading" tabindex="-1">Utility corridor</h3><p>{status}</p><p class="legend">Reserve the whole existing parcel for future utilities. No pipes, ownership transfer or construction cost. Other easements cannot be removed here.</p>{control}</section>"#
+        r#"<section data-testid="utility-corridor" class="panel-section"><h3 id="utility-corridor-heading" tabindex="-1">Utility corridor</h3><p>{status}</p><p>Reserve the whole existing parcel for future utilities. No pipes, ownership transfer or construction cost. Other easements cannot be removed here.</p>{control}</section>"#
     )
 }
 

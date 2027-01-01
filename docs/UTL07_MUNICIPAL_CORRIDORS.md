@@ -17,3 +17,5 @@ The original `urbanFabric.easements` save field represents the right. The loader
 - Portable browser tests at 1600×1000 and 1024×650 cover the actual Inspector, keyboard, blocked demolition, undo, redo, reload and explicit release.
 
 Broader legal instruments, private easement negotiations, partial rights-of-way and physical utility infrastructure remain outside this slice.
+
+The first exact native suite passed 1,837 tests (zero failures, eight ignored), and the Windows package passed both viewport behavior tests. Full acceptance and a focused test on that packaged game exposed the corridor explanation's 1.2:1 contrast on the light Inspector. The explanation now uses the same normal Inspector paragraph as the existing readable text. The focused smoke checks 4.5:1 standard and 7:1 strong contrast before and after reservation, without removing any instructions or weakening the existing full Inspector contrast test.

@@ -1,12 +1,23 @@
 """Protect and release a surveyed utility corridor through the actual Inspector."""
 
 from playwright.sync_api import Error, expect
+from readable import low_contrast
 from rust_game import open_game
+
+
+def check_corridor_contrast(page):
+    """Every corridor label and instruction is readable in either contrast mode."""
+    for strength, limits in (("standard", (4.5, 3)), ("strong", (7, 4.5))):
+        page.get_by_test_id("contrast").select_option(strength)
+        faint = [line for line in low_contrast(page, *limits) if "utility-corridor" in line]
+        assert not faint, f"{strength} corridor contrast: {faint}"
+    page.get_by_test_id("contrast").select_option("standard")
 
 
 def check(width: int, height: int) -> None:
     with open_game(width, height) as game:
         page = game.page
+        page.emulate_media(reduced_motion="reduce")
         game.open_plain(24, 16, seed=42, funds=250_000)
         game.use("road-local", (2, 8), (12, 8))
         game.use("zone-residential", (4, 7), (5, 7))
@@ -15,10 +26,12 @@ def check(width: int, height: int) -> None:
         reserve = page.get_by_test_id("reserve-utility-corridor")
         release = page.get_by_test_id("release-utility-corridor")
         expect(panel).to_contain_text("No municipal corridor")
+        check_corridor_contrast(page)
         before = game.save()
         reserve.press("Enter")
         expect(panel).to_contain_text("Reserved for utilities")
         expect(release).to_be_visible()
+        check_corridor_contrast(page)
         reserved = game.save()
         assert reserved["treasury"] == before["treasury"]
         assert len(reserved["urbanFabric"]["easements"]) == 1
