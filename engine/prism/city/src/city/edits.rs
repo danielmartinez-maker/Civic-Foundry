@@ -14,7 +14,7 @@ use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::culture::Funding;
 use prism_domain::difficulty::Difficulty;
 use prism_domain::economy::Sector;
-use prism_domain::economy::{ReceivingWindow, WarehouseAdmission};
+use prism_domain::economy::{DispatchOrdering, ReceivingWindow, WarehouseAdmission};
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::evictions::Rule;
@@ -339,6 +339,7 @@ edits! {
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
+    SetDispatchOrdering set_dispatch_ordering do_set_dispatch_ordering(ordering: DispatchOrdering) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
