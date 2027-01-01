@@ -12,9 +12,11 @@ use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
+use crate::car_tax::SavedCarTax;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
 use crate::chronicle::SavedChronicle;
+use crate::city_radio::SavedCityRadio;
 use crate::community::SavedCommunity;
 use crate::compat::envelope::{P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
@@ -25,6 +27,7 @@ use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedCouncilBondVote, SavedElection, SavedOpponent};
+use crate::electric_cars::SavedElectricCars;
 use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
@@ -59,6 +62,7 @@ use crate::nearness::SavedNearness;
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
+use crate::park_programs::SavedParkPrograms;
 use crate::parking::SavedParking;
 use crate::pensions::SavedPensions;
 use crate::people::SavedResidents;
@@ -102,6 +106,7 @@ use crate::transit::{
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::utility_condition::SavedUtilityCondition;
+use crate::warnings::SavedWarnings;
 use crate::water_charges::SavedWaterCharges;
 use crate::wealth::SavedWealthYear;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
@@ -407,6 +412,21 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if there is no tax on cars and all is handed over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub car_tax: Option<SavedCarTax>,
+    /// Absent if the city has no radio station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city_radio: Option<SavedCityRadio>,
+    /// Absent if the city offers none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub park_programs: Option<SavedParkPrograms>,
+    /// Absent if the city warns nobody and nobody remembers a drill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<SavedWarnings>,
+    /// Absent if all cars burn fuel and the city pays for no charging points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electric_cars: Option<SavedElectricCars>,
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
@@ -1155,6 +1175,9 @@ pub struct Settlement {
     /// What the region paid for power. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub power_revenue: f64,
+    /// What people paid for cars. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub car_tax_revenue: f64,
     /// Pensions that the budget paid and what it set aside for them, a part of the
     /// operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1872,6 +1895,11 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub car_tax: Option<SavedCarTax>,
+    pub city_radio: Option<SavedCityRadio>,
+    pub park_programs: Option<SavedParkPrograms>,
+    pub warnings: Option<SavedWarnings>,
+    pub electric_cars: Option<SavedElectricCars>,
     pub promise: Option<SavedPromise>,
     pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
@@ -2285,6 +2313,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        car_tax: save.car_tax,
+        city_radio: save.city_radio,
+        park_programs: save.park_programs,
+        warnings: save.warnings,
+        electric_cars: save.electric_cars,
         promise: save.promise,
         air: save.air,
         soil: save.soil,

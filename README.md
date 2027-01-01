@@ -237,6 +237,11 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - A network for **fast internet** lets office workers stay at home on some days, and offices earn more. See [Fast internet](docs/UTL02_INTERNET.md).
 - **Taxis** help people who have no car or find no place to park, and fill the streets. See [Taxis](docs/MOB01_TAXIS.md).
+- A **tax on cars** brings money, and some people give their car up. See [Tax on cars](docs/ENV02_CAR_TAX.md).
+- A **radio station of the city** makes front pages weigh less with voters, and secrets cost more. See [City radio](docs/MED01_CITY_RADIO.md).
+- **Sports and classes in parks** make them worth more to people who live near, but wear them down faster. See [Programs in parks](docs/PUB01_PARK_PROGRAMS.md).
+- **Sirens and drills** teach residents what to do, so storms, floods and earthquakes hurt fewer of them. See [Warnings](docs/RSK01_WARNINGS.md).
+- With charging points, residents buy **electric cars** that leave the air clean but need power at home. See [Electric cars](docs/HIS03_ELECTRIC_CARS.md).
 - Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
 - Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).

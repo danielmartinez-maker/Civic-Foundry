@@ -71,6 +71,8 @@ impl City {
         self.settle_buildings();
         let people = self.people_by_cell();
         let seed = self.fate().seed;
+        let risk = self.warnings().risk();
+        let quake_risk = self.warnings().quake_risk();
         let mut struck = Vec::new();
         if let Some(quake) = quake {
             let standing = self.buildings.standing().iter();
@@ -89,7 +91,11 @@ impl City {
                 let people = people.get(&site.cell).copied().unwrap_or(0.0);
                 let severity = 0.4 + lost / 50.0;
                 let kinds = [
-                    (EmergencyKind::Medical, "hurt", quake_chance(lost, people)),
+                    (
+                        EmergencyKind::Medical,
+                        "hurt",
+                        quake_chance(lost, people) * quake_risk,
+                    ),
                     (EmergencyKind::Fire, "fire", fire_chance(lost)),
                 ];
                 for (kind, what, chance) in kinds {
@@ -102,10 +108,10 @@ impl City {
         for site in self.sites() {
             let people = people.get(&site.cell).copied().unwrap_or(0.0);
             let is_deep = flooded.get(&site.cell).is_some_and(|&it| it > DEEP);
-            if is_deep && strikes(seed, tick, "water", site.cell, flood_chance(people)) {
+            if is_deep && strikes(seed, tick, "water", site.cell, flood_chance(people) * risk) {
                 struck.push((Disaster::Flood, EmergencyKind::Medical, site.cell, 0.7));
             }
-            let chance = storm.map_or(0.0, |it| storm_chance(it.strength, people));
+            let chance = storm.map_or(0.0, |it| storm_chance(it.strength, people) * risk);
             if strikes(seed, tick, "wind", site.cell, chance) {
                 struck.push((Disaster::Storm, EmergencyKind::Medical, site.cell, 0.5));
             }

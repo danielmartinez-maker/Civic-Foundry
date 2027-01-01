@@ -160,6 +160,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
+        let kept = crate::car_tax::kept(self.car_tax().rate());
         let calm = Self::calm_groups(&mut self.calm, &self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
@@ -187,7 +188,7 @@ impl City {
         let people = places.events.iter().flat_map(|event| &event.people);
         let others: HashSet<_> = guests.chain(people.map(|it| it.0)).collect();
         let cells = self.households.cells().filter(|&cell| leaving.has(cell));
-        let demand = Demand::of(&self.households, cells.chain(others));
+        let demand = Demand::of(&self.households, cells.chain(others), kept);
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
@@ -447,11 +448,11 @@ mod tests {
         for _ in 0..300 {
             city.step().unwrap();
         }
-        let all = Demand::of(&city.households, city.households.cells());
+        let all = Demand::of(&city.households, city.households.cells(), [1.0; 3]);
         let mut compared = 0;
         for leaving in (1..=100).filter_map(Travel::leaving) {
             let cells = city.households.cells().filter(|&cell| leaving.has(cell));
-            let some = Demand::of(&city.households, cells);
+            let some = Demand::of(&city.households, cells, [1.0; 3]);
             let homes = city.households.housed().keys().map(|it| it.address.cell);
             for cell in homes.filter(|&cell| leaving.has(cell)) {
                 assert_eq!(some.shopping(cell), all.shopping(cell));

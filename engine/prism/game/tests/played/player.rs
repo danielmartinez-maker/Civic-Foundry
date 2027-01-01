@@ -35,6 +35,7 @@ use prism_city::tariffs::SocialTariff;
 use prism_city::taxis::Licenses;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
+use prism_domain::car_tax::CarRate;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::flu::Distance;
@@ -473,7 +474,9 @@ fn tax_emissions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
         EmissionRate::Medium,
         EmissionRate::High,
     ];
-    city.tax_emissions(rates[random.next_below(4)]);
+    let chosen = random.next_below(4);
+    city.tax_emissions(rates[chosen]);
+    city.tax_cars([CarRate::None, CarRate::Low, CarRate::High][chosen % 3]);
     Ok(())
 }
 
@@ -619,6 +622,8 @@ fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 
 fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.light_parks(!city.has_park_lights());
+    city.pay_charging_points(city.has_park_lights());
+    city.pay_warnings(!city.has_park_lights());
     Ok(())
 }
 
@@ -688,7 +693,10 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
 }
 
 fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.plant_street_trees(random.next_below(3) != 0);
+    let are_planted = random.next_below(3) != 0;
+    city.plant_street_trees(are_planted);
+    city.offer_park_programs(are_planted);
+    city.run_city_radio(!are_planted);
     Ok(())
 }
 

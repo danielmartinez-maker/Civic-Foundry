@@ -76,6 +76,11 @@ features! {
     deadlines: crate::deadlines::Deadlines,
     internet: crate::internet::Internet,
     taxis: crate::taxis::Taxis,
+    car_tax: crate::car_tax::CarTax,
+    city_radio: crate::city_radio::CityRadio,
+    park_programs: crate::park_programs::ParkPrograms,
+    warnings: crate::warnings::Warnings,
+    electric_cars: crate::electric_cars::ElectricCars,
 }
 
 impl City {

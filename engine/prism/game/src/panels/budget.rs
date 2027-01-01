@@ -3,6 +3,7 @@
 use prism_city::appeals::CONTINUANCE_POSTING;
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
+use prism_city::car_tax::CAR_TAX;
 use prism_city::carbon::POWER_SALES;
 use prism_city::city::City;
 use prism_city::city::refinancing::REFINANCING;
@@ -192,6 +193,7 @@ impl Category {
             | FINES
             | EMISSION_TAX
             | POWER_SALES
+            | CAR_TAX
             | RETURNED
             | public_homes::RENTS
             | TICKETS

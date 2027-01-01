@@ -495,6 +495,42 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "health primary care general practitioner patients clinics",
     ),
     (
+        "Electric cars",
+        "city",
+        Some("electric-cars"),
+        "charging points fuel exhaust air pollution carbon vehicles power",
+    ),
+    (
+        "Warnings of disasters",
+        "city",
+        Some("warnings"),
+        "sirens drills alarm storm flood earthquake hurt evacuation safety",
+    ),
+    (
+        "Programs in parks",
+        "city",
+        Some("park-programs"),
+        "sports classes courses yoga parks playground events visitors",
+    ),
+    (
+        "Programs in parks",
+        "city",
+        Some("park-programs"),
+        "sports classes courses yoga parks playground visitors",
+    ),
+    (
+        "City radio",
+        "city",
+        Some("city-radio"),
+        "broadcaster station media press voters news television",
+    ),
+    (
+        "Tax on cars",
+        "city",
+        Some("car-tax"),
+        "vehicles drivers traffic congestion revenue ownership",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

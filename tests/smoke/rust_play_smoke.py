@@ -3390,6 +3390,60 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_electric_cars() -> None:
+    """Cars become electric with charging points, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        cars = page.get_by_test_id("electric-cars")
+        status = page.get_by_test_id("electric-cars-status")
+        expect(status).to_contain_text("All cars burn fuel.")
+        assert "electricCars" not in game.save()
+        cars.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("people buy electric cars")
+        game.step(100)
+        expect(status).to_contain_text("of the cars are electric")
+        save = game.save()
+        assert save["electricCars"]["hasPoints"] is True, save["electricCars"]
+        game.load(save)
+        expect(cars).to_have_value("paid")
+
+
+def check_warnings_programs_and_radio() -> None:
+    """Drills teach residents, parks get programs, the city has a station; saves keep that."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        warnings = page.get_by_test_id("warnings")
+        status = page.get_by_test_id("warnings-status")
+        expect(status).to_contain_text("Nobody warns people.")
+        warnings.select_option("paid")
+        expect(message).to_contain_text("pays for sirens and drills")
+        expect(page.get_by_test_id("park-programs-status")).to_contain_text("no parks")
+        page.get_by_test_id("park-programs").select_option("offered")
+        expect(message).to_contain_text("sports and classes in its parks")
+        cars = page.get_by_test_id("car-tax-status")
+        expect(cars).to_contain_text("People here have")
+        page.get_by_test_id("car-tax").select_option("high")
+        expect(cars).to_contain_text("$25 a month for each car brings")
+        radio = page.get_by_test_id("city-radio")
+        radio.select_option("on")
+        expect(page.get_by_test_id("city-radio-status")).to_contain_text("tells your side")
+        game.step(100)
+        expect(status).to_contain_text("of the residents know what to do")
+        save = game.save()
+        assert save["warnings"]["isPaid"] is True, save["warnings"]
+        assert save["carTax"]["rate"] == "high", save["carTax"]
+        assert save["parkPrograms"] == {"areOffered": True}, save["parkPrograms"]
+        game.load(save)
+        expect(warnings).to_have_value("paid")
+        expect(radio).to_have_value("on")
+        assert save["cityRadio"] == {"isOnAir": True}, save["cityRadio"]
+
+
 def check_taxis() -> None:
     """People take taxis once the city licenses them, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -4075,6 +4129,8 @@ def main() -> None:
     check_family_doctors()
     check_internet()
     check_taxis()
+    check_warnings_programs_and_radio()
+    check_electric_cars()
     check_specialist_referrals()
     check_unmatched()
     check_community()

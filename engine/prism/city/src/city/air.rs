@@ -104,9 +104,10 @@ impl City {
             let given = self.supply.power.served * skies.output(it.source) / all;
             stations.add(it.cell, given * PER_UNIT);
         }
+        let burning = self.electric_cars().burning();
         for (way, vehicles) in self.traffic.on_the_road(&self.network) {
             let [from, to] = self.network.ends_of(way);
-            traffic.add(from.max(to), vehicles * PER_VEHICLE);
+            traffic.add(from.max(to), vehicles * burning * PER_VEHICLE);
         }
         let old = self.utilities.of_kind(UtilityKind::Landfill);
         let depots = self.services.list().iter();

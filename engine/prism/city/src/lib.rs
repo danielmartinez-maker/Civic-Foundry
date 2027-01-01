@@ -182,9 +182,14 @@ pub mod weather;
 pub mod zones;
 pub mod zoning_rules;
 
+pub use city::car_tax;
+pub use city::city_radio;
+pub use city::electric_cars;
 pub use city::family_doctors;
 pub use city::internet;
+pub use city::park_programs;
 pub use city::taxis;
+pub use city::warnings;
 
 /// This part of a save cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

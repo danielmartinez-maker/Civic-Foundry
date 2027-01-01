@@ -202,6 +202,11 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
 | Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Tax on cars | `city/src/city/car_tax.rs`, `domain/src/car_tax.rs`, `game/src/panels/car_tax.rs` | None. Only this game has it; see [Tax on cars](ENV02_CAR_TAX.md) |
+| City radio | `city/src/city/city_radio.rs`, `domain/src/city_radio.rs`, `game/src/panels/city_radio.rs` | None. Only this game has it; see [City radio](MED01_CITY_RADIO.md) |
+| Programs in parks | `city/src/city/park_programs.rs`, `domain/src/park_programs.rs`, `game/src/panels/park_programs.rs` | None. Only this game has it; see [Programs in parks](PUB01_PARK_PROGRAMS.md) |
+| Warnings of disasters | `city/src/city/warnings.rs`, `domain/src/warnings.rs`, `game/src/panels/warnings.rs` | None. Only this game has it; see [Warnings](RSK01_WARNINGS.md) |
+| Electric cars | `city/src/city/electric_cars.rs`, `domain/src/electric_cars.rs`, `game/src/panels/electric_cars.rs` | None. Only this game has it; see [Electric cars](HIS03_ELECTRIC_CARS.md) |
 | Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
 | Pipes, sewers and dirty ground | `city/src/lines.rs`, `city/src/soil.rs`, `domain/src/soil.rs`, `city/src/water.rs`, `city/src/sewage.rs` | None. Only this game has it; see [Pipes, sewers and dirty ground](UTL11_PIPES.md) |
 | Heating | `city/src/heating.rs`, `city/src/city/heating.rs`, `domain/src/heating.rs`, `game/src/inspect/heating.rs` | None. Only this game has it; see [Heating](UTL11_HEATING.md) |

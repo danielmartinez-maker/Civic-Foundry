@@ -154,6 +154,11 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
 | Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
+| The tax on cars | `CarTax`; `Households` has what each pays | [Tax on cars](ENV02_CAR_TAX.md) |
+| The radio station of the city | `CityRadio`; `Press` keeps what newspapers wrote | [City radio](MED01_CITY_RADIO.md) |
+| Programs in parks | `ParkPrograms`; `Parks` keeps their wear | [Programs in parks](PUB01_PARK_PROGRAMS.md) |
+| Sirens and drills, and who knows what to do | `Warnings`; `Casualties` keeps who was hurt | [Warnings](RSK01_WARNINGS.md) |
+| Charging points and the share of electric cars | `ElectricCars` | [Electric cars](HIS03_ELECTRIC_CARS.md) |
 | Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.

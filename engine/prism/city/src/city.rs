@@ -179,9 +179,11 @@ pub mod brain_drain;
 mod breakdowns;
 pub mod building;
 mod building_code;
+pub mod car_tax;
 mod carbon;
 mod casualties;
 mod chronicle;
+pub mod city_radio;
 mod college;
 mod community;
 mod compensation;
@@ -199,6 +201,7 @@ pub mod earthquakes;
 pub mod earthworks;
 pub mod edits;
 mod elections;
+pub mod electric_cars;
 mod emission_tax;
 mod evictions;
 mod family_allowance;
@@ -240,6 +243,7 @@ mod opinion;
 mod outlook;
 mod oversight;
 pub mod park_lights;
+pub mod park_programs;
 mod park_wear;
 mod parking;
 mod passes;
@@ -286,6 +290,7 @@ mod surroundings;
 mod tariffs;
 pub mod taxis;
 mod tick;
+pub mod warnings;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
 mod water_reuse_tests;
@@ -2234,7 +2239,8 @@ impl City {
         let guests: Vec<_> = hotels
             .map(|(cell, it)| (cell, f64::from(it.guests())))
             .collect();
-        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, upkeep)
+        let care = (upkeep, self.park_programs().worth());
+        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, care)
     }
 
     /// How many live in each cell, in the order of the cells.
@@ -2442,6 +2448,7 @@ impl City {
             fines: self.inspections.hand_over(),
             emissions: self.emission_tax.settle(),
             power: climate.power_sales,
+            cars: self.features.car_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: {
                 let bill = self.services.total_operating_cost()
@@ -2555,7 +2562,9 @@ impl City {
     pub fn household_month(&self, number: u32) -> Option<HouseholdMonth> {
         let household = self.households.find(number)?;
         let cost = |home| self.market.cost_of(home);
-        self.households.month_of(household, self.incomes(), cost)
+        let others = self.other_money();
+        self.households
+            .month_of(household, self.incomes(), &others, cost)
     }
 
     /// Income, the costs of living and those of homes, for the month up to a tick.
@@ -2567,12 +2576,14 @@ impl City {
         self.public_homes.collect(self.public_rents(None));
         let families = self.allowance_cost(self.paid_allowance());
         self.family_allowance.owe(families);
-        let incomes = self.incomes();
+        let (incomes, others) = (self.incomes(), self.other_money());
         let (market, public_homes) = (&self.market, &self.public_homes);
         let cost = |home| market.cost_of(home);
         let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
         self.households
-            .settle_month(&self.cores, tick, incomes, cost, are_public);
+            .settle_month(&self.cores, tick, (incomes, &others), cost, are_public);
+        let for_cars = self.households.books().month.car_tax;
+        self.features.car_tax.collect(for_cars);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();
@@ -2694,7 +2705,9 @@ impl City {
                 Consumer {
                     cell,
                     user: User::Building(definition),
-                    power_demand: definition.power_demand + cooling_demand(definition, celsius),
+                    power_demand: definition.power_demand
+                        + cooling_demand(definition, celsius)
+                        + self.electric_cars().charging(definition),
                     heat_demand: heat_demand(definition, celsius, age(cell)),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)

@@ -39,7 +39,7 @@ pub(crate) use journeys::TransitMap;
 use journeys::{CHANGE_TICKS, Journey};
 use shops::Pull;
 
-mod demand;
+pub(crate) mod demand;
 pub mod journeys;
 mod shops;
 

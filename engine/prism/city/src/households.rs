@@ -33,6 +33,7 @@ use crate::people::{
 };
 use crate::residences::Residences;
 use crate::service_demand::Residents;
+use crate::travel::demand::CarShares;
 
 /// In the order in which they move to the city.
 pub(crate) const KINDS: [HouseholdKind; 7] = [
@@ -852,9 +853,10 @@ impl Households {
         &self,
         household: &Household,
         incomes: Incomes,
+        others: &Others,
         home_cost: impl Fn(Home) -> f64,
     ) -> Option<HouseholdMonth> {
-        HouseholdMonth::of(household, self.today(), incomes, home_cost)
+        HouseholdMonth::of(household, self.today(), incomes, others, home_cost)
     }
 
     /// Income pays for a home and other things. What is left pays off debts and is
@@ -865,19 +867,22 @@ impl Households {
         &mut self,
         workers: &Workers,
         tick: u64,
-        incomes: Incomes,
+        (incomes, others): (Incomes, &Others),
         home_cost: impl Fn(Home) -> f64 + Sync,
         are_public: impl Fn(Home) -> bool + Sync,
     ) {
         let today = self.today();
         let settle = |(month, lost): &mut (Month, i64), household: &mut Household| {
-            let Some(own) = HouseholdMonth::of(household, today, incomes, &home_cost) else {
+            let Some(own) = HouseholdMonth::of(household, today, incomes, others, &home_cost)
+            else {
                 return;
             };
             month.wages += own.wages;
             month.support += own.support;
             month.allowance += own.allowance;
             month.living += own.living;
+            month.interest += own.interest;
+            month.car_tax += own.car_tax;
             *match own.home.tenure {
                 Tenure::Owner => &mut month.homes,
                 Tenure::Renter if are_public(own.home) => &mut month.public_rent,
@@ -1189,7 +1194,17 @@ pub(crate) fn months_until(tick: i64) -> Option<f64> {
     is_tick.then(|| (tick as f64 / TICKS_PER_MONTH).floor() + 1.0)
 }
 
-/// Pays from the savings, and borrows what they lack.
+/// What else a month brings and costs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Others {
+    /// What banks pay for savings in a year, as a share of them.
+    pub interest: f64,
+    /// What the city takes for a car, in dollars.
+    pub car_tax: f64,
+    /// The share of households with a car.
+    pub cars: CarShares,
+}
+
 /// What one household gets and pays in a month, in cents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseholdMonth {
@@ -1200,8 +1215,12 @@ pub struct HouseholdMonth {
     pub support: i64,
     /// For children.
     pub allowance: i64,
+    /// For savings.
+    pub interest: i64,
     pub living: i64,
     pub home_cost: i64,
+    /// For cars, on average for households of its kind.
+    pub car_tax: i64,
 }
 
 impl HouseholdMonth {
@@ -1209,6 +1228,7 @@ impl HouseholdMonth {
         household: &Household,
         today: i64,
         incomes: Incomes,
+        others: &Others,
         home_cost: impl Fn(Home) -> f64,
     ) -> Option<Self> {
         let home = household.home()?;
@@ -1230,18 +1250,23 @@ impl HouseholdMonth {
             wages: earned - support,
             support,
             allowance,
+            interest: (household.savings as f64 * others.interest / 12.0) as i64,
             living: cents(income as f64 / 100.0 * habits(home.band).living_costs),
             home_cost: home_cost_in_cents(home_cost, home),
+            car_tax: cents(
+                others.car_tax * others.cars[home.band as usize][household.kind as usize],
+            ),
         })
     }
 
+    /// What they earn or get, without what their savings bring.
     pub fn income(&self) -> i64 {
         self.wages + self.support + self.allowance
     }
 
     /// What is left at the end. Below zero if savings or banks must pay.
     pub fn left(&self) -> i64 {
-        self.income() - self.living - self.home_cost
+        self.income() + self.interest - self.living - self.home_cost - self.car_tax
     }
 }
 
@@ -1249,6 +1274,7 @@ fn home_cost_in_cents(home_cost: impl Fn(Home) -> f64, home: Home) -> i64 {
     cents(f64::max(0.0, home_cost(home)))
 }
 
+/// Pays from the savings, and borrows what they lack.
 fn pay(household: &mut Household, due: i64) {
     let drawn = household.savings.min(due);
     household.savings -= drawn;
@@ -1464,7 +1490,7 @@ mod tests {
         households.settle_month(
             &Workers::default(),
             50,
-            Incomes::default(),
+            (Incomes::default(), &Others::default()),
             |_| 100.0,
             |_| false,
         );
@@ -1474,7 +1500,7 @@ mod tests {
         households.settle_month(
             &Workers::default(),
             100,
-            Incomes::default(),
+            (Incomes::default(), &Others::default()),
             |_| 1e4,
             |_| false,
         );
