@@ -308,6 +308,8 @@ pub struct SavedTrucks {
     pub warehouse_admission: WarehouseAdmission,
     #[serde(default, skip_serializing_if = "DispatchOrdering::is_standard")]
     pub dispatch_ordering: DispatchOrdering,
+    #[serde(default, skip_serializing_if = "LoadingOverflow::is_standard")]
+    pub loading_overflow: LoadingOverflow,
     pub next_vehicle_id: u64,
     pub dispatch_capacity: u64,
     pub vehicles: Vec<SavedTruck>,
@@ -326,6 +328,21 @@ pub enum DispatchOrdering {
 impl DispatchOrdering {
     fn is_standard(&self) -> bool {
         *self == Self::SupplyFirst
+    }
+}
+
+/// What a truck does at the existing patience limit if every designated loading bay is full.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoadingOverflow {
+    #[default]
+    StreetFallback,
+    ReturnAndRetry,
+}
+
+impl LoadingOverflow {
+    fn is_standard(&self) -> bool {
+        *self == Self::StreetFallback
     }
 }
 

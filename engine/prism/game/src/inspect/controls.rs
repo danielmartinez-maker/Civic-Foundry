@@ -216,6 +216,15 @@ pub fn works_refusal(refusal: WorksRefusal) -> &'static str {
         WorksRefusal::Duration => "Work zones last 10 to 120 whole simulation ticks.",
         WorksRefusal::AlreadyThere => "This link already has a work zone.",
         WorksRefusal::TooMany => "At most eight work zones can run at once.",
+        WorksRefusal::NoKnownDetour => {
+            "Complete closure requires a known physical alternate road path in both directions."
+        }
+        WorksRefusal::ActiveTransitRoute => {
+            "An active road transit vehicle still needs this link. Wait for it to finish."
+        }
+        WorksRefusal::Occupied => {
+            "A freight truck or emergency responder occupies this link. Wait until it is clear."
+        }
     }
 }
 
@@ -467,10 +476,19 @@ pub fn road_works(city: &City, cell: usize) -> String {
         let to = format!("toward ({}, {})", site.x, site.y);
         let (status, action) = match site.end_tick {
             None => ("no work zone".to_owned(), "Start"),
+            Some(tick) if site.complete_closure => (format!("completely closed until tick {tick}"), "Clear"),
             Some(tick) => (format!("active until tick {tick}"), "Clear"),
         };
+        let complete = if site.end_tick.is_none() {
+            format!(
+                r#"<button type="button" class="plate-btn" data-construction-closure-segment="{}">Start complete closure {to}</button>"#,
+                escape(&site.segment_id)
+            )
+        } else {
+            String::new()
+        };
         format!(
-            r#"<div><p>Toward ({}, {}): {status}</p><button type="button" class="plate-btn" data-work-zone-segment="{}">{action} work {to}</button><button type="button" class="plate-btn">Preview closure {to}</button><p role="status"></p></div>"#,
+            r#"<div><p>Toward ({}, {}): {status}</p><button type="button" class="plate-btn" data-work-zone-segment="{}">{action} work {to}</button>{complete}<button type="button" class="plate-btn">Preview closure {to}</button><p role="status"></p></div>"#,
             site.x,
             site.y,
             escape(&site.segment_id)
@@ -478,7 +496,7 @@ pub fn road_works(city: &City, cell: usize) -> String {
     });
     let rows: String = rows.collect();
     format!(
-        r#"<section data-testid="road-work-zones" aria-label="Temporary road works"><h4>Temporary road works</h4><p>Keeps {}% of approach capacity and adds {} ticks to the link cost. Roads remain open. No charge.</p><label>Work zone duration<select>{}</select></label>{}{rows}</section>"#,
+        r#"<section data-testid="road-work-zones" aria-label="Temporary road works"><h4>Temporary road works</h4><p>Keeps {}% of approach capacity and adds {} ticks to the link cost for partial work. Complete closure blocks both directions, requires a known physical alternate, and may be refused while vehicles need the link. Preview is topology only. No charge.</p><label>Work zone duration<select>{}</select></label>{}{rows}</section>"#,
         whole(WORKS_OPEN_SHARE * 100.0),
         plain(WORKS_DELAY),
         durations.concat(),
@@ -885,6 +903,26 @@ mod tests {
             serde_json::to_vec(&city.saved()).expect("city save"),
             before
         );
+    }
+
+    #[test]
+    fn road_works_offer_complete_construction_closure() {
+        let city = City::living().ok().expect("populated city");
+        let cell = city
+            .roads()
+            .cells()
+            .iter()
+            .enumerate()
+            .find_map(|(cell, _)| (!city.work_sites(cell).is_empty()).then_some(cell))
+            .expect("road with a neighboring link");
+        let before = serde_json::to_vec(&city.saved()).expect("save");
+        let html = road_works(&city, cell);
+        assert!(
+            html.contains("Start complete closure"),
+            "road works must offer an explicit complete closure mode"
+        );
+        assert!(html.contains("Start work toward"));
+        assert_eq!(serde_json::to_vec(&city.saved()).expect("save"), before);
     }
 
     #[test]

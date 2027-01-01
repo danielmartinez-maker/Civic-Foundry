@@ -1,0 +1,9 @@
+# Clinical research review (EDU-05, PIN 62081)
+
+Select a hospital, while a college is present and its research is funded. The Inspector quotes the number of **currently occupied staffed beds**, capped at 20, the one-time fee, and the earned knowledge gain. The review uses anonymous simulated cohort counts, not patient identities. Clinics, empty hospitals and unstaffed hospitals cannot commission a review. The city can pay for one review per municipal month (ticks / 50), regardless of hospital. There is no automatic review or recurring expense.
+
+For 12 cases, the fee is $500 + $50 × 12 = $1,100. If Leading research owns 20% knowledge, its target is 100%; the increment is (1 − .20) × .01 × 12/20 = .0048, so resulting knowledge is 20.48%. With no positive target gap, or when the resulting knowledge would be below the existing .001 minimum, no review is sold. Stale case count or current offer requires reinspection; insufficient cash changes nothing.
+
+Research owns the single bounded historical record `clinicalStudy: {tick,cases}`; Treasury posts the exact expense as Operations. Services supplies real current occupancy and staffed beds but receives no change to admission, discharge, treatment, staffing or queue. Research's existing monthly decay and patent floor continue unchanged. The review is not a permanent floor, a health intervention, or a new factory multiplier. The latest record remains valid after both facilities close, while an ordinary untouched save omits it entirely. Economics displays the latest completed citywide review; the hospital quote follows actual simulation state.
+
+Tests: `city::research::tests`, budget classification, and `tests/smoke/rust_clinical_research_smoke.py`. Innovation clusters, private health research commercialization and new research institutions are outside this slice.

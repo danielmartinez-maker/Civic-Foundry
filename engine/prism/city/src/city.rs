@@ -300,6 +300,7 @@ mod surroundings;
 mod tariffs;
 pub mod taxis;
 mod tick;
+pub mod utility_corridors;
 pub mod wage_tax;
 pub mod warnings;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
@@ -1216,6 +1217,9 @@ impl City {
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
+        if !city.valid_municipal_corridors() {
+            return Err(CityError::Damaged("municipal utility corridor"));
+        }
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.services.set_local_funding(city.areas.funding());
@@ -1279,6 +1283,9 @@ impl City {
             .iter()
             .filter_map(|&(x, y)| grid.cell_at(x, y))
             .collect();
+        if cells.iter().any(|&cell| self.plots.utility_corridor(cell)) {
+            return Err(SurveyRefusal::ProtectedParcel.into());
+        }
         if cells.iter().any(|&cell| self.is_occupied(cell)) {
             return Err(BuildRoadRefusal::Occupied);
         }
@@ -1302,6 +1309,9 @@ impl City {
     /// Bulldozes the road, building, transit stop, park, hotel, stadium, college, library,
     /// shelter, heating plant or zone at a cell of the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        if self.plots.utility_corridor(cell) {
+            return Err(SurveyRefusal::ProtectedParcel.into());
+        }
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
             return Err(ClearRefusal::RequiredFrontage);
         }
@@ -2058,6 +2068,13 @@ impl City {
         ordering: prism_domain::economy::DispatchOrdering,
     ) {
         self.economy.set_dispatch_ordering(ordering);
+    }
+
+    pub(super) fn do_set_loading_overflow(
+        &mut self,
+        overflow: prism_domain::economy::LoadingOverflow,
+    ) {
+        self.economy.set_loading_overflow(overflow);
     }
 
     pub fn economy(&self) -> &Economy {

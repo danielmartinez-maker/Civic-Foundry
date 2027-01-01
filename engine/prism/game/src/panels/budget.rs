@@ -24,7 +24,7 @@ use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
 use prism_city::rescue::{HELP, REPAYMENT};
-use prism_city::research::PATENT_FILING;
+use prism_city::research::{CLINICAL_STUDY_POSTING, PATENT_FILING};
 use prism_city::research_licences::LICENCES;
 use prism_city::reserve_fund::{FROM_FUND, INTO_FUND};
 use prism_city::roads::RoadKind;
@@ -210,8 +210,13 @@ impl Category {
             {
                 Self::Operations
             }
-            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL | CONTINUANCE_POSTING
+            "Operating costs"
+            | CAMPAIGN
+            | REFERENDUM
+            | FESTIVAL
+            | CONTINUANCE_POSTING
             | PATENT_FILING
+            | CLINICAL_STUDY_POSTING
                 if is_debit =>
             {
                 Self::Operations
@@ -545,6 +550,20 @@ mod patent_posting_tests {
         let posting = Posting {
             amount: -1500.0,
             reason: PATENT_FILING.to_owned(),
+            balance_after: 750.0,
+        };
+        assert_eq!(Category::of(&posting), Category::Operations);
+    }
+}
+
+#[cfg(test)]
+mod clinical_posting_tests {
+    use super::*;
+    #[test]
+    fn review_is_an_operating_debit() {
+        let posting = Posting {
+            amount: -1100.0,
+            reason: CLINICAL_STUDY_POSTING.to_owned(),
             balance_after: 750.0,
         };
         assert_eq!(Category::of(&posting), Category::Operations);

@@ -16,7 +16,7 @@ Inspect an occupied private building to review its property assessment. Worn bui
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
-Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md).
+Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md). Inspect an existing road to start a finite, complete construction closure when both directions have an alternate, or continue to use partial road works. See [Complete construction closures](docs/BLD02_CONSTRUCTION_CLOSURES.md).
 
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
@@ -65,6 +65,10 @@ Terrain inspection reports the actual upper soil material, in-place volume, grou
 ## Terrain earthworks
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
+
+## Municipal utility corridors
+
+Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md).
 
 ## Road tolls
 
@@ -196,7 +200,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
-- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
+- Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
 - Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).
@@ -457,6 +461,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 **Factory equipment:** Open an operating manufacturer's Inspector to buy firm-funded equipment. It adds up to 25% rated output, wears over 20 productive shifts, and respects the firm's base payroll reserve and existing stock limits. [Factory equipment](docs/ECO02_FIRM_EQUIPMENT.md).
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
+
+**Last-mile loading overflow:** In **Economy**, choose whether trucks may unload on the street after the existing full-loading-bay wait, or return the real cargo and retry the same order. Free or absent designated bays and receiving hours remain as before. See [loading overflow](docs/LOG04_LOADING_OVERFLOW.md).
 
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 

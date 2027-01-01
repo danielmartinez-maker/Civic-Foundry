@@ -155,6 +155,14 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="heritage-end"]"#, "End of protection"),
     (r#"[data-testid="public-homes-build"]"#, "Public homes"),
     (
+        r#"[data-testid="reserve-utility-corridor"]"#,
+        "Reserve utility corridor",
+    ),
+    (
+        r#"[data-testid="release-utility-corridor"]"#,
+        "Release utility corridor",
+    ),
+    (
         r#"[data-testid="alternate-feeder-toggle"]"#,
         "Feeder switch",
     ),

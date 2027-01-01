@@ -38,6 +38,8 @@
 
 **Easement** — legal access/use constraint crossing or affecting parcel land.
 
+**Municipal utility corridor** — a whole vacant surveyed parcel reserved exclusively for future utilities, with development and land edits protected until administrative release.
+
 **Dimensional zoning** — zoning expressed through constraints such as allowed use, FAR, height, coverage, setbacks, and frontage.
 
 **FAR** — floor-area ratio: allowable/realized floor area relative to parcel area.
@@ -260,6 +262,8 @@
 
 **Knowledge** — what researchers at the college found out, from 0 to 1. It grows and fades slowly, and factories make more with it.
 
+**Clinical research review** — one paid, anonymous review of occupied staffed hospital beds per municipal month that earns a small share of the existing academic research target gap. No clinical outcome or capacity change.
+
 **Research patent** — a paid public disclosure of an earned milestone. Its legal term lasts twenty simulated years; its published knowledge floor endures.
 
 **Winter market** — a market that the city holds each winter, so that more visitors want to come in the quiet months.
@@ -461,3 +465,4 @@
 **Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).
 
 **Timed metro connection**: An optional receiving-line limit that allows a metro train to extend its ordinary open-door wait for actual transferring riders already in a compatible inbound metro tunnel. The limit is extra ticks per arrival, not a guaranteed connection. See [Timed metro connections](../MOB06_TIMED_METRO_CONNECTIONS.md).
+**Loading overflow**: The existing freight last-edge patience boundary when designated loading bays remain full. The optional return-and-retry policy releases the freight slot, returns real cargo through the existing cancellation path and keeps the original order waiting instead of unloading on the street. See [Last-mile loading overflow](../LOG04_LOADING_OVERFLOW.md).

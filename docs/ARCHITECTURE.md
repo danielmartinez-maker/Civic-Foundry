@@ -68,7 +68,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md), [detention preview](UTL01_STORMWATER_DETENTION.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
+| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md), [municipal utility corridors](UTL07_MUNICIPAL_CORRIDORS.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md), [school districts](EDU01_SCHOOL_DISTRICTS.md) |
@@ -132,7 +132,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
 | Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
-| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
+| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs`; complete construction works use the same capacity-zero record and finite expiry, with existing road transit and fleet occupancy checks in `City`. | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md), [complete closures](BLD02_CONSTRUCTION_CLOSURES.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
 | Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
@@ -148,7 +148,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md), [who leaves](EDU04_GRADUATES_LEAVE.md) |
 | Who is at school, meals, buses and catch-up lessons | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [catch-up teaching](EDU06_CATCH_UP.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
-| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing fees; the existing monthly research update and factory boost remain authoritative. |
+| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing and [clinical review](EDU05_CLINICAL_RESEARCH.md) fees. Research owns the last completed review and capped target-gap gain, reads staffed and occupied inpatient counts from Services, and never changes patient queues. The existing monthly research update and factory boost remain authoritative. |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
@@ -307,6 +307,10 @@ Planned times decide which streets people take. Whether and how they travel depe
 ## Emissions
 
 `Carbon` owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are, and what `Supply` served when a month ends. `Utilities` owns what each station runs on, and `Skies` in `city/src/renewables.rs` says what wind and sun give in the weather of a tick.
+
+### Last-mile loading overflow (LOG-04)
+
+The existing freight fleet owns the optional full-loading-bay policy. Parking remains the authority over real designated curb capacity and holds; it returns the same Free, Full or None result. At the existing final-edge patience boundary, the opt-in policy issues the ordinary canceled shipment ending for Full, so Economy returns local cargo through the existing stock and sector path and puts the same order back to waiting. No receipt, money settlement, new loading hold, route, capacity or return vehicle is created. Closed receiving hours pause the existing patience calculation, and free or absent bays, zero-road shared frontage and regional exports retain their existing paths. Only the optional policy is persisted. See [loading overflow](LOG04_LOADING_OVERFLOW.md).
 
 ### Freight receiving windows (LOG-03)
 

@@ -26,9 +26,9 @@ use prism_domain::appeals::SavedFreight as Freight;
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
     CargoStatus, Commodity, DispatchOrdering, Employment, Financials, FirmKind, FirmStatus,
-    FirmZone, OrderStatus, SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy,
-    SavedFinancials, SavedFirm, SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade,
-    Sector, Stock, Trouble, WarehouseAdmission,
+    FirmZone, LoadingOverflow, OrderStatus, SavedAccounts, SavedCargo, SavedCargoToken,
+    SavedEconomy, SavedFinancials, SavedFirm, SavedFirms, SavedGateway, SavedInventories,
+    SavedStock, SavedTrade, Sector, Stock, Trouble, WarehouseAdmission,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_domain::sectors::SectorBook;
@@ -623,6 +623,14 @@ impl Economy {
 
     pub(crate) fn set_dispatch_ordering(&mut self, ordering: DispatchOrdering) {
         self.trucks.dispatch_ordering = ordering;
+    }
+
+    pub fn loading_overflow(&self) -> LoadingOverflow {
+        self.trucks.loading_overflow
+    }
+
+    pub(crate) fn set_loading_overflow(&mut self, overflow: LoadingOverflow) {
+        self.trucks.loading_overflow = overflow;
     }
 
     /// The live fleet and waiting requests. No future arrival, extra trucks or cargo are invented.
@@ -2845,6 +2853,7 @@ mod supplier_index_tests {
                     receiving_window: Default::default(),
                     warehouse_admission: Default::default(),
                     dispatch_ordering: Default::default(),
+                    loading_overflow: Default::default(),
                     vehicles: vec![],
                 },
                 &grid,
@@ -3197,6 +3206,250 @@ mod supplier_index_tests {
         assert!(
             !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("dispatchOrdering")
         );
+    }
+
+    #[test]
+    fn loading_overflow_returns_real_cargo_then_retries_without_settlement() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let good = Commodity::ConsumerGoods;
+            let buyer = FirmNumber::new(2);
+            economy.orders.add(good, 5.0, Partner::Firm(buyer), None, 1);
+            economy.books.close(economy.firms.iter());
+            let total = economy.goods_accounted();
+            let before_accounts = economy.saved_accounts();
+            let mut saved = serde_json::to_value(economy.trucks.saved(around.network)).unwrap();
+            saved["loadingOverflow"] = serde_json::json!("returnAndRetry");
+            saved["dispatchCapacity"] = serde_json::json!(1);
+            economy.trucks = Trucks::load(
+                serde_json::from_value(saved).unwrap(),
+                &economy.grid,
+                around.network,
+            )
+            .unwrap();
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 1);
+            let original = economy.trucks.list()[0].shipment;
+            assert_ne!(
+                original.ends[0], original.ends[1],
+                "fixture must have a real road leg"
+            );
+            let buyer_stock = economy.firms[buyer].stocks.get(good).on_hand;
+            let mut replay = economy.clone();
+            replay.trucks = Trucks::load(
+                economy.trucks.saved(around.network),
+                &economy.grid,
+                around.network,
+            )
+            .unwrap();
+            for version in [&mut economy, &mut replay] {
+                let mut junctions = Junctions::default();
+                for tick in 13..113 {
+                    version.move_trucks(tick, around, &mut junctions, |_, _| Bay::Full);
+                }
+                assert_eq!(
+                    version.totals.deliveries, 0,
+                    "full bay must not settle a load"
+                );
+                assert_eq!(version.saved_accounts(), before_accounts);
+                assert_eq!(version.goods_accounted(), total);
+                assert_eq!(version.firms[buyer].stocks.get(good).on_hand, buyer_stock);
+                assert_eq!(version.trucks.left(), 1);
+                let retried = version.orders.get(original.order).unwrap();
+                assert_eq!(retried.status, OrderStatus::Waiting);
+                assert_eq!(retried.created_tick, 1);
+                assert_eq!(retried.quantity, original.quantity);
+                assert!(retried.shipment.is_none());
+                assert!(version.are_shipments_right());
+                assert!(
+                    version
+                        .open_books()
+                        .values()
+                        .all(crate::economy::sector_books::adds_up)
+                );
+                version.send_trucks(212, around);
+                assert_eq!(version.trucks.list().len(), 1);
+                let second = version.trucks.list()[0].shipment;
+                assert_eq!(second.order, original.order);
+                assert_ne!(second.number, original.number);
+                for tick in 213..313 {
+                    version.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+                }
+                assert_eq!(version.totals.deliveries, 1);
+                assert_eq!(
+                    version.orders.get(original.order).unwrap().status,
+                    OrderStatus::Delivered
+                );
+                assert_eq!(version.goods_accounted(), total);
+                assert_eq!(
+                    version.firms[buyer].stocks.get(good).on_hand,
+                    buyer_stock + 5.0
+                );
+                assert!(version.are_shipments_right());
+                assert!(
+                    version
+                        .open_books()
+                        .values()
+                        .all(crate::economy::sector_books::adds_up)
+                );
+            }
+            assert_eq!(economy.saved(around.network), replay.saved(around.network));
+        });
+    }
+
+    #[test]
+    fn loading_overflow_save_roundtrip_and_invalid_policy() {
+        use crate::city::City;
+        let city = City::living().ok().unwrap();
+        let before = city.save_file().unwrap();
+        assert!(!String::from_utf8_lossy(&before).contains("loadingOverflow"));
+        let mut saved: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        saved["economyDomain"]["freightVehicles"]["loadingOverflow"] =
+            serde_json::json!("returnAndRetry");
+        let loaded = City::load(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        let exact: serde_json::Value =
+            serde_json::from_slice(&loaded.save_file().unwrap()).unwrap();
+        assert_eq!(
+            exact["economyDomain"]["freightVehicles"]["loadingOverflow"],
+            "returnAndRetry"
+        );
+        // Older versions must not silently acquire the new mode.
+        let mut legacy = saved.clone();
+        legacy["saveFormat"] = serde_json::json!(1);
+        let imported = prism_domain::compat::city_save::import_city_save_json(
+            &serde_json::to_vec(&legacy).unwrap(),
+        );
+        assert!(
+            matches!(imported, Err(prism_domain::error::P2AError::Decode { message })
+            if message == "economyDomain.freightVehicles.loadingOverflow requires save format 2")
+        );
+        saved["economyDomain"]["freightVehicles"]["loadingOverflow"] = serde_json::json!("invalid");
+        assert!(City::load(&serde_json::to_vec(&saved).unwrap()).is_err());
+    }
+
+    #[test]
+    fn loading_overflow_typed_edit_and_replay_preserve_independent_freight_policies() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        city.set_dispatch_ordering(DispatchOrdering::OldestFirst);
+        city.set_warehouse_admission(WarehouseAdmission::ShelfSpace);
+        let before = city.save_file().unwrap();
+        let mut replay = City::load(&before).unwrap();
+        assert_eq!(
+            city.economy().loading_overflow(),
+            LoadingOverflow::StreetFallback
+        );
+        city.set_loading_overflow(LoadingOverflow::ReturnAndRetry);
+        let saved = city.save_file().unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        assert_eq!(
+            loaded.economy().loading_overflow(),
+            LoadingOverflow::ReturnAndRetry
+        );
+        assert_eq!(
+            loaded.economy().dispatch_ordering(),
+            DispatchOrdering::OldestFirst
+        );
+        assert_eq!(
+            loaded.economy().warehouse_admission(),
+            WarehouseAdmission::ShelfSpace
+        );
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        for _ in 0..30 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+            replay.step().unwrap();
+        }
+        assert_eq!(city.save_file(), loaded.save_file());
+        assert_eq!(replay.save_file(), loaded.save_file());
+        loaded.set_loading_overflow(LoadingOverflow::StreetFallback);
+        assert!(!String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("loadingOverflow"));
+    }
+
+    #[test]
+    fn loading_overflow_uses_actual_designated_parking_bays_for_return_and_retry() {
+        use crate::parking::Parking;
+        use crate::roads::RoadKind;
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let buyer = FirmNumber::new(2);
+            let good = Commodity::ConsumerGoods;
+            economy.orders.add(good, 5.0, Partner::Firm(buyer), None, 1);
+            economy.set_loading_overflow(LoadingOverflow::ReturnAndRetry);
+            economy.books.close(economy.firms.iter());
+            let total = economy.goods_accounted();
+            economy.send_trucks(12, around);
+            let shipment = economy.trucks.list()[0].shipment;
+            let width = economy.grid.width;
+            let cell = economy.firms[buyer].cell;
+            let location = |cell| format!("{},{}", cell % width, cell / width);
+            let building = format!("building:lot:{}", location(cell));
+            let facility = format!("inv:curb:{building}");
+            let mut roads = vec![None; economy.grid.len()];
+            roads[24..36].fill(Some(RoadKind::Local));
+            let saved = serde_json::from_value(serde_json::json!({
+                "curbRegulationOverrides": [{"segmentId": location(shipment.ends[1]), "regulation": "loading"}],
+                "facilities": [{
+                    "id": facility, "destinationId": building, "capacity": 2, "occupied": 0,
+                    "legal": true, "pricePerTrip": 0.0, "baseSearchTicks": 6.0, "curbRegulation": "loading"
+                }],
+                "reservations": []
+            })).unwrap();
+            let mut parking = Parking::load(saved, &economy.grid, &roads).unwrap();
+            let mut junctions = Junctions::default();
+            for tick in 13..113 {
+                parking.advance(tick, std::iter::empty(), HashSet::new);
+                // Model two other deliveries using actual parking reservations. Their
+                // holds expire normally and the next arrivals fill the same two bays.
+                for name in ["freight-vehicle:99", "freight-vehicle:100"] {
+                    assert_eq!(parking.unload(cell, width, name, tick), Bay::Free);
+                }
+                economy.move_trucks(tick, around, &mut junctions, |at, truck| {
+                    parking.unload(at, width, truck, tick)
+                });
+            }
+            let busy = parking.saved(width);
+            assert_eq!(busy.facilities[0].occupied, 2);
+            assert_eq!(busy.reservations.len(), 2);
+            assert!(
+                !busy
+                    .reservations
+                    .iter()
+                    .any(|hold| hold.vehicle_id == "freight-vehicle:1")
+            );
+            assert_eq!(economy.totals.deliveries, 0);
+            assert_eq!(
+                economy.orders.get(shipment.order).unwrap().status,
+                OrderStatus::Waiting
+            );
+            assert_eq!(economy.goods_accounted(), total);
+
+            parking.advance(212, std::iter::empty(), HashSet::new);
+            assert!(parking.saved(width).reservations.is_empty());
+            economy.send_trucks(212, around);
+            let second = economy.trucks.list()[0].shipment;
+            assert_eq!(second.order, shipment.order);
+            let mut settled_with_bay = false;
+            for tick in 213..313 {
+                parking.advance(tick, std::iter::empty(), HashSet::new);
+                economy.move_trucks(tick, around, &mut junctions, |at, truck| {
+                    parking.unload(at, width, truck, tick)
+                });
+                settled_with_bay |= parking
+                    .saved(width)
+                    .reservations
+                    .iter()
+                    .any(|hold| hold.vehicle_id == "freight-vehicle:2");
+            }
+            assert!(settled_with_bay);
+            assert_eq!(economy.totals.deliveries, 1);
+            assert_eq!(
+                economy.orders.get(shipment.order).unwrap().status,
+                OrderStatus::Delivered
+            );
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+        });
     }
 
     #[test]

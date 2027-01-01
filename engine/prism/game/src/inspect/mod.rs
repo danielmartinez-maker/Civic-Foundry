@@ -40,7 +40,9 @@ use crate::panels::{air, earthquakes, flood_insurance, floods, inspections, reco
 use prism_city::city::City;
 
 pub use ground::season_name;
-pub use service::hospital_board;
+pub use service::{
+    clinical_study, clinical_study_completed, clinical_study_history, hospital_board,
+};
 
 /// A title, and plain text by line.
 #[derive(Clone, Debug, PartialEq, Eq)]

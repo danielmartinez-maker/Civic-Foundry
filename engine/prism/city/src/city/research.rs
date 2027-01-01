@@ -1,7 +1,11 @@
 //! Research that the city pays for at its college.
 
 use super::City;
-use crate::research::{Effort, NoCollege, PATENT_FILING, PatentRefusal, PatentStage, Research};
+use crate::research::{
+    CLINICAL_STUDY_POSTING, ClinicalQuote, ClinicalRefusal, Effort, MAX_CLINICAL_CASES, NoCollege,
+    PATENT_FILING, PatentRefusal, PatentStage, Research,
+};
+use crate::services::ServiceKind;
 
 impl City {
     pub fn research(&self) -> &Research {
@@ -29,6 +33,52 @@ impl City {
             .map_err(|_| PatentRefusal::InsufficientFunds)?;
         self.research.file_patent(stage, self.tick);
         Ok(fee)
+    }
+
+    /// Review only actual occupied, staffed hospital beds, without touching patient state.
+    pub fn clinical_study_quote(&self, cell: usize) -> Result<ClinicalQuote, ClinicalRefusal> {
+        let at = self
+            .services
+            .at(cell)
+            .filter(|&at| self.services.list()[at].definition.kind == ServiceKind::Hospital)
+            .ok_or(ClinicalRefusal::NoHospital)?;
+        self.training.college().ok_or(ClinicalRefusal::NoCollege)?;
+        let beds = self.services.beds(at);
+        if beds == 0 {
+            return Err(ClinicalRefusal::NoStaffedBeds);
+        }
+        let cases = self
+            .services
+            .patients()
+            .at(at)
+            .0
+            .min(beds)
+            .min(MAX_CLINICAL_CASES);
+        if cases == 0 {
+            return Err(ClinicalRefusal::NoInpatients);
+        }
+        let quote = self.research.clinical_quote(self.tick, cases)?;
+        if quote.fee > self.treasury.balance() {
+            return Err(ClinicalRefusal::InsufficientFunds);
+        }
+        Ok(quote)
+    }
+
+    /// Revalidate before any debit; the quoted fee cannot change silently.
+    pub(super) fn do_commission_clinical_study(
+        &mut self,
+        cell: usize,
+        cases: u64,
+    ) -> Result<ClinicalQuote, ClinicalRefusal> {
+        let quote = self.clinical_study_quote(cell)?;
+        if quote.cases != cases {
+            return Err(ClinicalRefusal::ChangedQuote);
+        }
+        self.treasury
+            .try_debit(quote.fee, CLINICAL_STUDY_POSTING.to_owned())
+            .map_err(|_| ClinicalRefusal::InsufficientFunds)?;
+        self.research.complete_clinical_study(self.tick, quote);
+        Ok(quote)
     }
 
     /// Pays for so much research each month from now on.
@@ -144,6 +194,213 @@ mod tests {
         }
         assert_eq!(loaded.research().knowledge(), 0.05);
         assert!((boost(loaded.research().knowledge()) - 1.004).abs() < 1e-12);
+    }
+
+    #[test]
+    fn completed_clinical_review_survives_facility_closure() {
+        let city = with_college();
+        let mut draft = serde_json::to_value(city.saved()).unwrap();
+        let record = serde_json::json!({"tick": 1, "cases": 12});
+        draft["research"] = serde_json::json!({
+            "knowledge": 0.2,
+            "clinicalStudy": record,
+        });
+        let mut restored = City::load(draft.to_string().as_bytes()).unwrap();
+        let college = restored.training().college().unwrap().cell;
+        restored.clear(college).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.saved()).unwrap()["research"]["clinicalStudy"],
+            record,
+            "a completed review is city history, not a live hospital or college reference"
+        );
+        for _ in 0..1_000 {
+            restored.research.pass_month();
+        }
+        assert_eq!(restored.research().knowledge(), 0.0);
+        assert_eq!(
+            serde_json::to_value(restored.saved()).unwrap()["research"]["clinicalStudy"],
+            record,
+            "review history does not introduce a new permanent knowledge floor"
+        );
+        assert_eq!(
+            save(&City::load(&save(&restored)).unwrap()),
+            save(&restored)
+        );
+    }
+
+    #[test]
+    fn malformed_clinical_reviews_refuse_the_whole_city() {
+        let city = with_college();
+        let base = serde_json::to_value(city.saved()).unwrap();
+        for record in [
+            serde_json::json!({"tick": 0, "cases": 12}),
+            serde_json::json!({"tick": city.tick + 1, "cases": 12}),
+            serde_json::json!({"tick": 1, "cases": 0}),
+            serde_json::json!({"tick": 1, "cases": 21}),
+            serde_json::json!({"tick": 1, "cases": 2.5}),
+            serde_json::json!({"tick": 1, "cases": 12, "hospital": 0}),
+            serde_json::json!(null),
+        ] {
+            let mut draft = base.clone();
+            draft["research"] = serde_json::json!({"knowledge": 0.2, "clinicalStudy": record});
+            assert!(City::load(draft.to_string().as_bytes()).is_err(), "{draft}");
+        }
+    }
+
+    fn hospital_city(cases: u64, effort: Effort, knowledge: f64) -> (City, usize) {
+        let mut city = with_college();
+        city.treasury
+            .credit(1_000_000.0, "Test services".to_owned());
+        city.place_service(ServiceKind::Hospital, 58.0, 42.0)
+            .unwrap();
+        let hospital = city
+            .services
+            .list()
+            .iter()
+            .find(|service| service.definition.kind == ServiceKind::Hospital)
+            .unwrap();
+        let cell = hospital.cell;
+        let id = hospital.id.clone();
+        let mut draft = serde_json::to_value(city.saved()).unwrap();
+        draft["research"] = serde_json::to_value(prism_domain::research::SavedResearch {
+            effort,
+            knowledge,
+            ..Default::default()
+        })
+        .unwrap();
+        let cohorts = if cases == 0 {
+            vec![]
+        } else {
+            vec![
+                serde_json::json!({"facilityId": id, "patients": cases, "releaseTick": city.tick + 100}),
+            ]
+        };
+        draft["civicInstitutions"]["healthcare"] = serde_json::json!({
+            "stays": cohorts, "waiting": [], "admitted": cases,
+            "turnedAway": 0, "recentWaitTicks": 0
+        });
+        (City::load(draft.to_string().as_bytes()).unwrap(), cell)
+    }
+
+    #[test]
+    fn clinical_review_pays_for_actual_cases_once_and_replays() {
+        use crate::city::edits::Edit;
+        let (mut city, cell) = hospital_city(12, Effort::Leading, 0.2);
+        let at = city.services.at(cell).unwrap();
+        assert!(city.services.beds(at) >= 12);
+        let quote = city.clinical_study_quote(cell).unwrap();
+        assert_eq!(quote.cases, 12);
+        assert_eq!(quote.fee, 1100.0);
+        assert!((quote.gain - 0.0048).abs() < 1e-12);
+        let cash = city.treasury.balance();
+        let services = city.services.clone();
+        let before = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 13),
+            Err(ClinicalRefusal::ChangedQuote)
+        );
+        assert_eq!(save(&city), before);
+        assert_eq!(city.commission_clinical_study(cell, 12), Ok(quote));
+        assert_eq!(city.treasury.balance(), cash - 1100.0);
+        let posting = city.treasury.postings().last().unwrap();
+        assert_eq!(
+            (posting.amount, posting.reason.as_str()),
+            (-1100.0, CLINICAL_STUDY_POSTING)
+        );
+        assert_eq!(city.services, services);
+        assert!((city.research().knowledge() - 0.2048).abs() < 1e-12);
+        let after = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 12),
+            Err(ClinicalRefusal::AlreadyThisMonth)
+        );
+        assert_eq!(save(&city), after);
+        let mut redo = City::load(&before).unwrap();
+        assert!(redo.redo(&Edit::CommissionClinicalStudy { cell, cases: 12 }));
+        assert_eq!(save(&redo), after);
+        let mut reload = City::load(&after).unwrap();
+        assert_eq!(save(&reload), after);
+        pass(&mut city, 50);
+        pass(&mut reload, 50);
+        assert_eq!(save(&reload), save(&city));
+        // The calendar boundary, not elapsed time since the previous review.
+        assert!(city.research.clinical_quote(city.tick, 12).is_ok());
+    }
+
+    #[test]
+    fn clinical_review_refusals_and_capacity_preserve_state() {
+        let (mut city, cell) = hospital_city(32, Effort::Leading, 0.2);
+        let at = city.services.at(cell).unwrap();
+        let beds = city.services.beds(at);
+        assert_eq!(city.clinical_study_quote(cell).unwrap().cases, beds.min(20));
+        city.services.list[at].upkeep.staff = 0;
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 20),
+            Err(ClinicalRefusal::NoStaffedBeds)
+        );
+        assert_eq!(save(&city), unchanged);
+
+        let (mut city, cell) = hospital_city(0, Effort::Leading, 0.2);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 1),
+            Err(ClinicalRefusal::NoInpatients)
+        );
+        assert_eq!(save(&city), unchanged);
+        let (mut city, cell) = hospital_city(12, Effort::None, 0.2);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 12),
+            Err(ClinicalRefusal::NotFunded)
+        );
+        assert_eq!(save(&city), unchanged);
+        let (mut city, cell) = hospital_city(12, Effort::Small, 0.3);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 12),
+            Err(ClinicalRefusal::NoGap)
+        );
+        assert_eq!(
+            city.commission_clinical_study(0, 12),
+            Err(ClinicalRefusal::NoHospital)
+        );
+        assert_eq!(save(&city), unchanged);
+        let college = city.training().college().unwrap().cell;
+        city.clear(college).unwrap();
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 12),
+            Err(ClinicalRefusal::NoCollege)
+        );
+        assert_eq!(save(&city), unchanged);
+        let (mut city, cell) = hospital_city(12, Effort::Leading, 0.2);
+        let cash = city.treasury.balance();
+        city.treasury
+            .try_debit(cash, "Test cash exhaustion".into())
+            .unwrap();
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 12),
+            Err(ClinicalRefusal::InsufficientFunds)
+        );
+        assert_eq!(save(&city), unchanged);
+    }
+
+    #[test]
+    fn clinical_review_respects_the_minimum_representable_knowledge() {
+        let (mut city, cell) = hospital_city(6, Effort::Small, 0.0);
+        let unchanged = save(&city);
+        assert_eq!(
+            city.commission_clinical_study(cell, 6),
+            Err(ClinicalRefusal::TooSmall)
+        );
+        assert_eq!(save(&city), unchanged);
+        let (mut city, cell) = hospital_city(7, Effort::Small, 0.0);
+        let quote = city.clinical_study_quote(cell).unwrap();
+        assert!((quote.gain - 0.00105).abs() < 1e-12);
+        city.commission_clinical_study(cell, 7).unwrap();
+        assert_eq!(save(&City::load(&save(&city)).unwrap()), save(&city));
     }
 
     fn known_city(knowledge: f64) -> City {
