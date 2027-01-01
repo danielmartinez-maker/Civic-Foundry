@@ -11,6 +11,7 @@ use prism_domain::js_math::round;
 
 use crate::numbers::{dollars, fixed, grouped};
 use crate::panels::escape;
+use crate::panels::finance::{company_label, crew_fit_label};
 
 const BIDS_SHOWN: usize = 8;
 
@@ -86,6 +87,65 @@ fn admission(decision: &Decision) -> &'static str {
         Decision::Financing(Refusal::NoEquity) => "financing · no equity",
         Decision::Cleared => "cleared · Permit and funding cleared.",
     }
+}
+
+/// Shows actual demand for the latest tentative winner or top-ranked bid. A newly loaded
+/// city has no previous auction, so it cannot have a candidate forecast.
+pub fn crew_fit(city: &City, cell: usize, parcel: Option<&str>) -> String {
+    let describe = || {
+        let tick = city.auction().tick?;
+        let contest = city.contest_at(cell, parcel)?;
+        let (bid, label) = if let Some((award, _)) = contest.award {
+            (&award.bid, "Tentative winner")
+        } else {
+            (*contest.bids.first()?, "Top-ranked bid")
+        };
+        let crews = city.bid_crew_demand(bid)?;
+        let crew = if crews == 1 { "crew" } else { "crews" };
+        let loans = &city.property().construction;
+        let mut html = paragraph(format!(
+            "{label} needs {crews} {crew} from one contractor. Candidate from auction tick {tick}."
+        ));
+        if let Some((award, decision)) = contest.award {
+            if *decision == Decision::Cleared {
+                html += &paragraph(
+                    "The winning project was admitted; its own booking is not counted as a new request.",
+                );
+                if let Some(project) = loans.project(&award.award_id) {
+                    let status = if project.completion_tick > city.tick as i64 {
+                        "scheduled crew release at"
+                    } else {
+                        "crew reservation ended at"
+                    };
+                    html += &paragraph(format!(
+                        "{}: {} crews; {status} tick {}.",
+                        company_label(project.contractor),
+                        project.crews,
+                        project.completion_tick
+                    ));
+                } else {
+                    html += &paragraph("No active booking remains for this award.");
+                }
+                return Some(html);
+            }
+            html += &paragraph(format!("Auction admission: {}.", admission(decision)));
+        }
+        let calendar = loans.crew_calendar(city.tick as i64);
+        html += &paragraph(format!(
+            "Earliest crew fit using today's bookings: {}.",
+            crew_fit_label(&calendar, crews)
+        ));
+        html += &paragraph(
+            "This forecast does not clear permits or financing and is not a scheduled start.",
+        );
+        Some(html)
+    };
+    let body = describe().unwrap_or_else(|| {
+        paragraph("No recent candidate for this site. Auction evidence is recorded when developers bid and does not survive reload.")
+    });
+    format!(
+        r#"<details data-testid="candidate-crew-fit"><summary>Construction crew fit</summary><div>{body}</div></details>"#
+    )
 }
 
 fn cents(amount: i64) -> String {

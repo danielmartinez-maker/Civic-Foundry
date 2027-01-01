@@ -206,6 +206,8 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
             if !std::mem::take(&mut app.has_opened_taxes) {
                 app.taxes_opened();
             }
+        } else if details.has_attribute("data-crew-dispatch") {
+            app.show_crew_dispatch();
         } else {
             app.inspector_opened(&details);
         }
@@ -311,8 +313,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.set_speed(speed.parse().unwrap_or(0.0));
     } else if let Some(kind) = get("data-find") {
         app.find_traveler(&kind);
-    } else if button.has_attribute("data-use-selection") {
-        app.use_selection();
+    } else if let Some(comparison) = get("data-use-selection") {
+        app.use_selection(&comparison);
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {

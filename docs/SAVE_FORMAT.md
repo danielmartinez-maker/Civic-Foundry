@@ -1260,6 +1260,8 @@ Housing follows the same progressive rule at the V7 link. Saves before V7 carry 
 
 ## Derived and non-persisted state
 
+The [stormwater detention preview](UTL01_STORMWATER_DETENTION.md) reads the current ground, drainage and seal mask. A proposal, its result, and the chosen capacity are not city state. There is no save field, migration or replay command.
+
 V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
 - transportation and multimodal route caches, the 3R network projection, and routing topology;

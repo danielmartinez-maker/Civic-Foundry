@@ -11,7 +11,7 @@ use prism_game::panels::{
     evictions, family_allowance, finance, minimum_wage, mobility, people, policy, rent_assistance,
     rent_limit, stress, wealth,
 };
-use web_sys::{Element, HtmlInputElement};
+use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
 use crate::hud::Mood;
@@ -41,6 +41,7 @@ impl App {
         page::write_html("[data-stress]", &html);
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
+        self.refresh_crew_dispatch();
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
         page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
         let status = minimum_wage::status(&self.city);
@@ -54,6 +55,23 @@ impl App {
         page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.show_mortgage_collateral();
         self.compare_housing();
+    }
+
+    pub fn show_crew_dispatch(&self) {
+        page::write_html(
+            "[data-crew-dispatch-content]",
+            &finance::crew_dispatch_html(&self.city),
+        );
+    }
+
+    /// An open dispatch calendar follows individual crew releases and paused edits, not
+    /// just the round at which the rest of Housing is refreshed.
+    pub fn refresh_crew_dispatch(&self) {
+        if page::find::<HtmlDetailsElement>("[data-crew-dispatch]")
+            .is_some_and(|details| details.open())
+        {
+            self.show_crew_dispatch();
+        }
     }
 
     /// The off option skips all loan and appraisal work.
