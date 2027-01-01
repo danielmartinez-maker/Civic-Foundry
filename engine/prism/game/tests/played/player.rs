@@ -290,7 +290,13 @@ fn plan_festival(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let park = pick(random, &parks).ok_or("no park")?;
     let date = pick(random, &days(city.tick)).ok_or("no date")?;
     let price = pick(random, &PRICES).ok_or("no price")?;
+    if city.festivals().planned().is_some() && price == 20 {
+        return city.call_off_festival().map(|_| ()).map_err(refusal);
+    }
     let done = city.plan_festival(park, date, price);
+    if done.is_ok() {
+        city.repeat_festival(price == 5).map_err(refusal)?;
+    }
     done.map(|_| ()).map_err(refusal)
 }
 

@@ -1126,6 +1126,17 @@ def check_festivals() -> None:
         save = game.save()
         assert save["festivals"] == {"planned": {"x": 50, "y": 40, "tick": 300, "price": 10}}
         assert save["treasury"]["balance"] == cash - 740
+        page.get_by_test_id("festival-yearly").click()
+        expect(inspector).to_contain_text("It is held again each year.")
+        assert game.save()["festivals"]["yearly"]["tick"] == 900
+        page.get_by_test_id("festival-off").click()
+        expect(message).to_contain_text("The festival is off. $370 came back.")
+        page.get_by_test_id("festival-date").select_option("300")
+        page.get_by_test_id("festival-price").select_option("10")
+        page.get_by_test_id("festival-plan").click()
+        page.get_by_test_id("festival-once").click()
+        expect(message).to_contain_text("no longer held each year")
+        assert "yearly" not in game.save()["festivals"]
         game.step(300 - save["clock"]["tick"])
         last = game.save()["festivals"]["last"]
         assert last["tick"] == 300 and 0 < last["people"] <= 120, last

@@ -292,6 +292,8 @@ edits! {
     PlaceStop place_stop do_place_stop(kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceUtility place_utility do_place_utility(kind: UtilityKind, x: f64, y: f64) -> Result<(), PlaceUtilityRefusal>;
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
+    CallOffFestival call_off_festival do_call_off_festival() -> Result<f64, FestivalRefusal>;
+    RepeatFestival repeat_festival do_repeat_festival(is_yearly: bool) -> Result<(), FestivalRefusal>;
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
     HelpToMove help_to_move do_help_to_move(help: MovingHelp) -> ();
     HelpWithRepairs help_with_repairs do_help_with_repairs(helps: bool) -> ();

@@ -1,7 +1,9 @@
 //! Planning a festival in a park, and how it went.
 
 use prism_city::city::City;
-use prism_city::festivals::{Festival, FestivalRefusal, PRICES, PastFestival, cost, days, places};
+use prism_city::festivals::{
+    Festival, FestivalRefusal, PRICES, PastFestival, cost, days, places, refund,
+};
 
 use super::controls::{off, option, paragraph, short_dollars};
 use crate::numbers::whole;
@@ -17,8 +19,17 @@ pub fn festival(city: &City, cell: usize) -> String {
     };
     let last = city.festivals().last();
     let last = last.map(|it| paragraph(format!("The last one: {}", went(it))));
+    let yearly = city.festivals().yearly().filter(|it| it.cell == cell);
+    let yearly = yearly.map(|it| {
+        let when = months(it.tick.saturating_sub(city.tick));
+        let text = format!(
+            "It is held again each year. The next one is in {when}, if the city can pay for it then."
+        );
+        paragraph(text)
+            + r#"<button type="button" class="plate-btn" data-testid="festival-once">No longer each year</button>"#
+    });
     let rows = match city.festivals().planned() {
-        Some(festival) if festival.cell == cell => coming(city, festival),
+        Some(festival) if festival.cell == cell => coming(city, festival, refund(kind)),
         Some(festival) => {
             let width = city.world.terrain().grid.width;
             paragraph(format!(
@@ -31,7 +42,8 @@ pub fn festival(city: &City, cell: usize) -> String {
         None => form(city, cell, places(kind), cost(kind)),
     };
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="festival" aria-labelledby="festival-heading"><h4 id="festival-heading" tabindex="-1">Festival</h4>{rows}{}</section>"#,
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="festival" aria-labelledby="festival-heading"><h4 id="festival-heading" tabindex="-1">Festival</h4>{rows}{}{}</section>"#,
+        yearly.unwrap_or_default(),
         last.unwrap_or_default()
     )
 }
@@ -41,16 +53,25 @@ fn guests(city: &City, cell: usize, price: u32) -> f64 {
     city.festival_forecast(cell, price).unwrap_or(0.0).round()
 }
 
-fn coming(city: &City, festival: Festival) -> String {
+fn coming(city: &City, festival: Festival, refund: f64) -> String {
     let ticket = match festival.price {
         0 => "It is free.".to_owned(),
         price => format!("A ticket costs ${price}."),
     };
-    paragraph(format!(
+    let repeat = if city.festivals().yearly().is_some() {
+        ""
+    } else {
+        r#"<button type="button" class="plate-btn" data-testid="festival-yearly">Hold it each year</button>"#
+    };
+    let text = paragraph(format!(
         "There is a festival here in {}. {ticket} About {} people want to come.",
         months(festival.tick.saturating_sub(city.tick)),
         whole(guests(city, festival.cell, festival.price))
-    ))
+    ));
+    format!(
+        r#"{text}{repeat}<button type="button" class="plate-btn" data-testid="festival-off">Call it off and get {} back</button>"#,
+        short_dollars(refund)
+    )
 }
 
 fn form(city: &City, cell: usize, room: f64, cost: f64) -> String {
@@ -84,14 +105,35 @@ fn form(city: &City, cell: usize, room: f64, cost: f64) -> String {
 
 /// What the player reads after planning one.
 pub fn planned(result: Result<f64, FestivalRefusal>) -> Result<String, String> {
-    let reason = match result {
-        Ok(cost) => return Ok(format!("Festival planned for {}.", short_dollars(cost))),
-        Err(FestivalRefusal::NoPark) => "There is no park here.",
-        Err(FestivalRefusal::Planned) => "Another festival is planned already.",
-        Err(FestivalRefusal::Terms) => "That date is too near now. Choose again.",
-        Err(FestivalRefusal::InsufficientFunds) => "Insufficient funds.",
+    let done = |cost| format!("Festival planned for {}.", short_dollars(cost));
+    result.map(done).map_err(refused)
+}
+
+/// What the player reads after calling one off.
+pub fn called_off(result: Result<f64, FestivalRefusal>) -> Result<String, String> {
+    let done = |back| format!("The festival is off. {} came back.", short_dollars(back));
+    result.map(done).map_err(refused)
+}
+
+/// What the player reads after choosing whether it is held again.
+pub fn repeated(result: Result<(), FestivalRefusal>, is_yearly: bool) -> Result<String, String> {
+    let done = if is_yearly {
+        "The festival is held again each year, as long as the city can pay for it."
+    } else {
+        "The festival is no longer held each year."
     };
-    Err(reason.to_owned())
+    result.map(|()| done.to_owned()).map_err(refused)
+}
+
+fn refused(reason: FestivalRefusal) -> String {
+    let text = match reason {
+        FestivalRefusal::NoPark => "There is no park here.",
+        FestivalRefusal::Planned => "Another festival is planned already.",
+        FestivalRefusal::Terms => "That date is too near now. Choose again.",
+        FestivalRefusal::InsufficientFunds => "Insufficient funds.",
+        FestivalRefusal::NotPlanned => "No festival is planned.",
+    };
+    text.to_owned()
 }
 
 fn went(it: PastFestival) -> String {
@@ -211,6 +253,25 @@ mod tests {
             cash_statement(&city).contains("$0.00 · Net $0.00 · 0 postings</dd></dl>"),
             "everything is classified"
         );
+    }
+
+    #[test]
+    fn players_hold_a_festival_each_year_or_call_it_off() {
+        let (mut city, [cell, other]) = city();
+        assert!(called_off(city.call_off_festival()).is_err());
+        city.plan_festival(cell, 300, 0).unwrap();
+        let shown = festival(&city, cell);
+        assert!(shown.contains("Hold it each year"), "{shown}");
+        assert!(shown.contains("get $490 back"), "{shown}");
+        repeated(city.repeat_festival(true), true).unwrap();
+        let shown = festival(&city, cell);
+        assert!(!shown.contains("Hold it each year"), "{shown}");
+        assert!(shown.contains("It is held again each year."), "{shown}");
+        assert!(!festival(&city, other).contains("each year"));
+        let text = called_off(city.call_off_festival()).unwrap();
+        assert_eq!(text, "The festival is off. $490 came back.");
+        let shown = festival(&city, cell);
+        assert!(shown.contains("No longer each year") && shown.contains("Plan it for"));
     }
 
     #[test]
