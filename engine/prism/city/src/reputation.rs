@@ -1,6 +1,7 @@
 //! What people say about districts. It follows slowly how life there is compared with the
 //! rest of the city, and it changes what homes and land are worth.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::reputation::SavedReputations;
@@ -23,10 +24,6 @@ const PACE: f64 = 0.05;
 /// Nobody talks about less than this.
 const SMALLEST: f64 = 0.001;
 
-/// Saved reputations that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidReputations;
-
 /// By the positions of the districts, from -1 to 1. Those with 0 are left out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reputations(BTreeMap<usize, f64>);
@@ -39,15 +36,12 @@ pub fn deserved(district: &Opinion, city: &Opinion) -> f64 {
 }
 
 impl Reputations {
-    pub(crate) fn load(
-        saved: Option<SavedReputations>,
-        names: &[String],
-    ) -> Result<Self, InvalidReputations> {
+    pub(crate) fn load(saved: Option<SavedReputations>, names: &[String]) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default().0.into_iter();
         let known = saved.map(|(name, value)| {
             let is_valid = value != 0.0 && (-1.0..=1.0).contains(&value);
             let at = names.iter().position(|it| *it == name).filter(|_| is_valid);
-            at.map(|at| (at, value)).ok_or(InvalidReputations)
+            at.map(|at| (at, value)).ok_or(Invalid("reputations"))
         });
         known.collect::<Result<_, _>>().map(Self)
     }
@@ -120,7 +114,7 @@ mod tests {
         assert_eq!(good.of(1), 0.5);
         assert_eq!(Reputations::load(good.saved(&names), &names), Ok(good));
         for (name, value) in [("c", 0.5), ("a", 0.0), ("a", 1.5), ("a", f64::NAN)] {
-            assert_eq!(load(name, value), Err(InvalidReputations));
+            assert_eq!(load(name, value), Err(Invalid("reputations")));
         }
         assert_eq!(Reputations::default().saved(&names), None);
     }

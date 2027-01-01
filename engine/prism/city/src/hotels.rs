@@ -4,6 +4,7 @@
 //! leave again. How many want to come depends on what there is to see, and on how well
 //! streets and utilities work.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::hotels::{SavedHotel, SavedHotelKind, SavedHotels};
@@ -89,11 +90,6 @@ impl From<HotelKind> for SavedHotelKind {
         }
     }
 }
-
-/// A saved hotel where none can be, two in one place, more guests than rooms, or tax that
-/// is not an amount.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHotels;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hotel {
@@ -181,7 +177,7 @@ impl Hotels {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidHotels> {
+    ) -> Result<Self, Invalid> {
         let SavedHotels {
             buildings,
             collected,
@@ -191,11 +187,11 @@ impl Hotels {
         } = saved.unwrap_or_default();
         let room_limit = room_limit.unwrap_or(ALL_ROOMS);
         if !LIMITS.contains(&room_limit) {
-            return Err(InvalidHotels);
+            return Err(Invalid("hotels"));
         }
         let room_tax = room_tax.unwrap_or(USUAL_TAX);
         if !collected.is_finite() || collected < 0.0 || !TAXES.contains(&room_tax) {
-            return Err(InvalidHotels);
+            return Err(Invalid("hotels"));
         }
         let mut by_cell = BTreeMap::new();
         for hotel in buildings {
@@ -203,18 +199,18 @@ impl Hotels {
                 .buildable_cell(hotel.x, hotel.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(InvalidHotels)?;
+                .ok_or(Invalid("hotels"))?;
             let kind = HotelKind::from(hotel.kind);
             let guests = hotel.guests.iter().map(|&it| u64::from(it)).sum::<u64>();
             if guests > u64::from(kind.definition().capacity) {
-                return Err(InvalidHotels);
+                return Err(Invalid("hotels"));
             }
             let hotel = Hotel {
                 kind,
                 guests: hotel.guests,
             };
             if by_cell.insert(cell, hotel).is_some() {
-                return Err(InvalidHotels);
+                return Err(Invalid("hotels"));
             }
         }
         Ok(Self {

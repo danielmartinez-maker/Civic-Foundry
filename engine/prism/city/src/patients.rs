@@ -1,10 +1,11 @@
 //! Patients of clinics and hospitals, who wait for a bed and then stay in it.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{SavedPatients, SavedStay, SavedWaiting};
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_world::js_math::clamp01;
 
-use crate::services::{Department, InvalidServices, ServiceKind, Services, moved_up};
+use crate::services::{Department, ServiceKind, Services, moved_up};
 use crate::upkeep::round3;
 
 /// Each time.
@@ -108,16 +109,16 @@ impl Patients {
     /// `position` finds clinics and hospitals by name.
     pub(crate) fn load(
         saved: SavedPatients,
-        position: impl Fn(&str) -> Result<usize, InvalidServices>,
-    ) -> Result<Self, InvalidServices> {
-        let stays = saved.stays.iter().map(|stay| {
+        position: impl Fn(&str) -> Result<usize, Invalid>,
+    ) -> Result<Self, Invalid> {
+        let stays = saved.stays.iter().map(|stay| -> Result<_, Invalid> {
             Ok(Stay {
                 facility: position(&stay.facility_id)?,
                 patients: some_patients(stay.patients)?,
                 release_tick: safe(stay.release_tick)?,
             })
         });
-        let waiting = saved.waiting.iter().map(|group| {
+        let waiting = saved.waiting.iter().map(|group| -> Result<_, Invalid> {
             Ok(Waiting {
                 facility: position(&group.facility_id)?,
                 patients: some_patients(group.patients)?,
@@ -126,7 +127,7 @@ impl Patients {
             })
         });
         if !(0.0..=LONGEST_WAIT_TICKS).contains(&saved.recent_wait_ticks) {
-            return Err(InvalidServices);
+            return Err(Invalid("services"));
         }
         Ok(Self {
             stays: stays.collect::<Result<_, _>>()?,
@@ -194,16 +195,16 @@ impl Patients {
     }
 }
 
-fn safe(count: u64) -> Result<u64, InvalidServices> {
+fn safe(count: u64) -> Result<u64, Invalid> {
     if count > MAX_SAFE_INTEGER as u64 {
-        return Err(InvalidServices);
+        return Err(Invalid("services"));
     }
     Ok(count)
 }
 
-fn some_patients(count: u64) -> Result<u64, InvalidServices> {
+fn some_patients(count: u64) -> Result<u64, Invalid> {
     if count == 0 {
-        return Err(InvalidServices);
+        return Err(Invalid("services"));
     }
     safe(count)
 }

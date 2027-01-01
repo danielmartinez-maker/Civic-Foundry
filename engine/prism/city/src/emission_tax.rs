@@ -1,6 +1,7 @@
 //! A tax on what factories put into the air. Those that save enough by it use filters
 //! without being told to.
 
+use crate::Invalid;
 use prism_domain::emission_tax::{EmissionRate, SavedEmissionTax};
 
 use crate::air::{FILTER_COST, FILTERED};
@@ -9,10 +10,6 @@ use crate::air::{FILTER_COST, FILTERED};
 pub const EMISSION_TAX: &str = "Tax on emissions";
 /// Owners buy filters if they save more than this in a cycle of work.
 const WORTH_IT: f64 = 0.16;
-
-/// A saved tax that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidEmissionTax;
 
 /// What factories pay in a cycle of work for what one worker emits.
 pub const fn price(rate: EmissionRate) -> f64 {
@@ -67,13 +64,13 @@ pub struct EmissionTax {
 }
 
 impl EmissionTax {
-    pub(crate) fn load(saved: Option<SavedEmissionTax>) -> Result<Self, InvalidEmissionTax> {
+    pub(crate) fn load(saved: Option<SavedEmissionTax>) -> Result<Self, Invalid> {
         let Some(SavedEmissionTax { rate, collected }) = saved else {
             return Ok(Self::default());
         };
         (collected.is_finite() && collected >= 0.0)
             .then_some(Self { rate, collected })
-            .ok_or(InvalidEmissionTax)
+            .ok_or(Invalid("emission tax"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedEmissionTax> {
@@ -167,7 +164,7 @@ mod tests {
         for collected in [-1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(
                 EmissionTax::load(Some(saved(collected))),
-                Err(InvalidEmissionTax)
+                Err(Invalid("emission tax"))
             );
         }
         assert_eq!(EmissionTax::default().saved(), None);

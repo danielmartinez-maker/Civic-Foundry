@@ -318,32 +318,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {
-        let cell = [get("data-x"), get("data-y")].map(|it| it?.parse::<usize>().ok());
-        let sampled = get("data-reach-building").and_then(|it| it.parse::<u64>().ok());
-        let current = if let [Some(x), Some(y)] = cell {
-            let grid = &app.city.world.terrain().grid;
-            (x < grid.width && y < grid.height)
-                .then(|| y * grid.width + x)
-                .and_then(|at| app.city.buildings().id_at(at))
-                .map(|id| id.packed())
-        } else {
-            None
-        };
-        if let [Some(x), Some(y)] = cell
-            && sampled.is_some()
-            && sampled == current
-        {
-            let cell = (x, y);
-            app.pick_tool("inspect");
-            app.selected = Some(cell);
-            app.look_at(cell, true);
-            app.show_inspector();
-        } else {
-            app.say(
-                "That sampled building no longer exists. Sample again.",
-                Mood::Bad,
-            );
-        }
+        app.inspect_service_reach(button);
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {

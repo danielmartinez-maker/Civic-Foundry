@@ -1,5 +1,6 @@
 //! Inspectors, who check the condition of private buildings, and what they ask of owners.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::inspections::SavedInspections;
@@ -24,10 +25,6 @@ const FINE: f64 = 0.5;
 const MARGIN: f64 = 10.0;
 /// Owners can pay for repairs if tenants pay for this share of the building at least.
 pub(crate) const ENOUGH: f64 = 0.5;
-
-/// Saved inspections that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidInspections;
 
 /// How many of all buildings inspectors see in a month.
 pub fn visits_a_month(visits: Visits, buildings: usize) -> usize {
@@ -92,7 +89,7 @@ impl Inspections {
         saved: Option<SavedInspections>,
         now: u64,
         is_building: impl Fn(&str) -> bool,
-    ) -> Result<Self, InvalidInspections> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -117,7 +114,7 @@ impl Inspections {
                 repaired: saved.repaired,
                 fined: saved.fined,
             })
-            .ok_or(InvalidInspections)
+            .ok_or(Invalid("inspections"))
     }
 
     /// Nothing if there never were any. Orders for buildings that are gone are left out.

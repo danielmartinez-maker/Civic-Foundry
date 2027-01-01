@@ -93,7 +93,6 @@ impl StreetTrees {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     #[test]
     fn they_grow_for_years_and_need_care() {
@@ -122,11 +121,11 @@ mod tests {
             StreetTrees::load(Some(SavedStreetTrees { are_planted, grown }), 0)
         };
         for grown in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, grown), Err(Refused));
+            assert_eq!(load(true, grown), None);
         }
-        assert_eq!(load(false, 0.0), Err(Refused));
+        assert_eq!(load(false, 0.0), None);
         let trees = load(false, 0.4).unwrap();
-        assert_eq!(StreetTrees::load(trees.saved(), 0), Ok(trees));
+        assert_eq!(StreetTrees::load(trees.saved(), 0), Some(trees));
         assert_eq!(StreetTrees::default().saved(), None);
     }
 }

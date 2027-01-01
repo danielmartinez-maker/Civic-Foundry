@@ -1,12 +1,10 @@
 //! Groups of neighbors in a city, and what they cost.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::community::{Community, Neighbors, Support, price, would_join};
 
 impl InCity for Community {
-    const REFUSED: CityError = CityError::Community;
-
     fn read(&self, city: &City) -> Neighbors {
         // Stress takes long to find out, and does not matter if there are no groups.
         let is_there = *self != Self::default();
@@ -45,6 +43,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -91,6 +90,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["community"]["members"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Community));
+        assert_eq!(refused.err(), Some(CityError::Damaged("community")));
     }
 }

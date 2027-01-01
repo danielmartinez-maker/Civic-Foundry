@@ -247,7 +247,7 @@ mod tests {
             load(&save).err()
         };
         assert_eq!(refused(&|_| ()), None);
-        let wrong = Some(CityError::Casualties);
+        let wrong = Some(CityError::Damaged("casualties"));
         assert_eq!(refused(&|it| it["since"] = (tick + 1).into()), wrong);
         assert_eq!(
             refused(&|it| it["hurt"][0] = "incident:999999".into()),

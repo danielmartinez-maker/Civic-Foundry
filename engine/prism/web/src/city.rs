@@ -558,6 +558,38 @@ impl App {
         );
     }
 
+    /// Inspect a sampled site's live building; never select its replacement.
+    pub fn inspect_service_reach(&mut self, button: &Element) {
+        let attribute = |name| button.get_attribute(name);
+        let cell = ["data-x", "data-y"]
+            .map(|name| attribute(name).and_then(|it| it.parse::<usize>().ok()));
+        let sampled = attribute("data-reach-building").and_then(|it| it.parse::<u64>().ok());
+        let current = if let [Some(x), Some(y)] = cell {
+            let grid = &self.city.world.terrain().grid;
+            (x < grid.width && y < grid.height)
+                .then(|| y * grid.width + x)
+                .and_then(|at| self.city.buildings().id_at(at))
+                .map(|id| id.packed())
+        } else {
+            None
+        };
+        if let [Some(x), Some(y)] = cell
+            && sampled.is_some()
+            && sampled == current
+        {
+            let cell = (x, y);
+            self.pick_tool("inspect");
+            self.selected = Some(cell);
+            self.look_at(cell, true);
+            self.show_inspector();
+        } else {
+            self.say(
+                "That sampled building no longer exists. Sample again.",
+                Mood::Bad,
+            );
+        }
+    }
+
     /// Whether a button was for the city panel.
     pub fn city_click(&mut self, action: &str) -> bool {
         match action {

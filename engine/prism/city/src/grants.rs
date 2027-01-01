@@ -2,6 +2,7 @@
 //! Half of it comes when the mayor accepts, the rest when the city has done it in time.
 //! If it has not, it pays the first half back.
 
+use crate::Invalid;
 pub use prism_domain::grants::{Ask, Project};
 use prism_domain::grants::{SavedGrant, SavedGrantResult, SavedGrants};
 
@@ -44,10 +45,6 @@ const FOR_TIME: f64 = 0.8;
 const MORE_TICKS: u64 = 900;
 /// A city that lacks less than this lacks nothing.
 const LEAST_GAP: f64 = 0.05;
-
-/// Saved grants that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidGrants;
 
 /// The mayor cannot accept what nobody offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +163,7 @@ fn end_of_month(tick: u64) -> u64 {
 }
 
 /// A saved grant that stands at a tick, until this one at most.
-fn load_grant(saved: SavedGrant, tick: u64, latest: u64) -> Result<Grant, InvalidGrants> {
+fn load_grant(saved: SavedGrant, tick: u64, latest: u64) -> Result<Grant, Invalid> {
     let SavedGrant {
         project,
         target,
@@ -194,7 +191,7 @@ fn load_grant(saved: SavedGrant, tick: u64, latest: u64) -> Result<Grant, Invali
             until,
             asked,
         })
-        .ok_or(InvalidGrants)
+        .ok_or(Invalid("grants"))
 }
 
 fn save_grant(grant: Grant) -> SavedGrant {
@@ -248,7 +245,7 @@ fn terms(project: Project, now: f64, residents: f64, until: u64) -> Grant {
 }
 
 impl Grants {
-    pub(crate) fn load(saved: Option<SavedGrants>, tick: u64) -> Result<Self, InvalidGrants> {
+    pub(crate) fn load(saved: Option<SavedGrants>, tick: u64) -> Result<Self, Invalid> {
         let SavedGrants {
             offer,
             accepted,
@@ -269,10 +266,10 @@ impl Grants {
             (None, None, Some(owed)) if owed > 0.0 && owed <= MOST * MORE_MONEY / 2.0 => {
                 Stage::Owing(owed)
             }
-            _ => return Err(InvalidGrants),
+            _ => return Err(Invalid("grants")),
         };
         if last.is_some_and(|it| it.tick > tick) {
-            return Err(InvalidGrants);
+            return Err(Invalid("grants"));
         }
         let last = last.map(|it| Outcome {
             project: it.project,
@@ -610,7 +607,7 @@ mod tests {
             })
         };
         let good = grant(0.3, 18_000.0, 150);
-        let refused = Err(CityError::Grants);
+        let refused = Err(CityError::Damaged("grants"));
         assert_eq!(load(serde_json::json!({ "offer": good })), Ok(()));
         assert_eq!(load(serde_json::json!({ "accepted": good })), Ok(()));
         assert_eq!(load(serde_json::json!({ "owed": 3_000.0 })), Ok(()));
@@ -787,8 +784,8 @@ mod tests {
             Grants::load(with(Stage::Accepted(grant)).saved(), 350)
         };
         assert!(late(Some(Ask::Time)).is_ok());
-        assert_eq!(late(None), Err(InvalidGrants));
-        assert_eq!(late(Some(Ask::Money)), Err(InvalidGrants));
+        assert_eq!(late(None), Err(Invalid("grants")));
+        assert_eq!(late(Some(Ask::Money)), Err(Invalid("grants")));
         let high = |asked| {
             let grant = Grant {
                 target: 0.7,
@@ -798,6 +795,6 @@ mod tests {
             Grants::load(with(Stage::Offered(grant)).saved(), 350)
         };
         assert!(high(Some(Ask::Money)).is_ok());
-        assert_eq!(high(None), Err(InvalidGrants));
+        assert_eq!(high(None), Err(Invalid("grants")));
     }
 }

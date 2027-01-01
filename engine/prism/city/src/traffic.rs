@@ -1,5 +1,6 @@
 //! Cars on their way.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, BuildHasherDefault};
 use std::sync::{Arc, OnceLock};
@@ -235,10 +236,6 @@ impl Outcome {
     }
 }
 
-/// A saved vehicle is not on a street, turns back, or shares its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTraffic;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TripRefusal {
     /// The carriageways do not follow each other, or turn back.
@@ -303,10 +300,10 @@ pub struct Traffic {
 }
 
 impl Traffic {
-    pub fn load(saved: SavedTraffic, network: &Network) -> Result<Self, InvalidTraffic> {
+    pub fn load(saved: SavedTraffic, network: &Network) -> Result<Self, Invalid> {
         let limit = MAX_SAFE_INTEGER as u64;
         if !(1..=limit).contains(&saved.next_vehicle_id) {
-            return Err(InvalidTraffic);
+            return Err(Invalid("traffic"));
         }
         let mut traffic = Self {
             ready: Vec::new(),
@@ -324,7 +321,7 @@ impl Traffic {
             let is_new = names.insert(saved.id.clone());
             let number = given_number("vehicle:", &saved.id);
             if !is_new || number.is_some_and(|number| number >= traffic.next_number as f64) {
-                return Err(InvalidTraffic);
+                return Err(Invalid("traffic"));
             }
             let vehicle = load_vehicle(saved, network)?;
             traffic.vehicles.push(vehicle);
@@ -975,17 +972,19 @@ fn way(network: &Network, cells: &[usize]) -> usize {
         .expect("routes follow streets")
 }
 
-fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, InvalidTraffic> {
-    let cells = network.route_cells(&saved.edge_ids).ok_or(InvalidTraffic)?;
+fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, Invalid> {
+    let cells = network
+        .route_cells(&saved.edge_ids)
+        .ok_or(Invalid("traffic"))?;
     let at = saved.current_edge_index;
     if at >= saved.edge_ids.len() {
-        return Err(InvalidTraffic);
+        return Err(Invalid("traffic"));
     }
     let is_queued = saved.status == SavedVehicleStatus::Queued;
     let expected = is_queued.then(|| network.node_name(cells[at + 1]));
     // Nobody queues where the way ends.
     if saved.queued_node_id != expected || is_queued && at + 2 >= cells.len() {
-        return Err(InvalidTraffic);
+        return Err(Invalid("traffic"));
     }
     let on = way(network, &cells[at..]);
     let number = saved.id.rsplit(':').next();
@@ -1240,18 +1239,18 @@ mod tests {
         };
         assert_eq!(load(|_| {}), Ok(()));
         let has_gap = load(|car| drop(car.edge_ids.remove(1)));
-        assert_eq!(has_gap, Err(InvalidTraffic));
+        assert_eq!(has_gap, Err(Invalid("traffic")));
         let turns_back = load(|car| {
             car.edge_ids.truncate(1);
             car.edge_ids.push("e:n:1,0>n:0,0".into());
         });
-        assert_eq!(turns_back, Err(InvalidTraffic));
+        assert_eq!(turns_back, Err(Invalid("traffic")));
         let waits_at_the_end = load(|car| {
             car.current_edge_index = 2;
             car.status = SavedVehicleStatus::Queued;
             car.queued_node_id = Some("n:3,0".into());
         });
-        assert_eq!(waits_at_the_end, Err(InvalidTraffic));
+        assert_eq!(waits_at_the_end, Err(Invalid("traffic")));
     }
 
     #[test]

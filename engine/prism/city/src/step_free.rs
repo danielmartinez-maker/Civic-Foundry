@@ -155,7 +155,6 @@ impl StepFree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     #[test]
     fn it_takes_years_to_build_and_is_cheap_to_keep() {
@@ -195,11 +194,11 @@ mod tests {
     fn saves_only_have_what_can_be() {
         let load = |is_built, done| StepFree::load(Some(SavedStepFree { is_built, done }), 0);
         for done in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, done), Err(Refused));
+            assert_eq!(load(true, done), None);
         }
-        assert_eq!(load(false, 0.0), Err(Refused));
+        assert_eq!(load(false, 0.0), None);
         let ways = load(false, 0.4).unwrap();
-        assert_eq!(StepFree::load(ways.saved(), 0), Ok(ways));
+        assert_eq!(StepFree::load(ways.saved(), 0), Some(ways));
         assert_eq!(StepFree::default().saved(), None);
     }
 }

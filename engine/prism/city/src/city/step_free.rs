@@ -1,14 +1,12 @@
 //! Ramps and lifts in a city, and who gets to work because of them.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::services::Department;
 use crate::step_free::{ReachSite, ServiceReach, StepFree};
 use std::collections::BTreeMap;
 
 impl InCity for StepFree {
-    const REFUSED: CityError = CityError::StepFree;
-
     fn read(&self, city: &City) -> f64 {
         city.population()
     }
@@ -87,6 +85,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -259,6 +258,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["stepFree"]["done"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::StepFree));
+        assert_eq!(refused.err(), Some(CityError::Damaged("step_free")));
     }
 }
