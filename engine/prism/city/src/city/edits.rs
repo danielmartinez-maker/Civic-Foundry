@@ -342,6 +342,7 @@ edits! {
     SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
     SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
+    LetTollsFollowTraffic let_tolls_follow_traffic do_let_tolls_follow_traffic(follows: bool) -> ();
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;

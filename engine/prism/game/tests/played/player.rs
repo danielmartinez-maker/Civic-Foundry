@@ -49,7 +49,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 100] = [
+const EDITS: [(&str, Edit); 101] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -149,6 +149,7 @@ const EDITS: [(&str, Edit); 100] = [
     ("sewage price", set_sewage_price),
     ("firm share", set_firm_share),
     ("social tariff", set_social_tariff),
+    ("busy tolls", charge_busy_streets),
     ("referendum", ask_voters),
     ("clean power", buy_clean_power),
     ("climate agreement", change_agreement),
@@ -1003,6 +1004,15 @@ fn set_firm_share(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         city.set_sewage_share(share)
     };
     result.map_err(refusal)
+}
+
+/// Also sets up a point, as few are there otherwise.
+fn charge_busy_streets(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    city.let_tolls_follow_traffic(random.next_below(3) > 0);
+    let roads = city.roads().cells();
+    let road = (cell..roads.len()).find(|&it| roads[it].is_some());
+    let road = road.ok_or("no road")?;
+    city.toggle_toll_point(road).map(drop).map_err(refusal)
 }
 
 fn set_social_tariff(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

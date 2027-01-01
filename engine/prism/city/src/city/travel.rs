@@ -129,7 +129,7 @@ impl City {
         let effects = self.obstructions.effects(&self.network, self.tick);
         let others = self.other_loads();
         let junctions = &self.junctions;
-        let tolls = self.tolls.prices(&self.network);
+        let tolls = self.toll_prices();
         let levels = self.levels();
         let planner = Planner::new(
             &self.network,

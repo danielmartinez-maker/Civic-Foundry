@@ -39,6 +39,7 @@ pub mod goals;
 pub mod grants;
 pub mod groundwater;
 pub mod hearings;
+pub mod household_months;
 pub mod housing;
 pub mod hud;
 pub mod inspections;

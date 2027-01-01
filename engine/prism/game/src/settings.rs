@@ -153,6 +153,9 @@ pub const SETTINGS: &[Setting] = &[
         |city, rate| or(city.set_toll_rate(rate), "Toll rejected"),
         "1" = 1.0; "2" = 2.0; "3" = 3.0; "5" = 5.0; "10" = 10.0;
         says |city| format!("Travelers in cars now pay ${} at each toll point.", city.tolls().rate())),
+    setting!("toll-mode", "Tolls with traffic", |city| city.tolls().follows_traffic(), City::let_tolls_follow_traffic,
+        "fixed" = false, "Toll points always ask the same.";
+        "traffic" = true, "Toll points now ask half on quiet streets and twice as much on busy ones.";),
     setting!("receiving-window", "When firms accept deliveries",
         |city| city.economy().receiving_window(), City::set_receiving_window,
         "anytime" = ReceivingWindow::Anytime; "early" = ReceivingWindow::Early; "late" = ReceivingWindow::Late;

@@ -16,8 +16,9 @@ use prism_world::soil::SoilClass;
 use prism_world::survey::{DigLimit, OutletKind};
 
 use super::Inspection;
+use crate::alerts::toll as toll_text;
 use crate::numbers::{fixed, plain, whole};
-use crate::panels::rows::{capitalized, money, percent};
+use crate::panels::rows::{capitalized, percent};
 
 /// Links between green patches that show by name.
 const MOST_LINKS: usize = 3;
@@ -125,13 +126,7 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
             lines.push("Crossing priority active. Private cars yield.".to_owned());
         }
     }
-    let tolls = city.tolls();
-    if tolls.is_at(cell) {
-        lines.push(format!(
-            "Toll point: each traveler in a car pays {} (Toll point tool removes it)",
-            money(tolls.rate())
-        ));
-    }
+    lines.extend(toll_here(city, cell));
     if let Some(rule) = city.curb_rule(cell) {
         let rule = match rule {
             CurbRule::None => "free",
@@ -353,6 +348,28 @@ fn green_cover(city: &City, cell: usize) -> [String; 3] {
             )
         },
     ]
+}
+
+/// What cars pay here now. Directions can differ.
+fn toll_here(city: &City, cell: usize) -> Option<String> {
+    let [least, most] = city.toll_at(cell)?;
+    let price = if least == most {
+        toll_text(least)
+    } else {
+        format!(
+            "{} to {}, depending on the direction,",
+            toll_text(least),
+            toll_text(most)
+        )
+    };
+    let now = if city.tolls().follows_traffic() {
+        " with the traffic of now"
+    } else {
+        ""
+    };
+    Some(format!(
+        "Toll point: each traveler in a car pays {price}{now} (Toll point tool removes it)"
+    ))
 }
 
 #[cfg(test)]

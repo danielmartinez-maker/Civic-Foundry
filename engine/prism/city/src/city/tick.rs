@@ -234,6 +234,7 @@ impl City {
             city.residents.recount(&city.households, &city.market);
             city.units = None;
         };
+        Month "months of households" => |city, tick| city.households.end_month(tick);
         Tick "treasury" => |city, _| city.refill_treasury();
         Round "chronicle" => |city, tick| city.write_chronicle(tick);
     };
