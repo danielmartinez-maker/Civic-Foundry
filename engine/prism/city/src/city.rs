@@ -878,7 +878,6 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
-        let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
         let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
@@ -931,6 +930,7 @@ impl City {
             services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
             definitions,
         )?;
+        let appeals = Appeals::load(saved.appeals, saved.land.tick, economy.freight())?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
         add_loads(&mut loads, &transit.loads(&network));

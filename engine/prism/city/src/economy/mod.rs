@@ -22,6 +22,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use prism_domain::appeals::SavedFreight as Freight;
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
     CargoStatus, Commodity, DispatchOrdering, Employment, Financials, FirmKind, FirmStatus,
@@ -614,6 +615,14 @@ impl Economy {
             group.oldest_age = Some(group.oldest_age.map_or(age, |old| old.max(age)));
         }
         report
+    }
+
+    /// How many ticks late all deliveries so far came, and how many there were.
+    pub fn freight(&self) -> Freight {
+        Freight {
+            delay: self.totals.freight_delay,
+            deliveries: self.totals.deliveries,
+        }
     }
 
     pub fn warehouse_admission(&self) -> WarehouseAdmission {
