@@ -126,6 +126,8 @@ pub struct Training {
     recruits: bool,
     /// Whether the city pays firms that take apprentices.
     apprentices: bool,
+    /// Whether the city pays graduates without a fitting job to stay.
+    stay_grants: bool,
 }
 
 impl Training {
@@ -168,6 +170,7 @@ impl Training {
             graduates: saved.graduates,
             recruits: saved.recruits,
             apprentices: saved.apprentices,
+            stay_grants: saved.stay_grants,
         })
     }
 
@@ -186,6 +189,7 @@ impl Training {
             graduates: self.graduates,
             recruits: self.recruits,
             apprentices: self.apprentices,
+            stay_grants: self.stay_grants,
         })
     }
 
@@ -207,6 +211,21 @@ impl Training {
 
     pub(crate) fn pay_for_apprentices(&mut self, are_paid: bool) {
         self.apprentices = are_paid;
+    }
+
+    pub(crate) fn pays_to_stay(&self) -> bool {
+        self.stay_grants
+    }
+
+    pub(crate) fn pay_to_stay(&mut self, are_paid: bool) {
+        self.stay_grants = are_paid;
+    }
+
+    /// So many graduates of each course move to other cities.
+    pub(crate) fn say_goodbye(&mut self, gone: [f64; 2]) {
+        for (count, gone) in self.graduates.iter_mut().zip(gone) {
+            *count = f64::max(0.0, *count - gone);
+        }
     }
 
     /// So many more people know now what each course teaches.

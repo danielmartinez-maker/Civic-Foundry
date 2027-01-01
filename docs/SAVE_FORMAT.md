@@ -194,6 +194,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Apprentices.** `apprentices` in `training` is `true` if the city pays firms that take apprentices, and absent if not. Those who are done count in `graduates`. See [Apprentices](ECO05_APPRENTICES.md).
 
+<a id="stay-grants"></a>
+
+**Help for graduates.** `stayGrants` in `training` is `true` if the city pays graduates without a fitting job to stay, and absent if not. See [Graduates who leave](EDU04_GRADUATES_LEAVE.md).
+
 <a id="recruits"></a>
 
 **Skilled newcomers.** `recruits` in `training` is `true` if the city helps skilled people to move there, and absent if not. Those who came count in `graduates`. See [Skilled newcomers](EDU04_RECRUITING.md).

@@ -174,6 +174,7 @@ pub mod assessment;
 mod attendance;
 mod banks;
 mod batteries;
+pub mod brain_drain;
 mod breakdowns;
 pub mod building;
 mod building_code;
@@ -2413,6 +2414,7 @@ impl City {
                     + self.market_cost()
                     + self.settle_culture()
                     + self.settle_recruiting()
+                    + self.settle_leaving()
                     + self.settle_apprentices()
                     + self.settle_advertising()
                     + self.reconstruction.settle()

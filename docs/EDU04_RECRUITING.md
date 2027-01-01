@@ -18,4 +18,4 @@ They move into homes instead of others who know less, so the city has more skill
 
 **Saves.** The optional field [`recruits`](SAVE_FORMAT.md#recruits) in `training`.
 
-**Not there yet.** Firms that sell what research finds, and graduates who leave for other cities. The numbers are first guesses.
+**Not there yet.** Firms that sell what research finds. [Graduates leave](EDU04_GRADUATES_LEAVE.md) where no jobs need them. The numbers are first guesses.

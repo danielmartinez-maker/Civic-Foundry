@@ -222,6 +222,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
 - Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
 - Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).
+- Work: **graduates who leave** — where no jobs need what they know, graduates move to other cities. The city can pay them to stay. See [Graduates who leave](docs/EDU04_GRADUATES_LEAVE.md).
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).

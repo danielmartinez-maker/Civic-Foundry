@@ -204,6 +204,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("recruiting", "Help for skilled newcomers", City::is_recruiting, City::recruit,
         "none" = false, "The city no longer helps people with skills to move here.";
         "help" = true, "The city helps people with skills to move here.";),
+    setting!("stay-grants", "Help for graduates", City::pays_to_stay, City::pay_to_stay,
+        "none" = false, "The city no longer pays graduates to stay.";
+        "paid" = true, "The city pays graduates without a fitting job to stay.";),
     setting!("promoted", "The trade to promote", |city| city.specialties().promoted(), City::promote_trade,
         "none" = None::<Sector>;
         "0" = Some(specialties::TRADES[0]); "1" = Some(specialties::TRADES[1]);

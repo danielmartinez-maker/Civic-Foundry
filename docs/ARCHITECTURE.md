@@ -141,7 +141,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
 | Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
-| The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
+| The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md), [who leaves](EDU04_GRADUATES_LEAVE.md) |
 | Who is at school, meals, buses and catch-up lessons | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [catch-up teaching](EDU06_CATCH_UP.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
 | Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md) |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |

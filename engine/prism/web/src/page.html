@@ -918,7 +918,15 @@
             <option value="paid">Apprentices in firms</option>
           </select>
         </label>
-        <p data-apprentices-status data-testid="apprentices-status" role="status"></p></section>
+        <p data-apprentices-status data-testid="apprentices-status" role="status"></p>
+        <label class="field-row">
+          <span>Staying</span>
+          <select data-stay-grants data-testid="stay-grants">
+            <option value="none" selected>No help</option>
+            <option value="paid">The city pays graduates without a fitting job</option>
+          </select>
+        </label>
+        <p data-stay-grants-status data-testid="stay-grants-status" role="status"></p></section>
         <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
         <section class="economy-summary" aria-label="Banks"><h3>Banks</h3><div data-banks data-testid="banks"></div></section>
         <section class="economy-summary" aria-label="Sectors"><h3>Sectors</h3><div data-sectors data-testid="sectors"></div></section>

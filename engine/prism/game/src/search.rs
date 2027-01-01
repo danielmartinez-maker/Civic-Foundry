@@ -435,6 +435,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "building faster procedure staff homes",
     ),
     (
+        "Graduates who leave",
+        "economy",
+        Some("stay-grants"),
+        "college degree trade skills stay brain drain",
+    ),
+    (
         "Skilled workers from outside",
         "economy",
         Some("recruiting"),

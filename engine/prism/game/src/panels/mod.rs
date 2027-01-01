@@ -7,6 +7,7 @@ pub mod apprentices;
 pub mod attendance;
 pub mod banks;
 pub mod bonds;
+pub mod brain_drain;
 pub mod budget;
 pub mod campaign;
 pub mod carbon;

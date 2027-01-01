@@ -3023,6 +3023,25 @@ def check_deadlines() -> None:
         assert "deadlines" not in game.save()
 
 
+def check_stay_grants() -> None:
+    """Graduates without a fitting job leave, unless the city pays them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        status = page.get_by_test_id("stay-grants-status")
+        save = game.save()
+        save["training"] = {"graduates": [0, 60]}
+        game.load(save)
+        game.step(50)
+        expect(status).to_contain_text("find no job that needs what they know")
+        expect(status).to_contain_text("If the city paid them")
+        page.get_by_test_id("stay-grants").select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("pays graduates without a fitting job")
+        expect(status).to_contain_text("The city pays them $")
+        assert game.save()["training"]["stayGrants"] is True
+
+
 def check_recruiting() -> None:
     """The city helps skilled people to move in, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -3735,6 +3754,7 @@ def main() -> None:
     check_step_free()
     check_wells()
     check_park_lights()
+    check_stay_grants()
     check_recruiting()
     check_deadlines()
     check_crowds()

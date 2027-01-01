@@ -10,7 +10,7 @@ use prism_game::overlays::{Layer, View};
 use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::{
-    appeals, apprentices, banks, clusters, economy, recruiting, sectors, specialties,
+    appeals, apprentices, banks, brain_drain, clusters, economy, recruiting, sectors, specialties,
 };
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
@@ -522,6 +522,10 @@ impl App {
                 page::set_hidden("[data-appeal-answers]", !can_answer);
                 page::write_html("[data-specialties]", &specialties::html(&self.city));
                 page::write("[data-promoted-status]", &specialties::status(&self.city));
+                page::write(
+                    "[data-stay-grants-status]",
+                    &brain_drain::status(&self.city),
+                );
                 page::write("[data-recruiting-status]", &recruiting::status(&self.city));
                 page::write(
                     "[data-apprentices-status]",

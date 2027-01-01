@@ -293,6 +293,7 @@ edits! {
     PutCrewsOnCall put_crews_on_call do_put_crews_on_call(on_call: bool) -> ();
     PutUpFloodBarriers put_up_flood_barriers do_put_up_flood_barriers(on_call: bool) -> ();
     Recruit recruit do_recruit(recruits: bool) -> ();
+    PayToStay pay_to_stay do_pay_to_stay(are_paid: bool) -> ();
     Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
     RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;
     RepayBond repay_bond do_repay_bond(number: u32) -> Result<f64, RepayRefusal>;
