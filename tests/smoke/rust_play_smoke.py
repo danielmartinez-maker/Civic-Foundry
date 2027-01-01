@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
 from rust_cluster_history_smoke import check as check_cluster_history
+from rust_business_network_smoke import check as check_business_network
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_history_chronicle_smoke import check as check_history_chronicle
@@ -4046,6 +4047,7 @@ def main() -> None:
         check_detention(*size)
         check_action_history(*size)
         check_cluster_history(*size)
+        check_business_network(*size)
         check_history_weather(*size)
         check_history_fares_covenant(*size)
         check_history_patent(*size)
