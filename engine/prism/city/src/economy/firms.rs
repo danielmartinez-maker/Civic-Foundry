@@ -360,19 +360,24 @@ fn hash(text: &str, start: u32) -> u32 {
 
 const HASH_START: u32 = 2_166_136_261;
 
-/// The kind of firm that starts in a building. Large ones for shops are offices, and some of
-/// the others have one, too. Below homes there are no warehouses.
-pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind {
+/// The kinds of firms that a building suits.
+pub fn kinds_in(building: &Definition) -> &'static [FirmKind] {
     use FirmKind::{
         AssemblyManufacturing, LightManufacturing, Office, RetailLocal, WholesaleLogistics,
     };
-    let choices: &[FirmKind] = match (building.zone, building.intensity) {
+    match (building.zone, building.intensity) {
         _ if building.is_mixed() => &[RetailLocal, Office],
         (ZoneKind::Commercial, Intensity::Low) => &[RetailLocal, WholesaleLogistics],
         (ZoneKind::Commercial, Intensity::Medium) => &[RetailLocal, WholesaleLogistics, Office],
         (ZoneKind::Commercial, Intensity::High) => &[Office],
         _ => &[LightManufacturing, AssemblyManufacturing],
-    };
+    }
+}
+
+/// The kind of firm that starts in a building. Large ones for shops are offices, and some of
+/// the others have one, too. Below homes there are no warehouses.
+pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind {
+    let choices = kinds_in(building);
     choices[hash(building_id, HASH_START ^ seed) as usize % choices.len()]
 }
 

@@ -9,6 +9,8 @@ A city can tear down any building with the bulldozer. If the building is not its
 - For a building that is not finished, the owner gets the part of the building costs that was spent so far.
 - Homes that the city built, parks, services and streets cost nothing to remove.
 
+**Firms.** The firm inside [moves to an empty building](URB05_FIRM_MOVES.md) if it can.
+
 **What players see.** Before they click, the bulldozer says what the owner gets, what moving costs, and both together. The Inspector has the sum too. In the Budget panel, the payment is part of capital construction. Undo brings back the building and the money.
 
 **Without enough money,** nothing is torn down and nothing is paid. Protected buildings stay, whatever the city would pay.
