@@ -1,7 +1,7 @@
 //! Finding ways through the street network.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 
 use crate::network::{ALL_TRAFFIC, Network, TurnKind};
 use crate::roads::RoadKind;
@@ -89,12 +89,29 @@ impl Board {
 pub struct Ends {
     /// By junction.
     contains: Vec<bool>,
-    count: usize,
+    /// The same ones. To take them out one by one is faster than to clear a whole city.
+    listed: Vec<usize>,
 }
 
 impl Ends {
     pub fn count(&self) -> usize {
-        self.count
+        self.listed.len()
+    }
+
+    pub(crate) fn contains(&self, junction: usize) -> bool {
+        self.contains[junction]
+    }
+
+    /// Looks for these instead.
+    pub(crate) fn replace(&mut self, junctions: impl IntoIterator<Item = usize>) {
+        for junction in self.listed.drain(..) {
+            self.contains[junction] = false;
+        }
+        for junction in junctions {
+            if !std::mem::replace(&mut self.contains[junction], true) {
+                self.listed.push(junction);
+            }
+        }
     }
 }
 
@@ -201,33 +218,17 @@ impl Network {
     }
 
     /// The least number of cells between two junctions, if there were streets everywhere.
-    fn distance(&self, from: usize, to: usize) -> f64 {
+    pub(crate) fn distance(&self, from: usize, to: usize) -> f64 {
         let [from, to] = [from, to].map(|junction| self.position(junction));
         (from.0.abs_diff(to.0) + from.1.abs_diff(to.1)) as f64
-    }
-
-    /// The routes that `cheapest_route` finds from a start to all of these ends.
-    pub fn cheapest_routes(
-        &self,
-        start: usize,
-        ends: &HashSet<usize>,
-        cost: impl Fn(usize) -> f64,
-    ) -> HashMap<usize, Route> {
-        let reach = self.reach(start, &self.ends(ends.iter().copied()), cost);
-        let routes = ends.iter();
-        let routes = routes.filter_map(|&end| Some((end, self.route_within(&reach, end)?)));
-        routes.collect()
     }
 
     pub fn ends(&self, junctions: impl IntoIterator<Item = usize>) -> Ends {
         let mut ends = Ends {
             contains: vec![false; self.junctions().len()],
-            count: 0,
+            listed: Vec::new(),
         };
-        for junction in junctions {
-            let is_known = std::mem::replace(&mut ends.contains[junction], true);
-            ends.count += usize::from(!is_known);
-        }
+        ends.replace(junctions);
         ends
     }
 
@@ -299,7 +300,7 @@ impl Network {
         cost: impl Fn(usize) -> f64,
         mut found: impl FnMut(usize, f64) -> bool,
     ) -> bool {
-        let mut left = ends.count;
+        let mut left = ends.listed.len();
         if left == 0 {
             return false;
         }
@@ -334,7 +335,7 @@ impl Network {
         let count = self.junctions().len();
         let mut costs = vec![None; count];
         board.begin(count);
-        let mut left = ends.count;
+        let mut left = ends.listed.len();
         if left == 0 {
             return costs;
         }
@@ -380,7 +381,7 @@ impl Network {
     }
 
     /// The route through these junctions.
-    fn follow(&self, junctions: Vec<usize>, cost: f64) -> Option<Route> {
+    pub(crate) fn follow(&self, junctions: Vec<usize>, cost: f64) -> Option<Route> {
         let carriageways = junctions
             .windows(2)
             .map(|pair| self.way_between([pair[0], pair[1]]))
@@ -515,7 +516,7 @@ impl Network {
 }
 
 /// Finds the cheapest path between numbered places. See `explore`.
-fn search(
+pub(crate) fn search(
     board: &mut Board,
     places: usize,
     start: usize,
@@ -600,7 +601,7 @@ fn explore(
 
 /// The same as `explore` for those who look for no place in particular, which is faster. Returns
 /// whether there is more beyond the limit.
-fn explore_around(
+pub(crate) fn explore_around(
     board: &mut Board,
     places: usize,
     starts: &[usize],

@@ -26,6 +26,7 @@ use prism_game::streets::{self, Kind};
 use prism_game::tools::{TOOLS, lock};
 use prism_game::undo::Undo;
 use prism_world::climate::Scenario;
+use prism_world::detention::DetentionTest;
 use web_sys::{Element, HtmlButtonElement};
 
 use crate::app::App;
@@ -44,6 +45,9 @@ const DIFFICULTY: &str = "[data-difficulty]";
 const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
+const DETENTION: &str = r#"[data-testid="storm-detention-result"]"#;
+const STORM_FORM: &str = "Storm impact comparison";
+const DETENTION_FORM: &str = "Stormwater detention comparison";
 const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
 const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
@@ -600,17 +604,29 @@ impl App {
         true
     }
 
-    pub fn use_selection(&mut self) {
+    pub fn use_selection(&self, comparison: &str) {
+        let (label, result, text) = match comparison {
+            "surface" => (
+                STORM_FORM,
+                STORM,
+                "Tile selected. Run the comparison to see its storm impact.",
+            ),
+            "detention" => (
+                DETENTION_FORM,
+                DETENTION,
+                "Tile selected. Run the comparison to test proposed storage.",
+            ),
+            _ => return,
+        };
         let Some((x, y)) = self.selected else {
             let text = "Inspect a map tile first, or enter its coordinates.";
-            show_lines(STORM, &[text.to_owned()]);
+            show_lines(result, &[text.to_owned()]);
             return;
         };
-        let form = r#"[aria-label="Storm impact comparison"]"#;
+        let form = format!(r#"[aria-label="{label}"]"#);
         page::set_value(&format!(r#"{form} [name="x"]"#), &x.to_string());
         page::set_value(&format!(r#"{form} [name="y"]"#), &y.to_string());
-        let text = "Tile selected. Run the comparison to see its storm impact.";
-        show_lines(STORM, &[text.to_owned()]);
+        show_lines(result, &[text.to_owned()]);
     }
 
     /// Whether a form was about the weather.
@@ -630,13 +646,21 @@ impl App {
                 let outside = "That tile is outside the map. Enter coordinates from the Inspector.";
                 show_lines(WARMING, &lines.unwrap_or_else(|| vec![outside.to_owned()]));
             }
-            Some("Storm impact comparison") => {
+            Some(STORM_FORM) => {
                 let test = StormTest {
                     rainfall_mm: number("rain"),
                     hours: number("hours"),
                     sealed_percent: number("cover"),
                 };
                 show_lines(STORM, &climate::storm(&self.city, x, y, test));
+            }
+            Some(DETENTION_FORM) => {
+                let test = DetentionTest {
+                    rainfall_mm: number("rain"),
+                    hours: number("hours"),
+                    capacity_m3: number("capacity"),
+                };
+                show_lines(DETENTION, &climate::detention(&self.city, x, y, test));
             }
             _ => return false,
         }
@@ -648,7 +672,8 @@ impl App {
         const TEXT: &str = "Run the comparison again to use the new inputs.";
         match form.get_attribute("aria-label").as_deref() {
             Some("Climate scenario comparison") => replace_result(WARMING, TEXT),
-            Some("Storm impact comparison") => replace_result(STORM, TEXT),
+            Some(STORM_FORM) => replace_result(STORM, TEXT),
+            Some(DETENTION_FORM) => replace_result(DETENTION, TEXT),
             _ => {}
         }
     }
@@ -658,6 +683,7 @@ impl App {
         const TEXT: &str = "Run a new comparison after loading a city.";
         replace_result(WARMING, TEXT);
         replace_result(STORM, TEXT);
+        replace_result(DETENTION, TEXT);
     }
 
     pub fn set_raster(&mut self, raster: Option<TerrainRaster>, message: &str) {
@@ -780,6 +806,7 @@ impl App {
         self.storage.forget_loads();
         self.reset_slots();
         self.replace_city(city);
+        self.forget_weather();
         self.undo = Undo::default();
         self.show_undo();
         self.has_done("city-changed");

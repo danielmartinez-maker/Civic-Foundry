@@ -222,7 +222,7 @@ impl World {
             .then(|| math::hypot(across, down) * terrain.meters_per_cell)
     }
 
-    fn outlet_kind(&self, outlet: usize) -> OutletKind {
+    pub(crate) fn outlet_kind(&self, outlet: usize) -> OutletKind {
         const LAKE: u8 = SurfaceWater::Lake as u8;
         const RIVER: u8 = SurfaceWater::River as u8;
         const COAST: u8 = SurfaceWater::Coast as u8;
@@ -323,7 +323,7 @@ impl World {
         })
     }
 
-    fn cell_area(&self) -> f64 {
+    pub(crate) fn cell_area(&self) -> f64 {
         math::pow(self.terrain().meters_per_cell, 2.0)
     }
 }
