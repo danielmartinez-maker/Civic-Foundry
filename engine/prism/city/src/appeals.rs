@@ -1,5 +1,6 @@
 //! What firms ask of the mayor, and what they remember of the answer.
 
+use crate::Invalid;
 use prism_domain::appeals::SavedAppeals;
 pub use prism_domain::appeals::{SavedAnswer as Answer, SavedAppeal as Appeal, Wish};
 use prism_domain::petitions::Ending;
@@ -53,10 +54,6 @@ fn limits(wish: Wish) -> Limits {
 /// pay, and the share of power or water that is missing.
 pub type Burdens = [f64; 3];
 
-/// Appeals that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAppeals;
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Appeals(SavedAppeals);
 
@@ -80,7 +77,7 @@ fn of(burdens: &Burdens, wish: Wish) -> f64 {
 }
 
 impl Appeals {
-    pub(crate) fn load(saved: Option<SavedAppeals>, tick: u64) -> Result<Self, InvalidAppeals> {
+    pub(crate) fn load(saved: Option<SavedAppeals>, tick: u64) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_possible = |it: &Appeal| {
             let longest = if it.is_promised {
@@ -103,7 +100,7 @@ impl Appeals {
             && saved.remembered.len() <= MOST_REMEMBERED
             && saved.remembered.iter().all(was_possible)
             && saved.remembered.is_sorted_by_key(|it| it.tick);
-        is_valid.then_some(Self(saved)).ok_or(InvalidAppeals)
+        is_valid.then_some(Self(saved)).ok_or(Invalid("appeals"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedAppeals> {

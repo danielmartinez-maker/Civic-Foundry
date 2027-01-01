@@ -3,6 +3,7 @@
 //! Residents go to the library that is nearest along the streets. What it is worth to them
 //! depends on how many of those who wanted to come found a way and a place.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, VecDeque};
 
 use prism_domain::libraries::{SavedHours, SavedLibrary};
@@ -83,10 +84,6 @@ impl From<Hours> for SavedHours {
     }
 }
 
-/// A saved library where none can be, two in one place, or visitors that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidLibraries;
-
 /// There is no library in that cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoLibrary;
@@ -125,19 +122,19 @@ impl Libraries {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidLibraries> {
+    ) -> Result<Self, Invalid> {
         let mut libraries = Self::default();
         for it in saved {
             let cell = world
                 .buildable_cell(it.x, it.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(InvalidLibraries)?;
+                .ok_or(Invalid("libraries"))?;
             // The hours may have changed since they came.
             let most = f64::min(it.wanted, Hours::Long.opening().places);
             let is_possible = it.wanted <= MOST_WANTED && (0.0..=most).contains(&it.visitors);
             if !is_possible {
-                return Err(InvalidLibraries);
+                return Err(Invalid("libraries"));
             }
             let library = Library {
                 hours: it.hours.into(),
@@ -145,7 +142,7 @@ impl Libraries {
                 visitors: it.visitors,
             };
             if libraries.by_cell.insert(cell, library).is_some() {
-                return Err(InvalidLibraries);
+                return Err(Invalid("libraries"));
             }
         }
         Ok(libraries)

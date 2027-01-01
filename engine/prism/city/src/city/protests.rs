@@ -243,6 +243,6 @@ mod tests {
         let mut other = save.clone();
         other["protests"]["march"]["district"] = 99.into();
         let refused = City::load(other.to_string().as_bytes()).err();
-        assert_eq!(refused, Some(CityError::Protests));
+        assert_eq!(refused, Some(CityError::Damaged("protests")));
     }
 }

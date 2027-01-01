@@ -71,7 +71,6 @@ impl Hearings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     #[test]
     fn trust_takes_time_and_choosing_again_does_not_start_over() {
@@ -92,9 +91,9 @@ mod tests {
         let load = |since, owed| Hearings::load(Some(SavedHearings { since, owed }), 100);
         for (since, owed) in [(Some(100), 0.0), (Some(0), 300.0), (None, 300.0)] {
             let hearings = load(since, owed).unwrap();
-            assert_eq!(Hearings::load(hearings.saved(), 100), Ok(hearings));
+            assert_eq!(Hearings::load(hearings.saved(), 100), Some(hearings));
         }
-        assert_eq!(Hearings::load(None, 0), Ok(Hearings::default()));
+        assert_eq!(Hearings::load(None, 0), Some(Hearings::default()));
         assert_eq!(Hearings::default().saved(), None);
         for (since, owed) in [
             (None, 0.0),
@@ -102,7 +101,7 @@ mod tests {
             (Some(1), -1.0),
             (None, f64::INFINITY),
         ] {
-            assert_eq!(load(since, owed), Err(Refused));
+            assert_eq!(load(since, owed), None);
         }
     }
 }

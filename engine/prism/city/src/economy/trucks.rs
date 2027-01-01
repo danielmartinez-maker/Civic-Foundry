@@ -1,5 +1,6 @@
 //! Goods on the road.
 
+use crate::Invalid;
 use prism_domain::economy::{
     Commodity, DispatchOrdering, ReceivingWindow, SavedShipment, SavedTruck, SavedTrucks,
     TruckStatus, WarehouseAdmission,
@@ -63,11 +64,6 @@ pub struct Ending {
     pub lateness: Option<f64>,
 }
 
-/// Saved trucks that share a name, have one that is still to be given, or are not on
-/// a street.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTrucks;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trucks {
     pub(super) receiving_window: ReceivingWindow,
@@ -81,20 +77,20 @@ pub struct Trucks {
 }
 
 impl Trucks {
-    pub fn load(saved: SavedTrucks, grid: &Grid, network: &Network) -> Result<Self, InvalidTrucks> {
+    pub fn load(saved: SavedTrucks, grid: &Grid, network: &Network) -> Result<Self, Invalid> {
         let next = saved.next_vehicle_id;
         let trucks = saved.vehicles.iter();
         let list: Option<Vec<_>> = trucks
             .map(|truck| load_truck(truck, grid, network))
             .collect();
-        let list = list.ok_or(InvalidTrucks)?;
+        let list = list.ok_or(Invalid("trucks"))?;
         let mut numbers: Vec<_> = list.iter().map(|truck| truck.number).collect();
         numbers.sort_unstable();
         let is_valid = (1..=MAX_SAFE_INTEGER as u64).contains(&next)
             && numbers.is_sorted_by(|a, b| a < b)
             && numbers.iter().all(|number| number.get() < next);
         if !is_valid {
-            return Err(InvalidTrucks);
+            return Err(Invalid("trucks"));
         }
         Ok(Self {
             list,

@@ -99,7 +99,6 @@ impl Groundwater {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
 
     fn plants(count: usize, dryness: f64) -> Plants {
         Plants { count, dryness }
@@ -146,11 +145,11 @@ mod tests {
         let load =
             |has_wells, level| Groundwater::load(Some(SavedGroundwater { has_wells, level }), 0);
         for level in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, level), Err(Refused));
+            assert_eq!(load(true, level), None);
         }
-        assert_eq!(load(false, 1.0), Err(Refused));
+        assert_eq!(load(false, 1.0), None);
         let water = load(false, 0.4).unwrap();
-        assert_eq!(Groundwater::load(water.saved(), 0), Ok(water));
+        assert_eq!(Groundwater::load(water.saved(), 0), Some(water));
         assert_eq!(Groundwater::default().saved(), None);
     }
 }

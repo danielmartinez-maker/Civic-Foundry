@@ -109,7 +109,11 @@ mod tests {
         for name in ["held", "trained", "settled", "bitter", "owed"] {
             let mut save = save.clone();
             save["justice"][name] = (-1.0).into();
-            assert_eq!(load(&save).err(), Some(CityError::Justice), "{name}");
+            assert_eq!(
+                load(&save).err(),
+                Some(CityError::Damaged("justice")),
+                "{name}"
+            );
         }
     }
 }

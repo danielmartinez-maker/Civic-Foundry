@@ -16,6 +16,17 @@ The version is pinned in `engine/prism/rust-toolchain.toml`. `npm run prism:chec
 
 Give persistent data, configuration and system boundaries their own types. Check whatever comes from a save, a file or the browser where it enters, and turn it into a type that cannot be wrong. `unwrap` and `expect` are for what the code around them guarantees. Keep `unsafe` out of the simulation.
 
+## Simple code
+
+Most code here is written by agents, so the tools check what people would otherwise have to remember:
+
+- **One of several things is an enum**, and its data is in the variant. No flags that exclude each other, and no text where a type can say it.
+- **A rule names every case.** In `domain`, `world` and `city`, Clippy refuses `_` for an enum (`wildcard_enum_match_arm`), because a case that was forgotten is a wrong city. Where only one case matters, `let … else` says so. Crates that draw may use `_`.
+- **The same thing for many is a table.** `SETTINGS` in `game/src/settings.rs` is the example: one entry for each setting, and one function for all.
+- **Limits only go down.** `engine/prism/clippy.toml` and `eslint.config.mjs` have the worst that is left. Who makes the worst function simpler lowers the limit.
+- **Exceptions give a reason**: `#[allow(…, reason = "…")]`.
+- **Nothing is kept for later.** Code that only its own tests use is removed.
+
 ## Formatting and static analysis
 
 Use ESLint for semantic/static checks. Formatting is incremental against the integration base so active feature stacks are not hit by repository-wide whitespace rewrites.

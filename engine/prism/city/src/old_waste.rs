@@ -1,6 +1,7 @@
 //! Waste before the city has a service that collects it. Landfills then take what comes
 //! over the roads by itself.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::compat::city_save::WasteBalance;
@@ -12,10 +13,6 @@ use crate::service_demand::Site;
 
 const LANDFILL_CAPACITY: f64 = 90.0;
 
-/// Waste at something that is not a building's place, twice at one, or less than none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidWaste;
-
 /// What waits at each building. Amounts are whole numbers in every city that the game
 /// made, so the order of the sums makes no difference.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,14 +21,16 @@ pub struct OldWaste {
 }
 
 impl OldWaste {
-    pub fn load(saved: &[(String, f64)], grid: &Grid) -> Result<Self, InvalidWaste> {
+    pub fn load(saved: &[(String, f64)], grid: &Grid) -> Result<Self, Invalid> {
         let mut waiting = BTreeMap::new();
         for (building, amount) in saved {
-            let lot = building.strip_prefix("building:").ok_or(InvalidWaste)?;
-            let cell = lot_cell(lot, grid).ok_or(InvalidWaste)?;
+            let lot = building
+                .strip_prefix("building:")
+                .ok_or(Invalid("finances"))?;
+            let cell = lot_cell(lot, grid).ok_or(Invalid("finances"))?;
             let is_amount = amount.is_finite() && *amount >= 0.0;
             if !is_amount || waiting.insert(cell, *amount).is_some() {
-                return Err(InvalidWaste);
+                return Err(Invalid("finances"));
             }
         }
         Ok(Self { waiting })
@@ -143,7 +142,7 @@ mod tests {
         let load = |name: &str, amount| OldWaste::load(&[(name.into(), amount)], &grid);
         let one = load("building:lot:1,2", 3.0).unwrap();
         assert_eq!(one.saved(4), [("building:lot:1,2".into(), 3.0)]);
-        assert_eq!(load("building:lot:4,2", 3.0), Err(InvalidWaste));
-        assert_eq!(load("building:lot:1,2", -3.0), Err(InvalidWaste));
+        assert_eq!(load("building:lot:4,2", 3.0), Err(Invalid("finances")));
+        assert_eq!(load("building:lot:1,2", -3.0), Err(Invalid("finances")));
     }
 }

@@ -101,7 +101,7 @@ impl Routing {
                 }
                 is_same
             }
-            times => {
+            times @ (Times::Saved(_) | Times::Seen(..)) => {
                 let seen = Seen {
                     times: (0..ticks.len()).map(time).collect(),
                     ticks: ticks.to_vec(),

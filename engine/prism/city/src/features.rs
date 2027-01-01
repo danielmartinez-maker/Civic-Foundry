@@ -7,10 +7,6 @@
 
 use std::fmt::Debug;
 
-/// A saved feature that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Refused;
-
 /// The default is a city that never had it.
 pub(crate) trait Feature: Clone + Debug + Default + PartialEq {
     /// As saves have it.
@@ -29,14 +25,15 @@ pub(crate) trait Feature: Clone + Debug + Default + PartialEq {
     /// The end of a month. Returns what the city pays for it.
     fn pass_month(&mut self, reads: Self::Reads) -> f64;
 
-    /// Saves have nothing of a feature that is as in a city that never had it.
-    fn load(saved: Option<Self::Saved>, now: u64) -> Result<Self, Refused> {
+    /// Saves have nothing of a feature that is as in a city that never had it. `None` if it
+    /// cannot be.
+    fn load(saved: Option<Self::Saved>, now: u64) -> Option<Self> {
         let Some(saved) = saved else {
-            return Ok(Self::default());
+            return Some(Self::default());
         };
         let loaded = Self::of_saved(saved);
         let is_valid = loaded.can_be(now) && loaded != Self::default();
-        is_valid.then_some(loaded).ok_or(Refused)
+        is_valid.then_some(loaded)
     }
 
     fn saved(&self) -> Option<Self::Saved> {

@@ -1,5 +1,6 @@
 //! Ground and water that sewage makes dirty.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::soil::{SavedDirt, SavedSoil};
@@ -19,10 +20,6 @@ const HARD_TO_CLEAN: f64 = 0.7;
 /// How much living on the dirtiest ground harms, of what the worst air does.
 const HARM: f64 = 0.6;
 
-/// Saved dirt that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidSoil;
-
 /// How dirty cells are, from 0 to 1. Those that are not named are clean.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Soil {
@@ -30,22 +27,24 @@ pub struct Soil {
 }
 
 impl Soil {
-    pub(crate) fn load(saved: Option<SavedSoil>, grid: Grid) -> Result<Self, InvalidSoil> {
+    pub(crate) fn load(saved: Option<SavedSoil>, grid: Grid) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
         let mut dirt = BTreeMap::new();
         for SavedDirt { x, y, dirt: here } in &saved.cells {
             let is_valid = *x < grid.width && *y < grid.height && *here > 0.0 && *here <= 1.0;
-            let cell = is_valid.then(|| y * grid.width + x).ok_or(InvalidSoil)?;
+            let cell = is_valid
+                .then(|| y * grid.width + x)
+                .ok_or(Invalid("soil"))?;
             // Row by row, and each once.
             if dirt.last_key_value().is_some_and(|(&last, _)| last >= cell) {
-                return Err(InvalidSoil);
+                return Err(Invalid("soil"));
             }
             dirt.insert(cell, *here);
         }
         if dirt.is_empty() {
-            return Err(InvalidSoil);
+            return Err(Invalid("soil"));
         }
         Ok(Self { dirt })
     }
@@ -161,7 +160,7 @@ mod tests {
         ] {
             assert_eq!(
                 Soil::load(Some(SavedSoil { cells }), GRID),
-                Err(InvalidSoil)
+                Err(Invalid("soil"))
             );
         }
     }

@@ -1,6 +1,7 @@
 //! Who owns which parcel, what they would sell it for, and which land was sold. Money is in
 //! whole currency.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::property::{SavedDeal, SavedHolding, SavedLandMarket};
 
-use super::{InvalidProperty, are_counts};
+use super::are_counts;
 use crate::buildings::Buildings;
 
 /// How far a price may be from the sum of its parts.
@@ -31,7 +32,7 @@ pub struct LandMarket {
 }
 
 impl LandMarket {
-    pub fn load(saved: SavedLandMarket, parcels: &CadastralGraph) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: SavedLandMarket, parcels: &CadastralGraph) -> Result<Self, Invalid> {
         let count = saved.holdings.len();
         let are_valid = saved.holdings.iter().all(|holding| {
             parcels.get_parcel(&holding.parcel_id).is_some()
@@ -55,7 +56,7 @@ impl LandMarket {
             deal.parcel_ids.sort_by_cached_key(|id| id_key(id));
         }
         if !are_valid {
-            return Err(InvalidProperty);
+            return Err(Invalid("property"));
         }
         let traded = deals.iter().flat_map(|deal| deal.parcel_ids.clone());
         Ok(Self {

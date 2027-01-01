@@ -1,5 +1,6 @@
 //! Who may go at a junction.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{SavedControl, SavedSignalTiming};
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
@@ -36,11 +37,6 @@ pub struct SignalTiming {
     /// When in the game's time the cycle begins.
     offset: u64,
 }
-
-/// A green of no length, a cycle that is not the sum of its greens, or an offset
-/// beyond it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTiming;
 
 impl Default for SignalTiming {
     fn default() -> Self {
@@ -153,9 +149,9 @@ impl SignalTiming {
 }
 
 impl TryFrom<SavedSignalTiming> for SignalTiming {
-    type Error = InvalidTiming;
+    type Error = Invalid;
 
-    fn try_from(saved: SavedSignalTiming) -> Result<Self, InvalidTiming> {
+    fn try_from(saved: SavedSignalTiming) -> Result<Self, Invalid> {
         let greens = [
             saved.horizontal_through_ticks,
             saved.horizontal_left_ticks,
@@ -176,7 +172,7 @@ impl TryFrom<SavedSignalTiming> for SignalTiming {
                 vertical_left,
                 offset: saved.phase_offset_ticks,
             })
-            .ok_or(InvalidTiming)
+            .ok_or(Invalid("signal timing"))
     }
 }
 

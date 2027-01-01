@@ -1,5 +1,6 @@
 //! Who moves to another income group: what lets households rise, and what makes them fall.
 
+use crate::Invalid;
 use prism_domain::mobility::{SavedMobility, SavedMoves};
 use prism_world::js_math::clamp01;
 
@@ -87,10 +88,6 @@ pub(crate) const fn below(band: Band) -> Band {
     }
 }
 
-/// Saved numbers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidMobility;
-
 /// How many households moved to another income group.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Mobility {
@@ -99,7 +96,7 @@ pub struct Mobility {
 }
 
 impl Mobility {
-    pub(crate) fn load(saved: Option<SavedMobility>) -> Result<Self, InvalidMobility> {
+    pub(crate) fn load(saved: Option<SavedMobility>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -113,7 +110,7 @@ impl Mobility {
                 this_year: saved.this_year,
                 last_year: saved.last_year,
             })
-            .ok_or(InvalidMobility)
+            .ok_or(Invalid("mobility"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedMobility> {

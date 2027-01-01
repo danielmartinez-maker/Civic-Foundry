@@ -3,6 +3,7 @@
 //! The buildings are like all others. This knows which of them belong to the city, and
 //! how much rent came in.
 
+use crate::Invalid;
 use std::collections::BTreeSet;
 use std::mem;
 
@@ -21,10 +22,6 @@ pub const RENTS: &str = "Rents of public homes";
 pub const RENT: f64 = 500.0;
 /// What each home costs the city each month, also if nobody lives there.
 pub const UPKEEP: f64 = 450.0;
-
-/// Saved homes where no residential building is, two in one place, or money that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPublicHomes;
 
 /// Why nothing is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +67,7 @@ impl PublicHomes {
         saved: Option<SavedPublicHomes>,
         world: &World,
         is_home: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidPublicHomes> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -78,14 +75,14 @@ impl PublicHomes {
         for place in &saved.buildings {
             let cell = world.buildable_cell(place.x, place.y);
             let cell = cell.filter(|&cell| is_home(cell));
-            if !cells.insert(cell.ok_or(InvalidPublicHomes)?) {
-                return Err(InvalidPublicHomes);
+            if !cells.insert(cell.ok_or(Invalid("public homes"))?) {
+                return Err(Invalid("public homes"));
             }
         }
         let collected = saved.collected;
         (collected.is_finite() && collected >= 0.0)
             .then_some(Self { cells, collected })
-            .ok_or(InvalidPublicHomes)
+            .ok_or(Invalid("public homes"))
     }
 
     pub(crate) fn saved(&self, width: usize) -> Option<SavedPublicHomes> {
