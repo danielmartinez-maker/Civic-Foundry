@@ -315,6 +315,9 @@ pub const SETTINGS: &[Setting] = &[
             Visits::None => "Nobody inspects buildings.",
             Visits::Few | Visits::Many => "Inspectors check buildings from the next month on.",
         }.to_owned()),
+    setting!("repair-help", "Help with repairs", |city| city.inspections().helps(), City::help_with_repairs,
+        "none" = false, "Owners who cannot pay for repairs pay fines.";
+        "city" = true, "The city pays for repairs that owners cannot pay.";),
     setting!("rent-assistance", "Help with rents", |city| city.rent_assistance().help(), City::assist_renters,
         "none" = Help::None, "Renters get no help with the rent.";
         "half" = Help::Half, "Renters with low incomes get half of what their rent is too high.";

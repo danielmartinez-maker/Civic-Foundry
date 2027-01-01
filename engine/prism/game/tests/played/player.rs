@@ -728,6 +728,9 @@ fn plan_inspections(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
     let plan = pick(random, &visits).zip(pick(random, &rules));
     let (visits, strictness) = plan.ok_or("no plan")?;
     city.plan_inspections(visits, strictness);
+    if random.next_below(3) == 0 {
+        city.help_with_repairs(!city.inspections().helps());
+    }
     Ok(())
 }
 

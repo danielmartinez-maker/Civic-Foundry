@@ -1438,6 +1438,9 @@ def check_inspections() -> None:
         expect(status).to_contain_text("Inspectors check 7 buildings each month for $420.")
         game.step(50)
         expect(status).to_contain_text("7 owners have to repair a building within 100 ticks.")
+        page.get_by_test_id("repair-help").select_option("city")
+        expect(status).to_contain_text("The city pays for the repairs of owners")
+        assert game.save()["inspections"]["helps"] is True
         page.get_by_test_id("service-overlay").select_option("condition")
         expect(page.locator("#overlay-legend")).to_contain_text("Condition of buildings")
         page.get_by_test_id("service-overlay").select_option("none")

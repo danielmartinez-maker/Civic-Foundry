@@ -51,6 +51,12 @@ pub fn status(city: &City) -> String {
             money(plan.fined())
         );
     }
+    if plan.helps() {
+        text += " The city pays for the repairs of owners with too few tenants.";
+    }
+    if plan.aided() > 0.0 {
+        text += &format!(" That has cost {} so far.", money(plan.aided()));
+    }
     text
 }
 
@@ -64,10 +70,15 @@ pub fn at(city: &City, cell: usize) -> Option<String> {
     } else {
         format!(" It already cost {}.", plural(fines, "fine", "fines"))
     };
+    let or_else = if city.inspections().helps() {
+        "If too few tenants pay, the city does it.".to_owned()
+    } else {
+        let fine = money(most_fine(building.gross_floor_area_m2));
+        format!("Otherwise there is a fine of up to {fine}.")
+    };
     Some(format!(
-        "Inspectors want the owner to repair this building within {} ticks, or pay a fine of up to {}.{paid}",
-        order.until.saturating_sub(city.tick),
-        money(most_fine(building.gross_floor_area_m2))
+        "Inspectors want the owner to repair this building within {} ticks. {or_else}{paid}",
+        order.until.saturating_sub(city.tick)
     ))
 }
 
@@ -107,11 +118,16 @@ mod tests {
         let city = City::load(save.to_string().as_bytes()).ok().unwrap();
         let text = at(&city, cell).unwrap();
         assert!(
-            text.contains("within 40 ticks, or pay a fine of up to $"),
+            text.contains("within 40 ticks. Otherwise there is a fine of up to $"),
             "{text}"
         );
         assert!(text.contains("It already cost 1 fine."), "{text}");
         assert!(status(&city).contains("1 owner has to repair a building"));
+        let mut city = city;
+        city.help_with_repairs(true);
+        let text = at(&city, cell).unwrap();
+        assert!(text.contains("the city does it."), "{text}");
+        assert!(status(&city).ends_with("owners with too few tenants."));
     }
 
     #[test]

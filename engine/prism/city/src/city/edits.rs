@@ -289,6 +289,7 @@ edits! {
     PlaceUtility place_utility do_place_utility(kind: UtilityKind, x: f64, y: f64) -> Result<(), PlaceUtilityRefusal>;
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
+    HelpWithRepairs help_with_repairs do_help_with_repairs(helps: bool) -> ();
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
     SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
