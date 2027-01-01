@@ -93,11 +93,13 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+| What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
+| Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |

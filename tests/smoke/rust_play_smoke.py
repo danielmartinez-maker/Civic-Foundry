@@ -580,7 +580,7 @@ def check_protests() -> None:
         # People who are content would forgive the mayor.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("20")
+        tax.fill("25")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
@@ -1257,6 +1257,26 @@ def check_compensation() -> None:
         assert abs(paid - price) < 1, (paid, price)
         page.keyboard.press("Control+z")
         assert game.save() == before, "undo did not bring the home and the money back"
+
+
+def check_firm_moves() -> None:
+    """Players read what becomes of a firm before they tear down its building."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(630 - game.save()["clock"]["tick"])
+        firms = lambda: game.save()["economyDomain"]["firms"]["firms"]
+        firm = next(it for it in firms() if it["status"] != "closed" and it["filledJobs"])
+        x, y = (int(it) for it in firm["buildingId"].removeprefix("building:lot:").split(","))
+        game.call("inspect", x, y)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Without this building, the firm ")
+        page.get_by_test_id("tool-bulldoze").click()
+        page.mouse.move(*game.on_page(x, y))
+        expect(page.get_by_test_id("edit-preview")).to_contain_text("its firm closes")
+        page.mouse.click(*game.on_page(x, y))
+        after = next(it for it in firms() if it["id"] == firm["id"])
+        assert after["status"] == "closed", after
 
 
 def check_wind_and_sun() -> None:
@@ -3747,6 +3767,7 @@ def main() -> None:
     check_rescue()
     check_newspapers()
     check_compensation()
+    check_firm_moves()
     check_wind_and_sun()
     check_heat_wave()
     check_drought()

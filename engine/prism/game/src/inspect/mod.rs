@@ -10,6 +10,7 @@ pub mod district;
 pub mod editors;
 pub mod equipment;
 pub mod festival;
+pub(crate) mod firm_moves;
 pub mod fleet;
 pub(crate) mod ground;
 pub mod heating;
