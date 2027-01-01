@@ -357,7 +357,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="rescue"></a>
 
-**Cities without money.** `rescue` has `shortMonths`, which is how many settlements in a row the city could not pay in full. `loan` is there while the city owes the region money, with all that it got as `granted`, what is left as `owed`, and the tick `since` which it has the last part. `defaulted` is the tick at which the city last refused to pay its bonds. A save is invalid if there are more such months than the city is old, `owed` is not above 0 or more than `granted`, or a tick is in the future. Without the field the city paid all of its last bills, owes the region nothing and never refused to pay.
+**Cities without money.** `rescue` has `shortMonths`, which is how many settlements in a row the city could not pay in full. `loan` is there while the city owes the region money, with all that it got as `granted`, what is left as `owed`, the tick `since` which it has the last part, and the `condition`, which is `services` if the city saves on services and absent if it raised taxes. `defaulted` is the tick at which the city last refused to pay its bonds. A save is invalid if there are more such months than the city is old, `owed` is not above 0 or more than `granted`, a tick is in the future, or a department gets more than 75% of its budget while the city saves on services. Without the field the city paid all of its last bills, owes the region nothing and never refused to pay.
 
 <a id="newspapers"></a>
 

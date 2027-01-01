@@ -26,6 +26,7 @@ use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
 use prism_city::rent_limit::Rise;
+use prism_city::rescue::Condition;
 use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
@@ -1020,8 +1021,9 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 
 /// What only a city without money can do, or one that the region helped.
 fn use_rescue(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    let result = match random.next_below(3) {
-        0 => city.accept_rescue(),
+    let result = match random.next_below(4) {
+        0 => city.accept_rescue(Condition::Taxes),
+        3 => city.accept_rescue(Condition::Services),
         1 => city.repay_rescue(),
         _ => city.default_on_bonds(),
     };

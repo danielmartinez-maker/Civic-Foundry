@@ -1551,7 +1551,14 @@ def check_rescue() -> None:
         expect(rescue).to_contain_text("Nobody lends to it for 48 months.")
         left = game.save()["bonds"][0]["balance"]
         assert abs(left - owed / 2) < 0.02, (owed, left)
-        rescue.get_by_role("button", name="from the region").click()
+        broken = game.save()
+        rescue.get_by_role("button", name="save on services").click()
+        expect(rescue).to_contain_text("no department gets more than 75%")
+        save = game.save()
+        assert save["rescue"]["loan"]["condition"] == "services", save["rescue"]
+        assert max(save["services"]["funding"].values()) == 75, save["services"]["funding"]
+        game.load(broken)
+        rescue.get_by_role("button", name="and raise taxes").click()
         expect(message).to_contain_text("The region lends $25,000.")
         expect(rescue).to_contain_text("The city owes the region $25,000 of $25,000.")
         expect(page.locator('[data-draft-tax="residential"]')).to_have_value("12")

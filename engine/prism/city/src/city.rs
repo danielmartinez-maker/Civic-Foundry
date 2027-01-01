@@ -132,7 +132,7 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, FleetRefusal, Service, ServiceKind, Services};
+use crate::services::{DEPARTMENTS, Department, FleetRefusal, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::SewageCharges;
 use crate::shelters::Shelters;
@@ -1197,6 +1197,11 @@ impl City {
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.services.set_local_funding(city.areas.funding());
+        let budgets = DEPARTMENTS.map(|it| city.services.funding(it));
+        city.follow_region();
+        if budgets != DEPARTMENTS.map(|it| city.services.funding(it)) {
+            return Err(CityError::Damaged("rescue"));
+        }
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Damaged("property"));

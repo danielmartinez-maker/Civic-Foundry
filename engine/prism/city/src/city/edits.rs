@@ -84,7 +84,7 @@ use crate::protests::{March, ProtestRefusal};
 use crate::public_homes::{HomesRefusal, Plan, PublicRent};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
-use crate::rescue::RescueRefusal;
+use crate::rescue::{Condition, RescueRefusal};
 use crate::research::{NoCollege, PatentRefusal, PatentStage};
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
@@ -215,7 +215,7 @@ edits! {
     ApplyForGrant apply_for_grant do_apply_for_grant(project: GrantProject) -> Result<Grant, ApplicationRefusal>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
     AcceptLoan accept_loan do_accept_loan(cell: usize, offer: &LoanOffer => LoanOffer) -> Result<(), LoanRefusal>;
-    AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;
+    AcceptRescue accept_rescue do_accept_rescue(condition: Condition) -> Result<f64, RescueRefusal>;
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
     AddressAdvertising address_advertising do_address_advertising(audience: Audience) -> ();

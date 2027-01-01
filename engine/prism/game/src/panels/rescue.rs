@@ -2,8 +2,8 @@
 
 use prism_city::city::City;
 use prism_city::rescue::{
-    ANGER, EMERGENCY_MONTHS, FORGIVEN, LOST_VOTERS, NO_LENDERS, RESERVE_MONTHS, RescueRefusal,
-    TAX_FLOOR,
+    ANGER, Condition, EMERGENCY_MONTHS, FORGIVEN, LOST_VOTERS, NO_LENDERS, RESERVE_MONTHS,
+    RescueRefusal, SERVICE_CEILING, TAX_FLOOR,
 };
 
 use super::elections::months;
@@ -68,9 +68,15 @@ fn standing(city: &City) -> String {
 /// What the city owes the region, and what the region wants.
 fn debt(city: &City) -> Option<String> {
     let loan = city.rescue().loan()?;
-    let floor = percent(TAX_FLOOR);
+    let wish = match loan.condition {
+        Condition::Taxes => format!("taxes are at least {}", percent(TAX_FLOOR)),
+        Condition::Services => format!(
+            "no department gets more than {} of its usual budget",
+            percent(SERVICE_CEILING / 100.0)
+        ),
+    };
     Some(format!(
-        "The city owes the region {} of {}. Until it has paid that back, taxes are at least {floor} and there are no new bonds. The region takes a part of all cash above {} months of bills, unless the city loses money.",
+        "The city owes the region {} of {}. Until it has paid that back, {wish} and there are no new bonds. The region takes a part of all cash above {} months of bills, unless the city loses money.",
         money(loan.owed),
         money(loan.granted),
         plain(RESERVE_MONTHS)
@@ -142,14 +148,22 @@ pub fn html(city: &City) -> String {
     html += &match city.rescue_offer() {
         Ok(amount) => {
             let text = format!(
-                "The region lends {} without interest. Until it is paid back, all taxes are at least {}, and there are no new bonds.",
+                "The region lends {} without interest. Until it is paid back, there are no new bonds, and you choose what else the region wants: taxes of at least {}, or no more than {} of the usual budget for each department.",
                 money(amount),
-                percent(TAX_FLOOR)
+                percent(TAX_FLOOR),
+                percent(SERVICE_CEILING / 100.0)
             );
             paragraph(&text)
                 + &button(
                     "accept-rescue",
-                    &format!("Take {} from the region", money(amount)),
+                    &format!("Take {} from the region and raise taxes", money(amount)),
+                )
+                + &button(
+                    "accept-rescue-saving",
+                    &format!(
+                        "Take {} from the region and save on services",
+                        money(amount)
+                    ),
                 )
         }
         Err(refusal) => paragraph(&format!(
@@ -264,7 +278,7 @@ mod tests {
             text.contains("Refusing to pay bonds: This is possible again in 48 months."),
             "{text}"
         );
-        city.accept_rescue().unwrap();
+        city.accept_rescue(Condition::Taxes).unwrap();
         assert!(!is_told(&city));
         let text = html(&city);
         assert!(
@@ -275,9 +289,20 @@ mod tests {
     }
 
     #[test]
+    fn players_read_how_much_services_get_at_most() {
+        let mut city = broke(3);
+        assert!(html(&city).contains("Take $25,000 from the region and save on services"));
+        city.accept_rescue(Condition::Services).unwrap();
+        let text = html(&city);
+        let wish =
+            "no department gets more than 75% of its usual budget and there are no new bonds";
+        assert!(text.contains(wish), "{text}");
+    }
+
+    #[test]
     fn players_learn_why_taxes_and_bonds_are_refused() {
         let mut city = broke(3);
-        city.accept_rescue().unwrap();
+        city.accept_rescue(Condition::Taxes).unwrap();
         assert_eq!(city.set_taxes(ByZone::default()), Err(TaxRefusal::Region));
         let text = elections::why_not_taxed(&city, TaxRefusal::Region);
         assert!(text.contains("region") && text.contains("12%"), "{text}");

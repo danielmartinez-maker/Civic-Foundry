@@ -16,6 +16,23 @@ pub struct SavedRescue {
     pub defaulted: Option<u64>,
 }
 
+/// What the region wants until it has its money back.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Condition {
+    /// Higher taxes.
+    #[default]
+    Taxes,
+    /// Less money for services.
+    Services,
+}
+
+impl Condition {
+    fn is_taxes(&self) -> bool {
+        *self == Self::Taxes
+    }
+}
+
 /// Money from the region.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,4 +42,7 @@ pub struct SavedRescueLoan {
     pub owed: f64,
     /// The tick at which the city got money the last time.
     pub since: u64,
+    /// Absent for higher taxes.
+    #[serde(default, skip_serializing_if = "Condition::is_taxes")]
+    pub condition: Condition,
 }
