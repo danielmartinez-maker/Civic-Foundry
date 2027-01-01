@@ -1,6 +1,6 @@
 //! Mods: what they are, those of the city, and why one cannot be used.
 
-use prism_city::city::{City, CityError};
+use prism_city::city::City;
 use prism_city::definitions::{MOST_MODS, ModError};
 use prism_domain::mods::ModFile;
 
@@ -75,18 +75,9 @@ pub fn added(file: &ModFile, result: Result<(), ModError>) -> Result<String, Str
         .map_err(|it| why_not(&it))
 }
 
-/// Why a save with mods cannot be opened. `None` if mods are not the reason.
-pub fn why_save_fails(error: &CityError) -> Option<String> {
-    match error {
-        CityError::Mods(error) => Some(format!(
-            "A mod in this save cannot be used. {}",
-            why_not(error)
-        )),
-        CityError::UnknownBuilding(id) => Some(format!(
-            "This save has a building “{id}” that neither the game nor its mods know."
-        )),
-        _ => None,
-    }
+/// Why a save with mods cannot be opened.
+pub fn why_save_fails(error: &ModError) -> String {
+    format!("A mod in this save cannot be used. {}", why_not(error))
 }
 
 #[cfg(test)]

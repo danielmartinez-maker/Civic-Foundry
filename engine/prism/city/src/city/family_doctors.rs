@@ -97,7 +97,7 @@ pub fn left(share: f64) -> f64 {
 }
 
 impl InCity for FamilyDoctors {
-    const REFUSED: CityError = CityError::FamilyDoctors;
+    const REFUSED: CityError = CityError::Damaged("family doctors");
 
     fn read(&self, city: &City) -> f64 {
         city.population()
@@ -212,6 +212,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["familyDoctors"]["share"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::FamilyDoctors));
+        assert_eq!(refused.err(), Some(CityError::Damaged("family doctors")));
     }
 }

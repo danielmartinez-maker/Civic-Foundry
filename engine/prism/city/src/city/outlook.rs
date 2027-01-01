@@ -108,7 +108,7 @@ mod tests {
             City::load(&serde_json::to_vec(&save).unwrap()).err()
         };
         assert_eq!(load(&|_| {}), None);
-        let wrong = Some(CityError::HomePrices);
+        let wrong = Some(CityError::Damaged("home prices"));
         for (field, value) in [
             ("interestRate", (-0.1).into()),
             ("raise", (-0.1).into()),

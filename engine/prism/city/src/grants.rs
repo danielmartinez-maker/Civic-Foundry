@@ -610,7 +610,7 @@ mod tests {
             })
         };
         let good = grant(0.3, 18_000.0, 150);
-        let refused = Err(CityError::Grants);
+        let refused = Err(CityError::Damaged("grants"));
         assert_eq!(load(serde_json::json!({ "offer": good })), Ok(()));
         assert_eq!(load(serde_json::json!({ "accepted": good })), Ok(()));
         assert_eq!(load(serde_json::json!({ "owed": 3_000.0 })), Ok(()));

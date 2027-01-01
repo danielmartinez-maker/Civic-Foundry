@@ -29,7 +29,7 @@ Then these lines elsewhere. The compiler or a test complains if one is missing, 
 
 | Where | What |
 | --- | --- |
-| `city/src/city.rs` | `pub mod name;`, and a variant of `CityError` with the next free number |
+| `city/src/city.rs` | `pub mod name;` |
 | `city/src/lib.rs` | `pub use city::name;` if panels need its numbers |
 | `city/src/city/features.rs` | A line in `features!`. The order of the lines is the order in which the city pays. Add new ones at the end |
 | `domain/src/name.rs`, `domain/src/lib.rs` | The saved type |

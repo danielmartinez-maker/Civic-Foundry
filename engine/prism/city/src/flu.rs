@@ -616,7 +616,7 @@ mod tests {
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
         assert_eq!(load(1.0, vec![&good]), Ok(()));
-        let refused = Err(CityError::Flu);
+        let refused = Err(CityError::Damaged("flu"));
         assert_eq!(load(-1.0, vec![&good]), refused);
         assert_eq!(load(0.0, vec![&good, &good]), refused);
         for (key, value) in [("sick", 0.8), ("immune", -0.1), ("x", 1e6)] {

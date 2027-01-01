@@ -305,7 +305,7 @@ mod tests {
         assert!(save.get("coolingCenters").is_none());
         save["coolingCenters"] = serde_json::json!({ "open": true, "owed": -1 });
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::CoolingCenters));
+        assert_eq!(refused.err(), Some(CityError::Damaged("cooling centers")));
         save["coolingCenters"] = serde_json::json!({ "open": true, "owed": 2.5 });
         let city = City::load(save.to_string().as_bytes()).unwrap();
         assert!(city.cooling_centers().is_open());

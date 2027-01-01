@@ -327,6 +327,9 @@ mod tests {
         assert!(save.get("waterCharges").is_none());
         save["waterCharges"] = serde_json::json!({ "price": 2, "collected": 0 });
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(crate::city::CityError::WaterCharges));
+        assert_eq!(
+            refused.err(),
+            Some(crate::city::CityError::Damaged("water charges"))
+        );
     }
 }

@@ -415,7 +415,7 @@ mod tests {
             save["festivals"] = festivals;
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
-        let refused = Err(CityError::Festivals);
+        let refused = Err(CityError::Damaged("festivals"));
         let planned = |x: usize, tick: u64, price: u32| serde_json::json!({ "planned": { "x": x, "y": y, "tick": tick, "price": price } });
         assert_eq!(load(planned(x, 300, 5)), Ok(()));
         for wrong in [

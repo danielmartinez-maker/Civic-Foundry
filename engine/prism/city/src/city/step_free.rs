@@ -5,7 +5,7 @@ use super::{City, CityError};
 use crate::step_free::StepFree;
 
 impl InCity for StepFree {
-    const REFUSED: CityError = CityError::StepFree;
+    const REFUSED: CityError = CityError::Damaged("step free");
 
     fn read(&self, city: &City) -> f64 {
         city.population()
@@ -87,6 +87,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["stepFree"]["done"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::StepFree));
+        assert_eq!(refused.err(), Some(CityError::Damaged("step free")));
     }
 }

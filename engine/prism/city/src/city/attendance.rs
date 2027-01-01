@@ -186,7 +186,7 @@ mod tests {
         invalid["attendance"]["recovered"] = 0.26.into();
         assert_eq!(
             City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
-            Some(CityError::Attendance)
+            Some(CityError::Damaged("attendance"))
         );
     }
 
@@ -210,7 +210,11 @@ mod tests {
         for (name, value) in [("present", 1.5), ("present", -0.5), ("owed", -1.0)] {
             let mut save = save.clone();
             save["attendance"][name] = value.into();
-            assert_eq!(load(&save).err(), Some(CityError::Attendance), "{name}");
+            assert_eq!(
+                load(&save).err(),
+                Some(CityError::Damaged("attendance")),
+                "{name}"
+            );
         }
     }
 }

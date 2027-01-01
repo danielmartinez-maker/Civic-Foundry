@@ -427,7 +427,7 @@ mod tests {
                 serde_json::json!({ "x": x, "y": y, "price": price, "matches": matches });
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
-        let refused = Err(CityError::Stadium);
+        let refused = Err(CityError::Damaged("stadium"));
         assert_eq!(load(x, 20, &[(200, 5, 1), (400, 1200, 5)]), Ok(()));
         assert_eq!(load(x, 20, &[]), Ok(()));
         assert_eq!(load(-1.0, 20, &[]), refused);

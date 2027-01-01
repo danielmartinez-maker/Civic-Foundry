@@ -589,16 +589,28 @@ mod tests {
         for (path, value) in changes {
             let mut bad = good.clone();
             *bad.pointer_mut(path).unwrap() = value;
-            assert_eq!(load(&bad).err(), Some(CityError::Petitions), "{path}");
+            assert_eq!(
+                load(&bad).err(),
+                Some(CityError::Damaged("petitions")),
+                "{path}"
+            );
         }
         let mut bad = good.clone();
         let memories = bad.pointer_mut("/petitions/remembered").unwrap();
         let memory = memories[0].clone();
         *memories = vec![memory; 9].into();
-        assert_eq!(load(&bad).err(), Some(CityError::Petitions), "too many");
+        assert_eq!(
+            load(&bad).err(),
+            Some(CityError::Damaged("petitions")),
+            "too many"
+        );
         run(&mut city, 1250);
         let mut old = saved(&city);
         old["petitions"] = good["petitions"].clone();
-        assert_eq!(load(&old).err(), Some(CityError::Petitions), "forgotten");
+        assert_eq!(
+            load(&old).err(),
+            Some(CityError::Damaged("petitions")),
+            "forgotten"
+        );
     }
 }

@@ -298,7 +298,7 @@ mod tests {
             change(&mut save);
             City::load(save.to_string().as_bytes()).err()
         };
-        let refused = Some(CityError::Finances);
+        let refused = Some(CityError::Damaged("finances"));
         let city = taxed();
         assert_eq!(error(&city, &|_| ()), None);
         for (field, value) in [("tick", 850.0), ("tick", 950.0), ("satisfaction", 1.5)] {

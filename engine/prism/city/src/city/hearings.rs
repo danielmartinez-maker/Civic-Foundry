@@ -12,7 +12,7 @@ pub const HEARD: Temper = Temper {
 };
 
 impl InCity for Hearings {
-    const REFUSED: CityError = CityError::Hearings;
+    const REFUSED: CityError = CityError::Damaged("hearings");
 
     fn read(&self, _: &City) {}
 }
@@ -78,6 +78,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["hearings"]["since"] = serde_json::json!(1_000_000);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Hearings));
+        assert_eq!(refused.err(), Some(CityError::Damaged("hearings")));
     }
 }

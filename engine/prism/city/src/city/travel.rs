@@ -821,7 +821,7 @@ mod tests {
             City::load(&serde_json::to_vec(&save).unwrap()).err()
         };
         assert_eq!(load(&|_| {}), None);
-        let wrong = Some(super::super::CityError::SchoolRuns);
+        let wrong = Some(super::super::CityError::Damaged("school runs"));
         assert_eq!(load(&|runs| runs.push(runs[0].clone())), wrong);
         for (field, value) in [
             ("pupils", 0.0),

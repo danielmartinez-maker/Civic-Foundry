@@ -327,7 +327,10 @@ mod tests {
         assert!(save.get("sewageCharges").is_none());
         save["sewageCharges"] = serde_json::json!({ "price": 2, "collected": 0 });
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(crate::city::CityError::SewageCharges));
+        assert_eq!(
+            refused.err(),
+            Some(crate::city::CityError::Damaged("sewage charges"))
+        );
     }
 
     /// Sewage that plants do not collect is not charged.

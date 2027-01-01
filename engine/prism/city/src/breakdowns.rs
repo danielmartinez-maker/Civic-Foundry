@@ -474,7 +474,7 @@ mod tests {
             save.city.utility_condition = Some(entries);
             match load(&serde_json::to_string(&save).unwrap()) {
                 Ok(_) => true,
-                Err(CityError::Utilities) => false,
+                Err(CityError::Damaged("utilities")) => false,
                 Err(other) => panic!("{other:?}"),
             }
         };

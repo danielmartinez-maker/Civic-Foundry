@@ -483,7 +483,7 @@ mod tests {
         let mut save = serde_json::to_value(city.saved()).unwrap();
         save["training"]["college"]["tuition"] = 7.into();
         let refused = City::load(&serde_json::to_vec(&save).unwrap());
-        assert_eq!(refused.err(), Some(CityError::Training));
+        assert_eq!(refused.err(), Some(CityError::Damaged("training")));
         city.tear_down(cell).unwrap();
         assert_eq!(city.set_tuition(0), Err(NoSuchFee));
         assert_eq!(city.tuition_forecast(0), None);
@@ -545,7 +545,7 @@ mod tests {
             });
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
-        let refused = Err(CityError::Training);
+        let refused = Err(CityError::Damaged("training"));
         assert_eq!(load(x, "trades", 20, 20.0, [5.0, 0.5]), Ok(()));
         assert_eq!(load(-1.0, "trades", 20, 0.0, [0.0; 2]), refused);
         assert_eq!(load(x, "trades", 30, 0.0, [0.0; 2]), refused);

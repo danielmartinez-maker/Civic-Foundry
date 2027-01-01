@@ -5,7 +5,7 @@ use super::{City, CityError};
 use crate::deadlines::Deadlines;
 
 impl InCity for Deadlines {
-    const REFUSED: CityError = CityError::Deadlines;
+    const REFUSED: CityError = CityError::Damaged("deadlines");
 
     fn read(&self, _: &City) {}
 }
@@ -43,6 +43,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["deadlines"]["owed"] = serde_json::json!(-5);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Deadlines));
+        assert_eq!(refused.err(), Some(CityError::Damaged("deadlines")));
     }
 }

@@ -5,7 +5,7 @@ use super::{City, CityError};
 use crate::street_trees::{SHADE, StreetTrees};
 
 impl InCity for StreetTrees {
-    const REFUSED: CityError = CityError::StreetTrees;
+    const REFUSED: CityError = CityError::Damaged("street trees");
 
     fn read(&self, city: &City) -> f64 {
         city.streets_for_trees()
@@ -128,6 +128,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["streetTrees"]["grown"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::StreetTrees));
+        assert_eq!(refused.err(), Some(CityError::Damaged("street trees")));
     }
 }

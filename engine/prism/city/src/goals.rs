@@ -400,7 +400,7 @@ mod tests {
             });
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
-        let refused = Err(CityError::Goals);
+        let refused = Err(CityError::Damaged("goals"));
         assert_eq!(load(&[("work", 1)], &[("parks", 11)]), Ok(()));
         assert_eq!(load(&[("work", 1_000_000)], &[]), refused, "in the future");
         assert_eq!(load(&[("work", 1), ("work", 2)], &[]), refused, "twice");

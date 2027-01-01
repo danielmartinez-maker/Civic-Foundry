@@ -158,8 +158,8 @@ mod tests {
             }
             City::load(save.to_string().as_bytes()).err()
         };
-        assert_eq!(refused("trades"), Some(CityError::Economy));
-        assert_eq!(refused("goods"), Some(CityError::Economy));
+        assert_eq!(refused("trades"), Some(CityError::Damaged("economy")));
+        assert_eq!(refused("goods"), Some(CityError::Damaged("economy")));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::groundwater::{Groundwater, Plants};
 use crate::utilities::UtilityKind;
 
 impl InCity for Groundwater {
-    const REFUSED: CityError = CityError::Groundwater;
+    const REFUSED: CityError = CityError::Damaged("groundwater");
 
     fn read(&self, city: &City) -> Plants {
         Plants {
@@ -91,7 +91,7 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["groundwater"]["level"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Groundwater));
+        assert_eq!(refused.err(), Some(CityError::Damaged("groundwater")));
     }
 
     #[test]

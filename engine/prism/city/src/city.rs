@@ -294,211 +294,18 @@ pub use transit::PlaceDepotRefusal;
 pub use building::{Auction, Decision};
 pub use outlook::HousingOutlook;
 
+/// Why a city cannot be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[repr(i32)]
 pub enum CityError {
     /// Not a save this version reads, or its land or parcels are invalid.
-    Save = 1,
-    Terrain = 2,
-    /// The saved drainage loops or does not fit the map.
-    Drainage = 3,
-    /// A saved road is off the map or on ground where nothing can be built.
-    Roads = 4,
-    /// A turn that is saved as banned is not a left turn, or is there twice.
-    TurnBans = 5,
-    /// A saved zone is on a road or on ground where nothing can be built.
-    Zones = 6,
-    /// Zoning rules for a missing parcel.
-    ZoningRules = 7,
-    /// A saved building is of an unknown kind, misplaced or misnamed.
-    Buildings = 8,
-    /// Utilities off the map, or with names, levels or conditions that do not fit together.
-    Utilities = 9,
-    /// Service facilities off the map, or whose names, staff, patients or waste do
-    /// not fit together.
-    Services = 10,
-    /// Signals, vehicles or anything else at a junction or turn that is not there,
-    /// or that does not fit together.
-    Junctions = 11,
-    /// Cars that are not on a street, or share a name.
-    Traffic = 12,
-    /// Calls, service vehicles, emergencies or waste that refer to something which
-    /// is not there, or share a name.
-    FieldServices = 13,
-    /// Residents or households in homes that are not there, or who do not add up to
-    /// the population.
-    People = 14,
-    /// Businesses, orders, trucks or accounts that refer to something which is not
-    /// there, or do not fit together.
-    Economy = 15,
-    /// Taxes or rules for builders out of their range, or waste where no building can be.
-    Finances = 16,
-    /// Developers with impossible numbers, or money in buildings that are not there.
-    Developers = 17,
-    /// Owners, homes for sale, loans or permits with impossible numbers, or that do not
-    /// fit together.
-    Property = 18,
-    /// Stops, lines, passengers, vehicles or depots that refer to something which is
-    /// not there, or do not fit together.
-    Transit = 19,
-    /// Places to park that share a name, are not at a building, or do not fit the
-    /// vehicles or streets.
-    Parking = 20,
-    /// Impossible numbers about trips, or people who cross where no streets meet.
-    Travel = 21,
-    /// Crashes, road works or worn streets with impossible numbers or the same name, or
-    /// calls for crashes that did not happen.
-    Obstructions = 22,
+    Save,
     /// From a later version of the game.
-    Newer = 23,
-    /// Toll points without a road, or impossible amounts.
-    Tolls = 24,
-    /// Parks where none can be.
-    Parks = 25,
-    /// Debts that no city can have.
-    Bonds = 26,
-    /// A price of water or money from it that cannot be.
-    WaterCharges = 27,
-    /// Debts for cooling centers that cannot be.
-    CoolingCenters = 28,
-    /// More sick people than there are, or where nobody can live.
-    Flu = 29,
-    /// Goals that are reached twice, too early or in the future.
-    Goals = 30,
-    /// Debts for storm crews that cannot be.
-    StormCrews = 31,
-    /// Hotels where none can be, or with impossible guests or amounts.
-    Hotels = 32,
-    /// Grants with impossible amounts, targets or dates, or more than one at once.
-    Grants = 33,
-    /// Festivals without a park, on impossible days or with impossible tickets or people.
-    Festivals = 34,
-    /// A stadium where none can be, or matches that cannot have been.
-    Stadium = 35,
-    /// A college where none can be, or impossible students or graduates.
-    Training = 36,
-    /// Petitions about impossible things, from nowhere or at impossible times.
-    Petitions = 37,
-    /// A library where none can be, or visitors that cannot have been.
-    Libraries = 38,
-    /// Emissions or policies about them that cannot be.
-    Carbon = 39,
-    /// Debts for barriers against floods that cannot be.
-    FloodBarriers = 40,
-    /// A tax on profits that cannot be.
-    ProfitTax = 41,
-    /// Insurance against floods that cannot be.
-    FloodInsurance = 42,
-    /// Debts for help with the rent that cannot be.
-    RentAssistance = 43,
-    /// A shelter where none can be, or beds that cannot be.
-    Shelters = 44,
-    /// Homes of the city that cannot be, or people who may not live there.
-    PublicHomes = 45,
-    /// A price of sewage or money from it that cannot be.
-    SewageCharges = 46,
-    /// Damage that cannot be, or of buildings that are not there.
-    Reconstruction = 47,
-    /// A rule for evictions that begins too late, or impossible numbers.
-    Evictions = 48,
-    /// Years that cannot be, or impossible numbers of who was poor.
-    Wealth = 49,
-    /// Rents under a limit that cannot be, or of buildings that cannot be.
-    RentLimit = 50,
-    /// Protection of something that is no finished building, or at a time that cannot be.
-    Heritage = 51,
-    /// Months without money, a debt to the region or a default that cannot be.
-    Rescue = 52,
-    /// Newspapers that cannot be.
-    Press = 53,
-    /// Impossible numbers of households that moved to another income group.
-    Mobility = 54,
-    /// Marches that cannot be.
-    Protests = 55,
-    /// People hurt by a disaster, or fires after it, that are no emergencies.
-    Casualties = 56,
-    /// Inspectors, orders or fines that cannot be.
-    Inspections = 57,
-    /// Fraud, a scandal or distrust that cannot be.
-    Oversight = 58,
-    /// Ill people where nobody can live, more than there are, or an impossible bill.
-    LongIllness = 59,
-    /// Fewer than no people in prison or in training, or an impossible bill for them.
-    Justice = 60,
-    /// More pupils at school than there are, or an impossible bill for their meals.
-    Attendance = 61,
-    /// Too large a share of the wages of firms, or an impossible bill for it.
-    Subsidies = 62,
-    /// An impossible sum of tax on dirty air.
-    EmissionTax = 63,
-    /// Rules that the mayor changed in the future, or in no order.
-    Reversals = 64,
-    /// Pensions of staff that cannot be.
-    Pensions = 65,
-    /// Names of districts that there are not, or that cannot be.
-    Reputations = 66,
-    /// Trades that a city cannot be known for.
-    Specialties = 67,
-    /// Impossible petitions of firms.
-    Appeals = 68,
-    /// Impossible numbers of people who leave.
-    Leaving = 69,
-    /// Impossible bills of counselors.
-    Counselors = 70,
-    /// A chronicle of what cannot have happened.
-    Chronicle = 71,
-    /// Hearings since later than now, or impossible bills of them.
-    Hearings = 72,
-    /// Research without a college, or more knowledge than there can be.
-    Research = 73,
-    /// Traditions in no district, or stronger than they can be.
-    Culture = 74,
-    /// More or less trust of lenders than there can be.
-    CreditHistory = 75,
-    /// Advertising that nobody or more than everybody has heard of.
-    Advertising = 76,
-    /// Impossible bills of deadlines for permits, or a field that says nothing.
-    Deadlines = 77,
-    /// Impossible bills for families, or a field that says nothing.
-    FamilyAllowance = 78,
-    /// More or less ground water than there can be, or a field that says nothing.
-    Groundwater = 79,
-    /// More ramps and lifts than there can be, or a field that says nothing.
-    StepFree = 80,
-    /// More members of groups than there can be, or a field that says nothing.
-    Community = 81,
-    /// More residents with a family doctor than there can be, or a field that says nothing.
-    FamilyDoctors = 82,
-    /// A promise that the mayor cannot have given.
-    Promise = 83,
-    /// More trees along streets than there can be, or a field that says nothing.
-    StreetTrees = 84,
-    /// A reserve fund of a size that none has, or with an amount that cannot be.
-    ReserveFund = 85,
-    /// A board for water and sewage that was founded after now.
-    UtilityBoard = 86,
-    /// Shares of jobs or people near a place that cannot be, or for another map.
-    Nearness = 87,
-    /// Dirty ground off the map, or that cannot be.
-    Soil = 88,
-    /// A heating plant where none can be, or a building that cannot be so cold.
-    Heating = 89,
-    /// Journeys from or to a place that cannot be, or for another map.
-    Reached = 90,
-    /// A cemetery where none can be, or funerals that cannot have been.
-    Funerals = 91,
-    /// Areas with rules of their own that cannot be.
-    Areas = 92,
-    /// A mod that cannot be.
-    Mods(ModError) = 93,
-    /// A building of a kind that neither the game nor a mod of the city has.
-    UnknownBuilding(String) = 94,
-    /// Pupils from where nobody lives, or to where no school is.
-    SchoolRuns = 95,
-    /// Prices of homes that are not there, or that are no prices.
-    HomePrices = 96,
-    /// Dirt in the air off the map, or that cannot be.
-    Air = 97,
+    Newer,
+    /// A building that neither the game nor the mods of the save know.
+    UnknownBuilding(String),
+    Mods(ModError),
+    /// This part of the save cannot be, or does not fit to the rest.
+    Damaged(&'static str),
 }
 
 impl From<P2AError> for CityError {
@@ -515,534 +322,115 @@ impl From<P2AError> for CityError {
     }
 }
 
-impl From<InvalidObstructions> for CityError {
-    fn from(_: InvalidObstructions) -> Self {
-        Self::Obstructions
-    }
+/// Parts that say themselves that they cannot be.
+macro_rules! damaged {
+    ($($error:ty => $part:literal,)+) => {
+        $(impl From<$error> for CityError {
+            fn from(_: $error) -> Self {
+                Self::Damaged($part)
+            }
+        })+
+    };
 }
 
-impl From<InvalidHotels> for CityError {
-    fn from(_: InvalidHotels) -> Self {
-        Self::Hotels
-    }
-}
-
-impl From<MisplacedPark> for CityError {
-    fn from(_: MisplacedPark) -> Self {
-        Self::Parks
-    }
-}
-
-impl From<InvalidPavement> for CityError {
-    fn from(_: InvalidPavement) -> Self {
-        Self::Obstructions
-    }
+damaged! {
+    InvalidObstructions => "obstructions",
+    InvalidHotels => "hotels",
+    MisplacedPark => "parks",
+    InvalidPavement => "obstructions",
+    MisplacedRoad => "roads",
+    InvalidTurnBan => "turn bans",
+    MisplacedZone => "zones",
+    InvalidBuilding => "buildings",
+    InvalidUtilities => "utilities",
+    InvalidServices => "services",
+    InvalidJunctions => "junctions",
+    InvalidTraffic => "traffic",
+    InvalidFieldServices => "field services",
+    old_people::InvalidPeople => "people",
+    InvalidHouseholds => "people",
+    InvalidEconomy => "economy",
+    InvalidProperty => "property",
+    InvalidDevelopers => "developers",
+    InvalidRate => "finances",
+    InvalidPolicy => "finances",
+    InvalidWaste => "finances",
+    InvalidElections => "finances",
+    InvalidBonds => "bonds",
+    InvalidCoolingCenters => "cooling centers",
+    InvalidProfitTax => "profit tax",
+    InvalidRentLimit => "rent limit",
+    InvalidPress => "press",
+    InvalidRescue => "rescue",
+    InvalidHeritage => "heritage",
+    InvalidWealth => "wealth",
+    InvalidMobility => "mobility",
+    InvalidEvictions => "evictions",
+    InvalidReconstruction => "reconstruction",
+    InvalidPublicHomes => "public homes",
+    InvalidRentAssistance => "rent assistance",
+    InvalidFloodInsurance => "flood insurance",
+    InvalidFloodBarriers => "flood barriers",
+    InvalidStormCrews => "storm crews",
+    InvalidGoals => "goals",
+    InvalidFestivals => "festivals",
+    InvalidStadium => "stadium",
+    InvalidCarbon => "carbon",
+    InvalidHeating => "heating",
+    InvalidMarket => "home prices",
+    InvalidSchoolRuns => "school runs",
+    InvalidFunerals => "funerals",
+    InvalidShelters => "shelters",
+    InvalidLibraries => "libraries",
+    InvalidTraining => "training",
+    InvalidPetitions => "petitions",
+    InvalidCasualties => "casualties",
+    InvalidOversight => "oversight",
+    InvalidInspections => "inspections",
+    InvalidProtests => "protests",
+    InvalidGrants => "grants",
+    InvalidPensions => "pensions",
+    InvalidReputations => "reputations",
+    InvalidSpecialties => "specialties",
+    InvalidAppeals => "appeals",
+    InvalidLeaving => "leaving",
+    InvalidChronicle => "chronicle",
+    InvalidResearch => "research",
+    InvalidCulture => "culture",
+    InvalidCreditHistory => "credit history",
+    InvalidReached => "reached",
+    InvalidNearness => "nearness",
+    InvalidAdvertising => "advertising",
+    InvalidFamilyAllowance => "family allowance",
+    InvalidPromise => "promise",
+    InvalidAir => "air",
+    InvalidSoil => "soil",
+    InvalidAreas => "areas",
+    InvalidReserveFund => "reserve fund",
+    InvalidUtilityBoard => "utility board",
+    InvalidReversals => "reversals",
+    InvalidEmissionTax => "emission tax",
+    InvalidSubsidies => "subsidies",
+    InvalidAttendance => "attendance",
+    InvalidJustice => "justice",
+    InvalidLongIllness => "long illness",
+    InvalidFlu => "flu",
+    InvalidWaterCharges => "water charges",
+    InvalidSewageCharges => "sewage charges",
+    InvalidTolls => "tolls",
+    InvalidParking => "parking",
+    InvalidTravel => "travel",
+    InvalidTransit => "transit",
 }
 
 impl From<WorldError> for CityError {
     fn from(error: WorldError) -> Self {
         match error {
-            WorldError::Drainage => Self::Drainage,
-            WorldError::Terrain | WorldError::Preset | WorldError::Geography => Self::Terrain,
+            WorldError::Drainage => Self::Damaged("drainage"),
+            WorldError::Terrain | WorldError::Preset | WorldError::Geography => {
+                Self::Damaged("terrain")
+            }
         }
-    }
-}
-
-impl From<MisplacedRoad> for CityError {
-    fn from(_: MisplacedRoad) -> Self {
-        Self::Roads
-    }
-}
-
-impl From<InvalidTurnBan> for CityError {
-    fn from(_: InvalidTurnBan) -> Self {
-        Self::TurnBans
-    }
-}
-
-impl From<MisplacedZone> for CityError {
-    fn from(_: MisplacedZone) -> Self {
-        Self::Zones
-    }
-}
-
-impl From<InvalidBuilding> for CityError {
-    fn from(_: InvalidBuilding) -> Self {
-        Self::Buildings
-    }
-}
-
-impl From<InvalidUtilities> for CityError {
-    fn from(_: InvalidUtilities) -> Self {
-        Self::Utilities
-    }
-}
-
-impl From<InvalidServices> for CityError {
-    fn from(_: InvalidServices) -> Self {
-        Self::Services
-    }
-}
-
-impl From<InvalidJunctions> for CityError {
-    fn from(_: InvalidJunctions) -> Self {
-        Self::Junctions
-    }
-}
-
-impl From<InvalidTraffic> for CityError {
-    fn from(_: InvalidTraffic) -> Self {
-        Self::Traffic
-    }
-}
-
-impl From<InvalidFieldServices> for CityError {
-    fn from(_: InvalidFieldServices) -> Self {
-        Self::FieldServices
-    }
-}
-
-impl From<old_people::InvalidPeople> for CityError {
-    fn from(_: old_people::InvalidPeople) -> Self {
-        Self::People
-    }
-}
-
-impl From<InvalidHouseholds> for CityError {
-    fn from(_: InvalidHouseholds) -> Self {
-        Self::People
-    }
-}
-
-impl From<InvalidEconomy> for CityError {
-    fn from(_: InvalidEconomy) -> Self {
-        Self::Economy
-    }
-}
-
-impl From<InvalidProperty> for CityError {
-    fn from(_: InvalidProperty) -> Self {
-        Self::Property
-    }
-}
-
-impl From<InvalidDevelopers> for CityError {
-    fn from(_: InvalidDevelopers) -> Self {
-        Self::Developers
-    }
-}
-
-impl From<InvalidRate> for CityError {
-    fn from(_: InvalidRate) -> Self {
-        Self::Finances
-    }
-}
-
-impl From<InvalidPolicy> for CityError {
-    fn from(_: InvalidPolicy) -> Self {
-        Self::Finances
-    }
-}
-
-impl From<InvalidWaste> for CityError {
-    fn from(_: InvalidWaste) -> Self {
-        Self::Finances
-    }
-}
-
-impl From<InvalidElections> for CityError {
-    fn from(_: InvalidElections) -> Self {
-        Self::Finances
-    }
-}
-
-impl From<InvalidBonds> for CityError {
-    fn from(_: InvalidBonds) -> Self {
-        Self::Bonds
-    }
-}
-
-impl From<InvalidCoolingCenters> for CityError {
-    fn from(_: InvalidCoolingCenters) -> Self {
-        Self::CoolingCenters
-    }
-}
-
-impl From<InvalidProfitTax> for CityError {
-    fn from(_: InvalidProfitTax) -> Self {
-        Self::ProfitTax
-    }
-}
-
-impl From<InvalidRentLimit> for CityError {
-    fn from(_: InvalidRentLimit) -> Self {
-        Self::RentLimit
-    }
-}
-
-impl From<InvalidPress> for CityError {
-    fn from(_: InvalidPress) -> Self {
-        Self::Press
-    }
-}
-
-impl From<InvalidRescue> for CityError {
-    fn from(_: InvalidRescue) -> Self {
-        Self::Rescue
-    }
-}
-
-impl From<InvalidHeritage> for CityError {
-    fn from(_: InvalidHeritage) -> Self {
-        Self::Heritage
-    }
-}
-
-impl From<InvalidWealth> for CityError {
-    fn from(_: InvalidWealth) -> Self {
-        Self::Wealth
-    }
-}
-
-impl From<InvalidMobility> for CityError {
-    fn from(_: InvalidMobility) -> Self {
-        Self::Mobility
-    }
-}
-
-impl From<InvalidEvictions> for CityError {
-    fn from(_: InvalidEvictions) -> Self {
-        Self::Evictions
-    }
-}
-
-impl From<InvalidReconstruction> for CityError {
-    fn from(_: InvalidReconstruction) -> Self {
-        Self::Reconstruction
-    }
-}
-
-impl From<InvalidPublicHomes> for CityError {
-    fn from(_: InvalidPublicHomes) -> Self {
-        Self::PublicHomes
-    }
-}
-
-impl From<InvalidRentAssistance> for CityError {
-    fn from(_: InvalidRentAssistance) -> Self {
-        Self::RentAssistance
-    }
-}
-
-impl From<InvalidFloodInsurance> for CityError {
-    fn from(_: InvalidFloodInsurance) -> Self {
-        Self::FloodInsurance
-    }
-}
-
-impl From<InvalidFloodBarriers> for CityError {
-    fn from(_: InvalidFloodBarriers) -> Self {
-        Self::FloodBarriers
-    }
-}
-
-impl From<InvalidStormCrews> for CityError {
-    fn from(_: InvalidStormCrews) -> Self {
-        Self::StormCrews
-    }
-}
-
-impl From<InvalidGoals> for CityError {
-    fn from(_: InvalidGoals) -> Self {
-        Self::Goals
-    }
-}
-
-impl From<InvalidFestivals> for CityError {
-    fn from(_: InvalidFestivals) -> Self {
-        Self::Festivals
-    }
-}
-
-impl From<InvalidStadium> for CityError {
-    fn from(_: InvalidStadium) -> Self {
-        Self::Stadium
-    }
-}
-
-impl From<InvalidCarbon> for CityError {
-    fn from(_: InvalidCarbon) -> Self {
-        Self::Carbon
-    }
-}
-
-impl From<InvalidHeating> for CityError {
-    fn from(_: InvalidHeating) -> Self {
-        Self::Heating
-    }
-}
-
-impl From<InvalidMarket> for CityError {
-    fn from(_: InvalidMarket) -> Self {
-        Self::HomePrices
-    }
-}
-
-impl From<InvalidSchoolRuns> for CityError {
-    fn from(_: InvalidSchoolRuns) -> Self {
-        Self::SchoolRuns
-    }
-}
-
-impl From<InvalidFunerals> for CityError {
-    fn from(_: InvalidFunerals) -> Self {
-        Self::Funerals
-    }
-}
-
-impl From<InvalidShelters> for CityError {
-    fn from(_: InvalidShelters) -> Self {
-        Self::Shelters
-    }
-}
-
-impl From<InvalidLibraries> for CityError {
-    fn from(_: InvalidLibraries) -> Self {
-        Self::Libraries
-    }
-}
-
-impl From<InvalidTraining> for CityError {
-    fn from(_: InvalidTraining) -> Self {
-        Self::Training
-    }
-}
-
-impl From<InvalidPetitions> for CityError {
-    fn from(_: InvalidPetitions) -> Self {
-        Self::Petitions
-    }
-}
-
-impl From<InvalidCasualties> for CityError {
-    fn from(_: InvalidCasualties) -> Self {
-        Self::Casualties
-    }
-}
-
-impl From<InvalidOversight> for CityError {
-    fn from(_: InvalidOversight) -> Self {
-        Self::Oversight
-    }
-}
-
-impl From<InvalidInspections> for CityError {
-    fn from(_: InvalidInspections) -> Self {
-        Self::Inspections
-    }
-}
-
-impl From<InvalidProtests> for CityError {
-    fn from(_: InvalidProtests) -> Self {
-        Self::Protests
-    }
-}
-
-impl From<InvalidGrants> for CityError {
-    fn from(_: InvalidGrants) -> Self {
-        Self::Grants
-    }
-}
-
-impl From<InvalidPensions> for CityError {
-    fn from(_: InvalidPensions) -> Self {
-        Self::Pensions
-    }
-}
-
-impl From<InvalidReputations> for CityError {
-    fn from(_: InvalidReputations) -> Self {
-        Self::Reputations
-    }
-}
-
-impl From<InvalidSpecialties> for CityError {
-    fn from(_: InvalidSpecialties) -> Self {
-        Self::Specialties
-    }
-}
-
-impl From<InvalidAppeals> for CityError {
-    fn from(_: InvalidAppeals) -> Self {
-        Self::Appeals
-    }
-}
-
-impl From<InvalidLeaving> for CityError {
-    fn from(_: InvalidLeaving) -> Self {
-        Self::Leaving
-    }
-}
-
-impl From<InvalidChronicle> for CityError {
-    fn from(_: InvalidChronicle) -> Self {
-        Self::Chronicle
-    }
-}
-
-impl From<InvalidResearch> for CityError {
-    fn from(_: InvalidResearch) -> Self {
-        Self::Research
-    }
-}
-
-impl From<InvalidCulture> for CityError {
-    fn from(_: InvalidCulture) -> Self {
-        Self::Culture
-    }
-}
-
-impl From<InvalidCreditHistory> for CityError {
-    fn from(_: InvalidCreditHistory) -> Self {
-        Self::CreditHistory
-    }
-}
-
-impl From<InvalidReached> for CityError {
-    fn from(_: InvalidReached) -> Self {
-        Self::Reached
-    }
-}
-
-impl From<InvalidNearness> for CityError {
-    fn from(_: InvalidNearness) -> Self {
-        Self::Nearness
-    }
-}
-
-impl From<InvalidAdvertising> for CityError {
-    fn from(_: InvalidAdvertising) -> Self {
-        Self::Advertising
-    }
-}
-
-impl From<InvalidFamilyAllowance> for CityError {
-    fn from(_: InvalidFamilyAllowance) -> Self {
-        Self::FamilyAllowance
-    }
-}
-
-impl From<InvalidPromise> for CityError {
-    fn from(_: InvalidPromise) -> Self {
-        Self::Promise
-    }
-}
-
-impl From<InvalidAir> for CityError {
-    fn from(_: InvalidAir) -> Self {
-        Self::Air
-    }
-}
-
-impl From<InvalidSoil> for CityError {
-    fn from(_: InvalidSoil) -> Self {
-        Self::Soil
-    }
-}
-
-impl From<InvalidAreas> for CityError {
-    fn from(_: InvalidAreas) -> Self {
-        Self::Areas
-    }
-}
-
-impl From<InvalidReserveFund> for CityError {
-    fn from(_: InvalidReserveFund) -> Self {
-        Self::ReserveFund
-    }
-}
-
-impl From<InvalidUtilityBoard> for CityError {
-    fn from(_: InvalidUtilityBoard) -> Self {
-        Self::UtilityBoard
-    }
-}
-
-impl From<InvalidReversals> for CityError {
-    fn from(_: InvalidReversals) -> Self {
-        Self::Reversals
-    }
-}
-
-impl From<InvalidEmissionTax> for CityError {
-    fn from(_: InvalidEmissionTax) -> Self {
-        Self::EmissionTax
-    }
-}
-
-impl From<InvalidSubsidies> for CityError {
-    fn from(_: InvalidSubsidies) -> Self {
-        Self::Subsidies
-    }
-}
-
-impl From<InvalidAttendance> for CityError {
-    fn from(_: InvalidAttendance) -> Self {
-        Self::Attendance
-    }
-}
-
-impl From<InvalidJustice> for CityError {
-    fn from(_: InvalidJustice) -> Self {
-        Self::Justice
-    }
-}
-
-impl From<InvalidLongIllness> for CityError {
-    fn from(_: InvalidLongIllness) -> Self {
-        Self::LongIllness
-    }
-}
-
-impl From<InvalidFlu> for CityError {
-    fn from(_: InvalidFlu) -> Self {
-        Self::Flu
-    }
-}
-
-impl From<InvalidWaterCharges> for CityError {
-    fn from(_: InvalidWaterCharges) -> Self {
-        Self::WaterCharges
-    }
-}
-
-impl From<InvalidSewageCharges> for CityError {
-    fn from(_: InvalidSewageCharges) -> Self {
-        Self::SewageCharges
-    }
-}
-
-impl From<InvalidTolls> for CityError {
-    fn from(_: InvalidTolls) -> Self {
-        Self::Tolls
-    }
-}
-
-impl From<InvalidParking> for CityError {
-    fn from(_: InvalidParking) -> Self {
-        Self::Parking
-    }
-}
-
-impl From<InvalidTravel> for CityError {
-    fn from(_: InvalidTravel) -> Self {
-        Self::Travel
-    }
-}
-
-impl From<InvalidTransit> for CityError {
-    fn from(_: InvalidTransit) -> Self {
-        Self::Transit
     }
 }
 
@@ -1475,7 +863,7 @@ impl City {
             let id = rules.parcel_id.clone();
             let is_known = parcels.get_parcel(&id).is_some();
             if !is_known || parcel_rules.insert(id, rules).is_some() {
-                return Err(CityError::ZoningRules);
+                return Err(CityError::Damaged("zoning rules"));
             }
         }
         let with_ledgers = lines_with_ledgers(&saved.transit.operations);
@@ -1577,7 +965,7 @@ impl City {
             && saved.land.mirror.world.snapshot().scenario_id.as_deref()
                 != Some(crate::goals::MARKET_STREET_ID)
         {
-            return Err(CityError::Goals);
+            return Err(CityError::Damaged("goals"));
         }
         let grants = Grants::load(saved.grants, saved.land.tick)?;
         let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
@@ -1606,7 +994,7 @@ impl City {
         let obstructions = Obstructions::load(saved.obstructions, &network)?;
         let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
         if !field_services.fits(&obstructions, &network) {
-            return Err(CityError::Obstructions);
+            return Err(CityError::Damaged("obstructions"));
         }
         let economy = Economy::load(
             saved.businesses,
@@ -1642,7 +1030,8 @@ impl City {
         let (residents, households) = match saved.people {
             SavedPeople::Persons(people) => {
                 let is_firm = |number| economy.knows_firm(number);
-                let residents = Residents::load(people.relocations).ok_or(CityError::People)?;
+                let residents =
+                    Residents::load(people.relocations).ok_or(CityError::Damaged("people"))?;
                 let mut households =
                     Households::load(&people, seed, grid, last_tick, room, is_firm)?;
                 // Older versions of the game let people work in buildings that were gone.
@@ -1652,7 +1041,7 @@ impl City {
             SavedPeople::Counts(counts) => {
                 let totals = counts.housing.as_ref().map(|it| it.totals);
                 let residents = Residents::load(totals.unwrap_or_default());
-                let residents = residents.ok_or(CityError::People)?;
+                let residents = residents.ok_or(CityError::Damaged("people"))?;
                 let mut households = old_people::settle(&counts, seed, grid, last_tick, room)?;
                 let jobs = {
                     let workers = households.workers(place_in(grid.width));
@@ -1667,7 +1056,7 @@ impl City {
         };
         let mut housed = households.housed().keys();
         if housed.any(|it| it.band != Band::Lower && public_homes.is_at(it.address.cell)) {
-            return Err(CityError::PublicHomes);
+            return Err(CityError::Damaged("public homes"));
         }
         let finances = saved.finances;
         let policy = finances.policy.map_or(Ok(Policy::default()), Policy::new);
@@ -1862,7 +1251,7 @@ impl City {
         city.services.set_local_funding(city.areas.funding());
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
-            return Err(CityError::Property);
+            return Err(CityError::Damaged("property"));
         }
         let prices = saved.home_prices.as_ref();
         let market = prices.map(|it| {
@@ -3787,10 +3176,10 @@ fn load_preset(saved: WorldFormPreset) -> Preset {
 
 fn load_terrain(saved: &TerrainFieldSnapshot) -> Result<Terrain, CityError> {
     let (width, height) = (saved.width as usize, saved.height as usize);
-    let mut terrain =
-        Terrain::blank(width, height, saved.meters_per_cell).map_err(|_| CityError::Terrain)?;
+    let mut terrain = Terrain::blank(width, height, saved.meters_per_cell)
+        .map_err(|_| CityError::Damaged("terrain"))?;
     if saved.samples.len() != terrain.grid.len() {
-        return Err(CityError::Terrain);
+        return Err(CityError::Damaged("terrain"));
     }
     for (index, sample) in saved.samples.iter().enumerate() {
         terrain.elevation[index] = sample.elevation_meters;
@@ -3817,18 +3206,18 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
         .iter()
         .map(|target| target.map_or(Ok(NO_RECEIVER), i32::try_from))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| CityError::Drainage)?;
-    let order = downstream_order(&receiver).map_err(|_| CityError::Drainage)?;
+        .map_err(|_| CityError::Damaged("drainage"))?;
+    let order = downstream_order(&receiver).map_err(|_| CityError::Damaged("drainage"))?;
 
     let mut channel_capacity = vec![f64::NAN; receiver.len()];
     let mut channel_starts = HashMap::new();
     for channel in &saved.channels {
         *channel_capacity
             .get_mut(channel.from_index as usize)
-            .ok_or(CityError::Drainage)? = channel.capacity_volume_m3;
+            .ok_or(CityError::Damaged("drainage"))? = channel.capacity_volume_m3;
         let receiver = receiver.get(channel.from_index as usize).copied();
         if receiver.and_then(|cell| u32::try_from(cell).ok()) != Some(channel.to_index) {
-            return Err(CityError::Drainage);
+            return Err(CityError::Damaged("drainage"));
         }
         channel_starts.insert(channel.id.as_str(), channel.from_index as i32);
     }
@@ -3844,7 +3233,7 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
         .iter()
         .map(|id| positions.get(id.as_str()).copied())
         .collect::<Option<Vec<_>>>()
-        .ok_or(CityError::Drainage)?;
+        .ok_or(CityError::Damaged("drainage"))?;
     let primary_channel = saved
         .watersheds
         .iter()
@@ -3853,7 +3242,7 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
             Some(id) => channel_starts.get(id.as_str()).copied(),
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or(CityError::Drainage)?;
+        .ok_or(CityError::Damaged("drainage"))?;
 
     Ok(Hydrology {
         conditioned_elevation: saved.conditioned_elevation_meters.clone(),

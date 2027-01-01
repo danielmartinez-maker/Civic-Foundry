@@ -5,7 +5,7 @@ use super::{City, CityError};
 use crate::community::{Community, Neighbors, Support, price, would_join};
 
 impl InCity for Community {
-    const REFUSED: CityError = CityError::Community;
+    const REFUSED: CityError = CityError::Damaged("community");
 
     fn read(&self, city: &City) -> Neighbors {
         // Stress takes long to find out, and does not matter if there are no groups.
@@ -91,6 +91,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["community"]["members"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Community));
+        assert_eq!(refused.err(), Some(CityError::Damaged("community")));
     }
 }
