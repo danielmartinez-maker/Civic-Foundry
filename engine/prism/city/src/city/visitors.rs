@@ -81,6 +81,7 @@ impl City {
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             heritage: self.heritage.sights(),
             culture: self.culture_sights(),
+            trades: self.specialties.sights(),
             comfort: clamp01(
                 self.supplied_to(|kind| kind.zone == ZoneKind::Commercial)
                     .least(),
