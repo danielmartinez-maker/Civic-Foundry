@@ -461,7 +461,7 @@ impl Ways {
             let trip_by_car = trip.by_car(drivers, width);
             // The game stops here when it runs out of names. This city goes on
             // without the car.
-            let _ = scene.traffic.submit(
+            let _ = scene.traffic.prepare(
                 scene.streets.network,
                 trip_by_car,
                 &route.carriageways,
@@ -768,7 +768,8 @@ impl Travel {
         // Without stops there is no journey, and a map of all junctions takes long.
         let map = (!scene.transit.stops().is_empty()).then(|| {
             let (transit, streets, terrain) = (&*scene.transit, &scene.streets, scene.terrain);
-            TransitMap::of(transit, streets, terrain).with_walks(transit, streets, terrain)
+            let map = TransitMap::of(scene.cores, transit, streets, terrain);
+            map.with_walks(scene.cores, transit, streets, terrain)
         });
         // Those who set off are in the way of others, so they choose one after another. What does
         // not depend on traffic can be found out for all at once. With flows, nobody knows what
@@ -787,6 +788,7 @@ impl Travel {
                 arrived[event] += count;
             }
         }
+        scene.traffic.set_off();
         arrived
     }
 

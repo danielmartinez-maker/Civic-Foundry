@@ -510,7 +510,9 @@ impl City {
     }
 
     fn redevelopment_for(&self, land_use: &LandUse) -> Redevelopment {
-        let affordability = self.residents.affordability(&self.households, &self.market);
+        let affordability =
+            self.residents
+                .affordability(&self.cores, &self.households, &self.market);
         let access = land_use.person_accessibility;
         self.redevelopment_at(&land_use.prices, &affordability, access, &land_use.leisure)
     }

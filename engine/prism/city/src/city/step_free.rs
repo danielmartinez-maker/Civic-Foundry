@@ -178,6 +178,54 @@ mod tests {
     }
 
     #[test]
+    fn soc03_demolition_and_continued_simulation_use_current_owners() {
+        let mut city = City::living().ok().unwrap();
+        let homes = city.households().home_cells();
+        let cell = homes[0];
+        let identity = city.buildings().id_at(cell).unwrap();
+        for at in homes {
+            city.access.entry(at).or_default().healthcare = if at == cell { 0.0 } else { 1.0 };
+        }
+        let before = save(&city);
+        let initial = city.service_reach(Department::Healthcare);
+        assert_eq!(initial.worst[0].cell, cell);
+        assert_eq!(initial.total.people(), city.households().people() as u64);
+        assert_eq!(save(&city), before);
+
+        city.treasury.credit(100_000_000.0, "Test".into());
+        city.tear_down(cell).unwrap();
+        assert_eq!(city.buildings().cell_of(identity), None);
+        let after_removal = city.service_reach(Department::Healthcare);
+        assert!(after_removal.worst.iter().all(|site| site.cell != cell));
+        assert_eq!(
+            after_removal.total.people(),
+            city.households().people() as u64
+        );
+        assert!(after_removal.total.unknown >= after_removal.unhoused);
+
+        let checkpoint = save(&city);
+        let mut loaded = City::load(&checkpoint).unwrap();
+        assert_eq!(loaded.buildings().cell_of(identity), None);
+        assert_eq!(loaded.service_reach(Department::Healthcare), after_removal);
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        for department in crate::services::DEPARTMENTS {
+            let sampled = city.service_reach(department);
+            assert_eq!(sampled, loaded.service_reach(department));
+            assert_eq!(sampled.total.people(), city.households().people() as u64);
+            assert_eq!(
+                sampled
+                    .by_age
+                    .iter()
+                    .map(|group| group.people())
+                    .sum::<u64>(),
+                sampled.total.people()
+            );
+        }
+        assert_eq!(save(&city), save(&loaded));
+    }
+
+    #[test]
     fn more_people_get_to_work_and_the_city_pays() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 150);

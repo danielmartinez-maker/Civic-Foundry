@@ -8,6 +8,7 @@ use prism_world::terrain::Terrain;
 
 use crate::coverage::Streets;
 use crate::economy::names::{LineNumber, StopNumber};
+use crate::ecs::Workers;
 use crate::network::Network;
 use crate::road_groups::RoadGroups;
 use crate::routes::{Board, Candidate};
@@ -163,7 +164,7 @@ impl Steps {
 }
 
 impl TransitMap {
-    pub fn of(transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
+    pub fn of(cores: &Workers, transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
         let lines = || {
             transit
                 .lines()
@@ -197,7 +198,25 @@ impl TransitMap {
                 }
             }
         }
-        for (&number, line) in lines() {
+        // How long rides take is the most work.
+        let all: Vec<_> = lines().map(|(_, line)| line).collect();
+        let rides = cores.map(
+            all.len(),
+            || (),
+            |(), at| {
+                let line = all[at];
+                let cell = |stop: StopNumber| transit.stops()[&stop].cell;
+                let rides = line.stops.iter().enumerate().map(|(at, &from)| {
+                    let next = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
+                    let next: Vec<_> = next.filter_map(|at| line.stops.get(at).copied()).collect();
+                    let cells: Vec<_> = next.iter().copied().map(cell).collect();
+                    let rides = streets.ride_ticks(line.mode, cell(from), &cells);
+                    next.into_iter().zip(rides).collect::<Vec<_>>()
+                });
+                rides.collect::<Vec<_>>()
+            },
+        );
+        for ((&number, line), rides) in lines().zip(rides) {
             let platform = |stop| Node::Platform { line: number, stop };
             for &stop in &line.stops {
                 let wait = line.headway as f64 / 2.0;
@@ -213,13 +232,8 @@ impl TransitMap {
                     barrier,
                 );
             }
-            let cell = |stop: StopNumber| transit.stops()[&stop].cell;
-            for (at, &from) in line.stops.iter().enumerate() {
-                let next = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
-                let next: Vec<_> = next.filter_map(|at| line.stops.get(at).copied()).collect();
-                let cells: Vec<_> = next.iter().copied().map(cell).collect();
-                let rides = streets.ride_ticks(line.mode, cell(from), &cells);
-                for (to, ticks) in next.into_iter().zip(rides) {
+            for (&from, rides) in line.stops.iter().zip(rides) {
+                for (to, ticks) in rides {
                     if let Some(ticks) = ticks.filter(|&ticks| ticks > 0.0) {
                         let ends = [platform(from), platform(to)];
                         map.add(ends[0], ends[1], StepKind::Ride, ticks, 0.0, false);
@@ -233,20 +247,28 @@ impl TransitMap {
 
     /// Lets people walk to stops that are near where they start, and from those near where
     /// they go.
-    pub fn with_walks(mut self, transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
+    pub fn with_walks(
+        mut self,
+        cores: &Workers,
+        transit: &Transit,
+        streets: &Streets,
+        terrain: &Terrain,
+    ) -> Self {
         let network = streets.network;
         self.walks = Steps::new(network.junctions().len());
-        // The last stop that each junction was looked at for.
-        let mut seen = vec![0; network.junctions().len()];
-        let mut search = 0;
-        for (&number, stop) in transit.stops() {
+        let stops: Vec<_> = transit.stops().iter().collect();
+        // The last stop that each junction was looked at for, counted from 1.
+        let begin = || vec![0; network.junctions().len()];
+        let walks = cores.map(stops.len(), begin, |seen, at| {
+            let mut walks = Vec::new();
+            let (&number, stop) = stops[at];
             let to = self.at(Node::Stop(number));
             let doors = streets.doors(stop.cell);
             let is_gentle_door = doors.iter().any(|&door| {
                 let road = network.junctions()[door].cell;
                 is_gentle(terrain, stop.cell, road)
             });
-            search += 1;
+            let search = at + 1;
             for &door in &doors {
                 seen[door] = search;
             }
@@ -270,10 +292,14 @@ impl TransitMap {
                         fare: 0.0,
                         blocks_step_free: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
                     };
-                    self.walks.push(junction, step);
+                    walks.push((junction, step));
                 }
                 here = next;
             }
+            walks
+        });
+        for (junction, step) in walks.into_iter().flatten() {
+            self.walks.push(junction, step);
         }
         self
     }
@@ -673,7 +699,7 @@ mod tests {
         let city = City::starter().ok().unwrap();
         let streets = city.streets();
         let transit = city.transit();
-        let map = TransitMap::of(transit, &streets, city.world.terrain());
+        let map = TransitMap::of(&Workers::default(), transit, &streets, city.world.terrain());
         let way = streets.network.carriageways()[0];
         assert!(
             map.plan(&mut Board::default(), transit, [way.from, way.to], false)
@@ -712,7 +738,7 @@ mod tests {
             costs: &costs,
         };
         let transit = city.transit();
-        let map = TransitMap::of(transit, &streets, city.world.terrain());
+        let map = TransitMap::of(&Workers::default(), transit, &streets, city.world.terrain());
         let start = Instant::now();
         for end in 1..=2000 {
             assert!(
@@ -729,8 +755,9 @@ mod tests {
         let city = City::living().ok().unwrap();
         let (transit, streets) = (city.transit(), city.streets());
         let terrain = city.world.terrain();
-        let door = TransitMap::of(transit, &streets, terrain);
-        let map = TransitMap::of(transit, &streets, terrain).with_walks(transit, &streets, terrain);
+        let door = TransitMap::of(&Workers::default(), transit, &streets, terrain);
+        let map = TransitMap::of(&Workers::default(), transit, &streets, terrain);
+        let map = map.with_walks(&Workers::default(), transit, &streets, terrain);
         let line = transit.lines().values().next().unwrap();
         let ends = [line.stops[0], line.stops[line.stops.len() - 1]];
         let ends = ends.map(|stop| streets.doors(transit.stops()[&stop].cell)[0]);

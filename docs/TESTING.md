@@ -24,7 +24,7 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-bou
 
 For [specialist referrals](HLT01_FAMILY_DOCTORS.md), run `cargo test -p prism-city hlt01` in `engine/prism`. The tests check that the same people arrive, only staffed slots are used, earlier queues keep their place, ordinary routing is the fallback, and old/new saves continue correctly. After building, run `python tests/smoke/rust_specialist_referrals_smoke.py` for the two-viewport policy and reload test.
 
-For the [service reach audit](SOC03_STEP_FREE.md), run `cargo test -p prism-city soc03_service_reach` and `cargo test -p prism-city soc03_an_actual_city_snapshot`. Check all residents partition by age, measured zero/partial/full coverage, explicit missing observations, ranked site ties, exact reload and no mutation. After building, run `python tests/smoke/rust_service_reach_smoke.py` for the two-viewport sampling, location inspection and reload checks.
+For the [service reach audit](SOC03_STEP_FREE.md), run `cargo test -p prism-city soc03`. Check all residents partition by age, measured zero/partial/full coverage, explicit missing observations, ranked site ties, actual building demolition and identity invalidation, exact reload and 50-tick continuation without audit mutation. After building, run `python tests/smoke/rust_service_reach_smoke.py` for the two-viewport sampling, location inspection and reload checks.
 
 ## What to test
 
