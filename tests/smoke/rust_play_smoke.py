@@ -577,7 +577,7 @@ def check_protests() -> None:
         # People who are content would forgive the mayor.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("20")
+        tax.fill("25")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
