@@ -30,6 +30,8 @@ A pre-upgrade [quicksave backup](GAM01_SAVE_FILES.md) preserves the stored bytes
 
 The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed capacity and the existing `civicInstitutions.healthcare` stays and queues; no predictions are stored.
 
+[Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) optionally saves `economyDomain.freightVehicles.warehouseAdmission` as `shelfSpace`. A missing field means unrestricted dispatch, and an unknown value is invalid. Holds are recalculated from active freight vehicles rather than saved again.
+
 ## When the save format may go up
 
 The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
@@ -168,7 +170,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="family-doctors"></a>
 
-**Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. It is absent if nobody has one and the city pays none. Another share, or a field that says nothing, makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
+**Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. Its optional boolean `specialistReferrals` is written only when on; older saves and absent fields are off. The object is absent if nobody has one, the city pays none and referrals are off. Another share, a non-boolean referral setting, or an object that says nothing makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
 
 <a id="community"></a>
 
@@ -1314,3 +1316,13 @@ Street and avenue names are derived from row and column; all occupied cells and 
 
 The on-demand terminal boarding-capacity sample is derived from saved stops, queues and
 vehicles. Samples and their button state are not serialized; no migration is needed.
+
+## Metro station interior access
+
+Each metro stop in format 2 may carry `transit.network.stops[].interiorAccess` with
+`stairsOnly`, `liftOperating` or `liftOffline`. The optional field is omitted when
+unassessed, which preserves prior route behavior. Unknown values and actual access
+profiles on surface stops are rejected. No new city migration or version is required.
+The saved stop owns the profile; queues, vehicles and fare entries keep their existing
+shape and hydrate without rerouting trips already admitted. Keep a copy before opening
+an assessed city in an older build: it ignores the profile and will omit it when saving.

@@ -254,3 +254,73 @@ fn equipment_refuses_sector_spend_overflow_without_charging_a_firm() {
     assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
     assert!(city.journal().entries().is_empty());
 }
+
+#[test]
+fn equipment_purchase_preserves_sector_cash_with_warehouse_admission_enabled() {
+    use prism_domain::economy::WarehouseAdmission;
+
+    let (city, cell, quote) = fixture();
+    let funded_save = funded(&city, &quote, quote.price_cents + quote.reserve_cents);
+    let mut city = City::load(&funded_save).unwrap();
+    city.set_warehouse_admission(WarehouseAdmission::ShelfSpace);
+    assert!(
+        city.economy()
+            .warehouse_shelves(city.economy().firm_at(cell).unwrap())
+            .is_none()
+    );
+    let account = city.economy().firm_at(cell).unwrap().account.unwrap();
+    let before = city.saved();
+    let mut expected = city.economy().open_books()[&account.sector].clone();
+
+    city.buy_firm_equipment(cell, &quote.firm_id, quote.price_cents, quote.reserve_cents)
+        .unwrap();
+    let after = city.saved();
+    expected.flows.spent += quote.price_cents;
+    expected.after.cash -= quote.price_cents;
+    assert_eq!(city.economy().open_books()[&account.sector], expected);
+    assert_eq!(
+        city.economy()
+            .firm_at(cell)
+            .unwrap()
+            .account
+            .unwrap()
+            .equipment,
+        account.equipment
+    );
+    let before_ledger = before.city.firm_accounts.as_ref().unwrap();
+    let after_ledger = after.city.firm_accounts.as_ref().unwrap();
+    assert_eq!(
+        after_ledger.flows.capex - before_ledger.flows.capex,
+        quote.price_cents
+    );
+    assert_eq!(
+        after_ledger.balances.region - before_ledger.balances.region,
+        quote.price_cents
+    );
+    assert_eq!(
+        city.economy().warehouse_admission(),
+        WarehouseAdmission::ShelfSpace
+    );
+    assert!(
+        city.economy()
+            .open_books()
+            .values()
+            .all(prism_city::economy::sector_books::adds_up)
+    );
+
+    let mut restored = City::load(&serde_json::to_vec(&after).unwrap()).unwrap();
+    for _ in 0..50 {
+        city.step().unwrap();
+        restored.step().unwrap();
+    }
+    assert!(
+        city.economy()
+            .open_books()
+            .values()
+            .all(prism_city::economy::sector_books::adds_up)
+    );
+    assert!(
+        serde_json::to_vec(&city.saved()).unwrap()
+            == serde_json::to_vec(&restored.saved()).unwrap()
+    );
+}

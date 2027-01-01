@@ -215,6 +215,11 @@ impl Firm {
 
     /// Makes or sells goods for a cycle.
     pub fn work(&mut self, conditions: &Conditions) -> Output {
+        self.work_with_shelf_hold(conditions, 0.0)
+    }
+
+    /// A warehouse cannot fill space that already-dispatched cargo may need.
+    pub(super) fn work_with_shelf_hold(&mut self, conditions: &Conditions, held: f64) -> Output {
         let trade = self.trade();
         self.stocks.prepare(trade);
         let staffing = match self.job_capacity {
@@ -275,14 +280,14 @@ impl Firm {
         );
         let supplied = f64::max(0.0, supplied);
         let store = self.stocks.get(output.commodity);
-        let room = f64::max(0.0, store.storage_capacity - store.on_hand) / output.units;
+        let room = f64::max(0.0, store.storage_capacity - store.on_hand - held) / output.units;
         let cycles = f64::min(supplied, room);
         let idle = possible * (1.0 - cycles / wanted);
 
         let stock = self.stocks.at(input.commodity);
         stock.on_hand -= f64::min(stock.on_hand, f64::max(0.0, cycles * input.units));
         let stock = self.stocks.at(output.commodity);
-        let room = f64::max(0.0, stock.storage_capacity - stock.on_hand);
+        let room = f64::max(0.0, stock.storage_capacity - stock.on_hand - held);
         let made = f64::min(cycles * output.units, room);
         stock.on_hand += made;
         if made > 0.0 && self.equipment_shifts.is_some() {
@@ -407,6 +412,42 @@ mod tests {
             plant,
             "using up temporary tooling cannot consume or create the separate reusable plant"
         );
+    }
+
+    #[test]
+    fn tooling_throughput_cannot_consume_an_output_shelf_hold() {
+        // The shared production path receives actual reservations from wholesale
+        // cargo. Even a boosted production cycle must obey its held-space argument.
+        let mut factory = firm(FirmKind::LightManufacturing);
+        factory.account = Some(crate::economy::accounts::Account::open(
+            factory.sector(),
+            factory.job_capacity,
+        ));
+        let plant = factory.account.unwrap().equipment;
+        factory.equipment_shifts = Some(20);
+        let trade = factory.trade();
+        let output = trade.produces.unwrap();
+        let input = trade.consumes;
+        factory.stocks.prepare(trade);
+        factory.stocks.at(input.commodity).on_hand = 1000.0;
+        let limit = factory.stocks.get(output.commodity).storage_capacity;
+        factory.stocks.at(output.commodity).on_hand = 0.0;
+
+        let blocked = factory.work_with_shelf_hold(&GOOD, limit);
+        assert_eq!(blocked.units, 0.0);
+        assert_eq!(factory.equipment_shifts, Some(20));
+        assert_eq!(factory.stocks.get(input.commodity).on_hand, 1000.0);
+
+        // Leave precisely half a unit free for the productive shift.
+        let held = limit - 0.5;
+        assert!(factory.rated_units() > 0.5 && held > 0.0);
+        let made = factory.work_with_shelf_hold(&GOOD, held);
+        assert_eq!(made.units, 0.5);
+        assert_eq!(factory.stocks.get(output.commodity).on_hand + held, limit);
+        assert_eq!(factory.equipment_shifts, Some(19));
+        assert_eq!(factory.account.unwrap().equipment, plant);
+        let expected = 1000.0 - made.units / output.units * input.units;
+        assert!((factory.stocks.get(input.commodity).on_hand - expected).abs() < 1e-9);
     }
 
     #[test]

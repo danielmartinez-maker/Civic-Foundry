@@ -23,6 +23,7 @@ pub mod library;
 pub mod parcel;
 mod park;
 mod project;
+pub mod station_interior;
 pub(crate) use project::company_name;
 pub mod property;
 pub mod public_homes;

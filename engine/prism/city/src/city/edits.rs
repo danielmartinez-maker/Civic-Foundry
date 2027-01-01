@@ -12,8 +12,8 @@ use prism_domain::community::Support;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::culture::Funding;
 use prism_domain::difficulty::Difficulty;
-use prism_domain::economy::ReceivingWindow;
 use prism_domain::economy::Sector;
+use prism_domain::economy::{ReceivingWindow, WarehouseAdmission};
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::evictions::Rule;
@@ -39,7 +39,9 @@ use serde::{Deserialize, Serialize};
 
 use super::earthworks::EarthworksRefusal;
 use super::streets::ResurfaceRefusal;
-use super::transit::{LineService, PlaceDepotRefusal, TunnelRefusal};
+use super::transit::{
+    LineService, PlaceDepotRefusal, StationInteriorEdit, StationInteriorRefusal, TunnelRefusal,
+};
 use super::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
@@ -220,6 +222,7 @@ edits! {
     ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
     ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;
+    ChooseSpecialistReferrals choose_specialist_referrals do_choose_specialist_referrals(offered: bool) -> ();
     StaffCourt staff_court do_staff_court(bench: Bench) -> ();
     ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
     ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
@@ -315,6 +318,7 @@ edits! {
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
+    SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;
     SetMatchPrice set_match_price do_set_match_price(price: u32) -> Result<(), NoSuchPrice>;
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
@@ -327,6 +331,7 @@ edits! {
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
+    SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
