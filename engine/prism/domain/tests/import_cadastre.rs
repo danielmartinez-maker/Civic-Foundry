@@ -3,7 +3,7 @@ use prism_domain::cadastre::types::{
     CadastralSnapshot, Easement, EasementKind, Parcel, ParcelEdge, ParcelEdgeKind,
     ParcelLineageEvent, ParcelLineageKind, ParcelNode, UrbanBlock, WorldPoint,
 };
-use prism_domain::compat::envelope::import_envelope_json;
+use prism_domain::compat::envelope::P2AMirror;
 use prism_domain::error::P2AError;
 use prism_domain::world::types::*;
 
@@ -307,61 +307,29 @@ fn import_keeps_every_row_and_list_in_the_order_the_save_gave() {
 }
 
 #[test]
-fn full_envelope_import_is_atomic_across_world_and_cadastre_validation() {
-    let envelope = serde_json::json!({
-        "schemaVersion": 1,
-        "sourceSaveVersion": 9,
-        "sourceGameVersion": "0.9.0-urban-fabric",
-        "world": valid_world_fixture(),
-        "cadastre": shared_snapshot_shuffled(),
-    });
-    let bytes = serde_json::to_vec(&envelope).unwrap();
-    let mirror = import_envelope_json(&bytes).expect("both valid halves should import");
+fn land_is_refused_whole_if_its_ground_or_its_parcels_are_wrong() {
+    let mirror = P2AMirror::new(valid_world_fixture(), shared_snapshot_shuffled())
+        .expect("both valid halves should import");
     assert_eq!(mirror.world.snapshot().seed, 17);
-    assert_eq!(
-        mirror
-            .cadastre
-            .list_parcels()
-            .iter()
-            .map(|row| row.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["pb", "pa"]
-    );
+    let parcels = mirror.cadastre.list_parcels().iter();
+    let ids: Vec<_> = parcels.map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["pb", "pa"]);
 
-    let mut invalid_cadastre = shared_snapshot_shuffled();
-    invalid_cadastre
-        .parcels
-        .iter_mut()
-        .find(|parcel| parcel.id == "pa")
-        .unwrap()
-        .area_m2 = 399.0;
-    let invalid = serde_json::json!({
-        "schemaVersion": 1,
-        "sourceSaveVersion": 9,
-        "sourceGameVersion": "0.9.0-urban-fabric",
-        "world": valid_world_fixture(),
-        "cadastre": invalid_cadastre,
-    });
-    let error = import_envelope_json(&serde_json::to_vec(&invalid).unwrap()).unwrap_err();
+    let mut cadastre = shared_snapshot_shuffled();
+    let parcel = cadastre.parcels.iter_mut().find(|it| it.id == "pa");
+    parcel.unwrap().area_m2 = 399.0;
     assert!(matches!(
-        error,
-        P2AError::CadastreValidation {
+        P2AMirror::new(valid_world_fixture(), cadastre),
+        Err(P2AError::CadastreValidation {
             code: "parcel-area-mismatch",
             entity_id: Some(id)
-        } if id == "pa"
+        }) if id == "pa"
     ));
 
-    let mut invalid_world = valid_world_fixture();
-    invalid_world.terrain.samples.pop();
-    let invalid = serde_json::json!({
-        "schemaVersion": 1,
-        "sourceSaveVersion": 9,
-        "sourceGameVersion": "0.9.0-urban-fabric",
-        "world": invalid_world,
-        "cadastre": shared_snapshot_shuffled(),
-    });
+    let mut world = valid_world_fixture();
+    world.terrain.samples.pop();
     assert!(matches!(
-        import_envelope_json(&serde_json::to_vec(&invalid).unwrap()),
+        P2AMirror::new(world, shared_snapshot_shuffled()),
         Err(P2AError::WorldValidation {
             code: "terrain-length-mismatch",
             ..
