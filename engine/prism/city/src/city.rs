@@ -1637,7 +1637,7 @@ impl City {
                 let residents = residents.ok_or(CityError::People)?;
                 let mut households = old_people::settle(&counts, seed, grid, last_tick, room)?;
                 let jobs = {
-                    let workers = households.workers(place_in(grid.width));
+                    let workers = households.workers(place_in(grid.width), &Workers::default());
                     economy.staff(workers, place_in(grid.width))
                 };
                 households.hire(&jobs, last_tick);
@@ -2628,7 +2628,7 @@ impl City {
         let width = grid.width;
         let obstructions = &self.obstructions;
         let network = &self.network;
-        let localities = if self.economy.asks_about_places(tick) {
+        let localities = if self.economy.asks_about_places(tick, &self.buildings) {
             self.localities(input.person_accessibility)
         } else {
             HashMap::new()
@@ -2636,6 +2636,7 @@ impl City {
         let population = self.population();
         let households = &self.households;
         let (areas, bounds) = (&self.areas, self.tax_bounds());
+        let cores = &self.cores;
         let around = economy::Surroundings {
             localities: &localities,
             tax_factor: &|cell| areas.tax_factor(cell, bounds),
@@ -2643,7 +2644,7 @@ impl City {
             groups: &self.road_groups,
             road_revision: self.roads.revision(),
             costs: &self.street_costs,
-            sites: &|| sites(&self.buildings, width),
+            sites: &|| sites_by_cell(&self.buildings).collect(),
             buildings: &self.buildings,
             population,
             visitor_spending: spending(f64::from(self.hotels.guests()), population)
@@ -2651,7 +2652,7 @@ impl City {
             sales: self.sales(),
             surcharges: self.surcharges(),
             neighbors: self.neighbors(),
-            workers: &|| households.workers(place_in(width)),
+            workers: &|| households.workers(place_in(width), cores),
             workforce: households.workforce(),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
@@ -2664,7 +2665,7 @@ impl City {
             specialties: &self.specialties,
             research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
-            cores: &self.cores,
+            cores,
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
@@ -3673,14 +3674,16 @@ fn used_lots(buildings: &Buildings) -> impl Iterator<Item = (usize, &LotBuilding
         .map(|(&cell, building)| (cell, building))
 }
 
+fn sites_by_cell(buildings: &Buildings) -> impl Iterator<Item = Site> {
+    used_lots(buildings).map(|(cell, building)| Site {
+        cell,
+        definition: building.definition,
+        completion_tick: building.completion_tick,
+    })
+}
+
 fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
-    let mut sites: Vec<_> = used_lots(buildings)
-        .map(|(cell, building)| Site {
-            cell,
-            definition: building.definition,
-            completion_tick: building.completion_tick,
-        })
-        .collect();
+    let mut sites: Vec<_> = sites_by_cell(buildings).collect();
     sites.sort_unstable_by_key(|site| Place::of(site.cell, width).rank());
     sites
 }

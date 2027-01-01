@@ -205,7 +205,7 @@ impl FieldServices {
         streets: Streets,
         junctions: &mut Junctions,
         services: &mut Services,
-        used: impl Fn(usize) -> bool,
+        used: impl Fn(usize) -> bool + Sync,
         obstructions: &mut Obstructions,
         tick: u64,
         cores: &Workers,
@@ -227,7 +227,9 @@ impl FieldServices {
         }
         self.collection.advance(&self.calls, services, tick);
         let calls = &mut self.calls;
-        let lost = self.emergencies.advance(used, calls, &streets.grid, tick);
+        let lost = self
+            .emergencies
+            .advance(used, calls, &streets.grid, tick, cores);
         for call in lost {
             self.call_off(&call, streets, junctions, tick);
         }

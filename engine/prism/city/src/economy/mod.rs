@@ -62,6 +62,7 @@ use crate::shortages::Surcharges;
 use crate::specialties::Specialties;
 use crate::subsidies::{Outlook, Support};
 use crate::zones::ZoneKind;
+use prism_domain::buildings::LotBuildingStatus;
 
 const TICKS_PER_SHIFT: u64 = 50;
 const TICKS_PER_ORDERS: u64 = 100;
@@ -142,7 +143,7 @@ pub struct Surroundings<'a> {
     pub road_revision: u64,
     /// How long each carriageway takes, in ticks.
     pub costs: &'a [f64],
-    /// Buildings in use, in the order of their names.
+    /// Buildings in use, in no order that means anything.
     pub sites: &'a (dyn Fn() -> Vec<Site> + Sync),
     pub buildings: &'a Buildings,
     pub population: f64,
@@ -698,8 +699,17 @@ impl Economy {
     }
 
     /// Whether it matters in this tick what single firms find where they are.
-    pub fn asks_about_places(&self, tick: u64) -> bool {
-        Self::changes_goods(tick) || self.group_due(tick).is_some()
+    pub(crate) fn asks_about_places(&self, tick: u64, buildings: &Buildings) -> bool {
+        // All who are founded in a new city wait if they are many.
+        let will_wait = || {
+            let on_lots = buildings.on_lots().values();
+            let places = on_lots.filter(|it| {
+                it.status == LotBuildingStatus::Occupied
+                    && it.definition.zone != ZoneKind::Residential
+            });
+            self.firms.count() == 0 && places.take(FOUNDERS_AT_ONCE + 1).count() > FOUNDERS_AT_ONCE
+        };
+        (Self::changes_goods(tick) && !will_wait()) || self.group_due(tick).is_some()
     }
 
     /// Everything that happens in a tick. Trucks wait their turn at `junctions`.
@@ -725,12 +735,16 @@ impl Economy {
         // How good they are for all firms that are open now, if known.
         let mut clusters = None;
         if Self::settles_books(tick) {
-            let (sites, people) = around
-                .cores
-                .both(around.sites, || workers_of(input, around));
+            let list = (around.workers)();
+            let find_sites = || {
+                let sites = (around.sites)();
+                (premises(&sites), sites)
+            };
+            let find_people = || workers_from(list, input, around);
+            let ((premises, sites), people) = around.cores.both(find_sites, find_people);
             // Nobody asked for them before.
             let _ = known.set(people);
-            self.premises = premises(&sites).into();
+            self.premises = premises.into();
             self.follow_buildings(&sites, tick, around.cores);
             // Those that open now are settled next time.
             let due = self.firms.iter();
@@ -931,7 +945,9 @@ impl Economy {
     fn follow_buildings(&mut self, sites: &[Site], tick: u64, cores: &Cores) {
         let is_business = |site: &&Site| site.definition.zone != ZoneKind::Residential;
         let eligible: Vec<_> = sites.iter().filter(is_business).collect();
-        let cells: HashSet<_> = eligible.iter().map(|site| site.cell).collect();
+        let mut cells: Vec<_> = eligible.iter().map(|site| site.cell).collect();
+        // Mostly they are in this order already.
+        cells.sort_unstable();
         let mut taken = HashSet::new();
         let mut homeless = Vec::new();
         for firm in self.firms.iter() {
@@ -943,14 +959,17 @@ impl Economy {
                 if is_held {
                     taken.insert(firm.cell);
                 }
-            } else if cells.contains(&firm.cell) {
+            } else if cells.binary_search(&firm.cell).is_ok() {
                 taken.insert(firm.cell);
             } else {
                 homeless.push(firm.number);
             }
         }
         let free = eligible.iter().filter(|site| !taken.contains(&site.cell));
-        let free: Vec<_> = free.zip(self.next_firm..).collect();
+        let mut free: Vec<_> = free.collect();
+        let width = self.grid.width;
+        free.sort_unstable_by_key(|site| Place::of(site.cell, width).rank());
+        let free: Vec<_> = free.into_iter().zip(self.next_firm..).collect();
         self.next_firm += free.len() as u64;
         let seed = self.seed as i64 as u32;
         let trades = cores.each(&free, |(site, _)| {
@@ -1241,7 +1260,8 @@ impl Economy {
         }
         self.civic_staff = around.civic_staff;
         self.employment = clearing.employment;
-        self.hired = Some(std::mem::take(&mut clearing.jobs));
+        let jobs = std::mem::take(&mut clearing.jobs);
+        self.hired = workers.changes(&jobs).then_some(jobs);
         self.clearing = Some(clearing.into());
     }
 
@@ -1896,8 +1916,12 @@ fn locality_of(cell: usize, input: &EconomyInput, around: &Surroundings) -> Loca
 }
 
 fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
+    workers_from((around.workers)(), input, around)
+}
+
+fn workers_from(list: Vec<Worker>, input: &EconomyInput, around: &Surroundings) -> Workers {
     let availability = input.person_accessibility.clamp(0.0, 1.0);
-    Workers::new((around.workers)(), availability, around.graduates)
+    Workers::new(list, availability, around.graduates)
 }
 
 /// How many work for the city.
@@ -2449,8 +2473,8 @@ mod supplier_index_tests {
             for (after, due) in [(0, None), (1, None), (group, Some(0)), (3 * group, Some(2))] {
                 assert_eq!(economy.group_due(founded + after), due);
             }
-            assert!(economy.asks_about_places(founded + group));
-            assert!(!economy.asks_about_places(founded + 1));
+            assert!(economy.asks_about_places(founded + group, &Buildings::default()));
+            assert!(!economy.asks_about_places(founded + 1, &Buildings::default()));
         });
     }
 

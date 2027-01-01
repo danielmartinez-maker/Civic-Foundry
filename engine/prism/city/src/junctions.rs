@@ -591,6 +591,12 @@ impl Junctions {
         queues.map(|(_, queue)| queue.len()).sum()
     }
 
+    /// Who may go at a junction already, in the order of their names.
+    pub fn released_at(&self, network: &Network, junction: usize) -> impl Iterator<Item = &str> {
+        let released = self.released.get(&network.junctions()[junction].cell);
+        released.into_iter().flatten().map(|it| it.vehicle.as_str())
+    }
+
     /// Lets vehicles through a junction and returns who may go, in the order of
     /// their names. Until they have all been removed, nobody else goes.
     /// `open_share` says how much of a carriageway is free of crashes, from 0 to 1.

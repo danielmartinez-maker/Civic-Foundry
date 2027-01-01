@@ -214,20 +214,27 @@ impl Responder {
         self.progress = 0.0;
     }
 
-    /// Finds another way if this one is closed. Returns whether there is one.
-    fn keep_way(&mut self, streets: Streets) -> bool {
-        let is_outbound = self.duty == SavedDuty::Outbound;
-        if is_outbound && self.way_out.is_empty() {
+    /// Whether it can go on to where it is going. If not, `keep_way` may find another way.
+    fn is_way_open(&self, streets: Streets) -> bool {
+        if self.duty == SavedDuty::Outbound && self.way_out.is_empty() {
             let is_home = self.home == self.destination && self.place == self.home;
             return is_home && has_junction(streets.network, self.home);
         }
         let ahead = self.cells().get(self.at..).unwrap_or_default();
-        let is_open = |cells: &[usize]| {
+        ahead.windows(2).all(|cells| {
             let way = streets.network.way_through([cells[0], cells[1]]);
             way.is_some_and(|way| self.department.ticks_along(streets, way).is_finite())
-        };
-        if ahead.windows(2).all(is_open) {
+        })
+    }
+
+    /// Finds another way if this one is closed. Returns whether there is one.
+    fn keep_way(&mut self, streets: Streets) -> bool {
+        if self.is_way_open(streets) {
             return true;
+        }
+        let is_outbound = self.duty == SavedDuty::Outbound;
+        if is_outbound && self.way_out.is_empty() {
+            return false;
         }
         let end = if is_outbound {
             self.destination
@@ -294,9 +301,33 @@ impl Responders {
     /// Gives all facilities their vehicles, and lets those stand still that nobody
     /// drives.
     pub(crate) fn sync(&mut self, services: &Services) {
-        for facility in 0..services.list().len() {
+        for facility in self.incomplete(services) {
             self.sync_facility(services, facility);
         }
+        for vehicle in &mut self.0 {
+            let service = &services.list()[vehicle.facility];
+            if service.plan().fleet.is_some() {
+                vehicle.report_for_duty(service.operation().vehicles_in_service);
+            }
+        }
+    }
+
+    /// Facilities that miss some of their vehicles, or have some that were given away.
+    fn incomplete(&self, services: &Services) -> Vec<usize> {
+        let fleets = services.list().iter().map(|it| it.plan().fleet);
+        let sizes: Vec<_> = fleets.map(|it| it.map(|it| it.size)).collect();
+        let none = |size: &Option<u32>| vec![false; size.unwrap_or(0) as usize];
+        let mut is_there: Vec<Vec<bool>> = sizes.iter().map(none).collect();
+        let mut has_others = vec![false; sizes.len()];
+        for vehicle in &self.0 {
+            let number = (vehicle.number as usize).wrapping_sub(1);
+            match is_there[vehicle.facility].get_mut(number) {
+                Some(it) => *it = true,
+                None => has_others[vehicle.facility] = sizes[vehicle.facility].is_some(),
+            }
+        }
+        let is_incomplete = |&at: &usize| has_others[at] || is_there[at].contains(&false);
+        (0..sizes.len()).filter(is_incomplete).collect()
     }
 
     pub(crate) fn sync_facility(&mut self, services: &Services, facility: usize) {
@@ -321,13 +352,8 @@ impl Responders {
         }
         let in_service = service.operation().vehicles_in_service;
         for vehicle in &mut self.0 {
-            let is_free = vehicle.call.is_none() && vehicle.duty != SavedDuty::Recovering;
-            if vehicle.facility == facility && is_free {
-                vehicle.duty = if vehicle.number <= in_service {
-                    SavedDuty::Idle
-                } else {
-                    SavedDuty::Unavailable
-                };
+            if vehicle.facility == facility {
+                vehicle.report_for_duty(in_service);
             }
         }
     }
@@ -485,10 +511,14 @@ impl Responders {
         cores: &Workers,
     ) -> Vec<Event> {
         let mut events = Vec::new();
-        for vehicle in &mut self.0 {
+        let stuck = cores.change(&mut self.0, |at, vehicle: &mut Responder| {
+            vehicle.delay += u64::from(vehicle.is_queued);
+            (vehicle.is_driving() && !vehicle.is_way_open(streets)).then_some(at)
+        });
+        for at in stuck {
+            let vehicle = &mut self.0[at];
             let was_queued = vehicle.is_queued;
-            vehicle.delay += u64::from(was_queued);
-            if vehicle.is_driving() && !vehicle.keep_way(streets) {
+            if !vehicle.keep_way(streets) {
                 events.extend(vehicle.event(Progress::Failed));
                 junctions.remove(&vehicle.name);
                 vehicle.reset();
@@ -603,6 +633,17 @@ impl Responder {
             facility: self.facility,
             call: self.call.clone()?,
         })
+    }
+
+    /// Is ready or stands still, if it has nothing else to do. This many have a crew.
+    fn report_for_duty(&mut self, in_service: u32) {
+        if self.call.is_none() && self.duty != SavedDuty::Recovering {
+            self.duty = if self.number <= in_service {
+                SavedDuty::Idle
+            } else {
+                SavedDuty::Unavailable
+            };
+        }
     }
 
     /// Drives for a tick. Returns whether the way ends here.

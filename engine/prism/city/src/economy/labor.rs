@@ -231,6 +231,11 @@ impl Workers {
         }
     }
 
+    /// Whether anybody has another job than before.
+    pub fn changes(&self, jobs: &[Option<Job>]) -> bool {
+        self.list.iter().zip(jobs).any(|(it, job)| it.job != *job)
+    }
+
     /// Those who work or look for work.
     fn count(&self) -> u64 {
         self.list.len() as u64

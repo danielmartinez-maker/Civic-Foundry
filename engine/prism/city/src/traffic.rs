@@ -545,17 +545,35 @@ impl Traffic {
         tick: u64,
         around: &Surroundings,
     ) -> f64 {
+        let position = |name: &str| {
+            // Other kinds of vehicles are not known here.
+            let name = |vehicle: &Vehicle| compare_ids(&vehicle.id, name);
+            self.vehicles.binary_search_by(name).ok()
+        };
+        // Nearly all who go now were let go before.
+        let busy = junctions.busy(network);
+        let known = around.cores.each(&busy, |&junction| {
+            let released = junctions.released_at(network, junction);
+            let released = released.map(|name| (name.to_owned(), position(name)));
+            released.collect::<Vec<_>>()
+        });
         let mut tolls = 0.0;
-        for junction in junctions.busy(network) {
-            let open_share = |way: usize| around.effects[way].open_share;
-            let released = junctions.step(network, junction, tick, open_share);
-            let released: Vec<_> = released.into_iter().map(String::from).collect();
-            for name in released {
-                // Other kinds of vehicles are not known here.
-                let Ok(index) = self
-                    .vehicles
-                    .binary_search_by(|vehicle| compare_ids(&vehicle.id, &name))
-                else {
+        for (junction, mut released) in busy.into_iter().zip(known) {
+            if released.is_empty() {
+                let open_share = |way: usize| around.effects[way].open_share;
+                let now = junctions.step(network, junction, tick, open_share);
+                let now = now.into_iter().map(String::from);
+                let position = |name: &str| {
+                    let name = |vehicle: &Vehicle| compare_ids(&vehicle.id, name);
+                    self.vehicles.binary_search_by(name).ok()
+                };
+                released = now
+                    .map(|name| (position(&name), name))
+                    .map(|(at, name)| (name, at))
+                    .collect();
+            }
+            for (name, index) in released {
+                let Some(index) = index else {
                     continue;
                 };
                 let vehicle = &mut self.vehicles[index];
