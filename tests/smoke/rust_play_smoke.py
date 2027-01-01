@@ -16,6 +16,7 @@ from rust_cluster_history_smoke import check as check_cluster_history
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_history_fares_covenant_smoke import check as check_history_fares_covenant
+from rust_history_patent_smoke import check as check_history_patent
 from rust_history_weather_smoke import check as check_history_weather
 from rust_game import ROOT, open_game
 from rust_appeal_continuance_smoke import check as check_appeal_continuance
@@ -1281,6 +1282,18 @@ def check_firm_moves() -> None:
         page.mouse.click(*game.on_page(x, y))
         after = next(it for it in firms() if it["id"] == firm["id"])
         assert after["status"] == "closed", after
+
+
+def check_banks() -> None:
+    """Players read who has money in the bank and who owes it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-economy").click()
+        game.step(1_000 - game.save()["clock"]["tick"])
+        banks = game.page.get_by_test_id("banks")
+        for name in ("Households", "Buyers of homes", "Owners and developers", "Firms"):
+            expect(banks).to_contain_text(name)
+        expect(banks).to_contain_text("of what they owe as interest")
 
 
 def check_wind_and_sun() -> None:
@@ -3770,12 +3783,14 @@ def main() -> None:
         check_cluster_history(*size)
         check_history_weather(*size)
         check_history_fares_covenant(*size)
+        check_history_patent(*size)
         check_road_appropriation(*size)
     check_heritage()
     check_rescue()
     check_newspapers()
     check_compensation()
     check_firm_moves()
+    check_banks()
     check_wind_and_sun()
     check_heat_wave()
     check_drought()

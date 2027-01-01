@@ -117,6 +117,10 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="tuition-set"]"#, "Tuition fee"),
     (r#"[data-testid="research-fund"]"#, "Research"),
     (
+        r#"[data-testid="research-file-patent"]"#,
+        "Research patent filing",
+    ),
+    (
         r#"[data-testid="area-set-rules"], [data-testid="area-policy"]"#,
         "Rules of an area",
     ),

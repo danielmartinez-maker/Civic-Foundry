@@ -34,6 +34,8 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) optionally saves `economyDomain.freightVehicles.warehouseAdmission` as `shelfSpace`. A missing field means unrestricted dispatch, and an unknown value is invalid. Holds are recalculated from active freight vehicles rather than saved again.
 
+[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved.
+
 ## When the save format may go up
 
 The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
@@ -277,7 +279,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="research"></a>
 
-**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. See [Research](EDU03_RESEARCH.md).
+**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
 
 <a id="hearings"></a>
 

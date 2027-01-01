@@ -10,7 +10,7 @@ use prism_game::overlays::{Layer, View};
 use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::{
-    appeals, apprentices, clusters, economy, recruiting, sectors, specialties,
+    appeals, apprentices, banks, clusters, economy, recruiting, sectors, specialties,
 };
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
@@ -407,8 +407,12 @@ impl App {
         if self.read_at == now {
             return;
         }
+        let changed_by_edit = self.read_at.is_none_or(|(_, edits)| edits != self.edits);
         self.read_at = now;
         self.readings += 1;
+        if changed_by_edit {
+            self.follow_patents();
+        }
         self.show_hud();
         if self.panel.as_deref() == Some("economy") {
             // The clock can cross a receiving boundary between full Economy refreshes.
@@ -505,6 +509,7 @@ impl App {
         self.show_panel();
         self.follow_equipment();
         self.follow_rental_covenant();
+        self.follow_patents();
     }
 
     /// Writes what the open panel tells of the city. Closed ones wait until they open: in a
@@ -520,6 +525,10 @@ impl App {
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
                 self.show_receiving_status();
+                page::write(
+                    "[data-freight-dispatch-status]",
+                    &economy::dispatch_status(&self.city),
+                );
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 let continuance = self.city.appeal_continuance_offer();
                 page::write(
@@ -538,6 +547,7 @@ impl App {
                     &apprentices::status(&self.city),
                 );
                 page::write_html("[data-clusters]", &clusters::html(&self.city));
+                page::write_html("[data-banks]", &banks::html(&self.city));
                 page::write_html("[data-sectors]", &sectors::html(&self.city));
             }
             Some("housing") => self.show_housing(),

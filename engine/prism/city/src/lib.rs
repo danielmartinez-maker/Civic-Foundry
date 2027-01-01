@@ -10,6 +10,7 @@ pub mod air;
 pub mod appeals;
 pub mod areas;
 pub mod attendance;
+pub mod banks;
 pub mod batteries;
 pub mod best_use;
 pub mod bonds;

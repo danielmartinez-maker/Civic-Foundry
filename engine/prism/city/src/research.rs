@@ -2,9 +2,11 @@
 //! factories.
 
 use crate::Invalid;
+use prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
 pub use prism_domain::research::Effort;
 use prism_domain::research::SavedResearch;
 use prism_world::js_math::clamp01;
+use serde::{Deserialize, Serialize};
 
 pub const EFFORTS: [Effort; 4] = [Effort::None, Effort::Small, Effort::Large, Effort::Leading];
 /// How much more factories make if a city knows all that it can.
@@ -18,11 +20,69 @@ const LEAST: f64 = 0.001;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoCollege;
 
+/// One public disclosure per milestone, in this order.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PatentStage {
+    WorkshopMethods,
+    PrecisionTooling,
+    ProcessEngineering,
+}
+
+pub const PATENT_STAGES: [PatentStage; 3] = [
+    PatentStage::WorkshopMethods,
+    PatentStage::PrecisionTooling,
+    PatentStage::ProcessEngineering,
+];
+
+pub const PATENT_FILING: &str = "Research patent filing";
+/// Twenty simulated years; expiration does not destroy published knowledge.
+pub const PATENT_TERM: u64 = 20 * 12 * MUNICIPAL_MONTH_TICKS;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PatentTerms {
+    pub label: &'static str,
+    pub threshold: f64,
+    pub fee: f64,
+    pub floor: f64,
+}
+
+impl PatentStage {
+    pub fn terms(self) -> PatentTerms {
+        let (label, threshold, fee, floor) = match self {
+            Self::WorkshopMethods => ("Workshop methods", 0.25, 1_500.0, 0.05),
+            Self::PrecisionTooling => ("Precision tooling", 0.50, 4_000.0, 0.10),
+            Self::ProcessEngineering => ("Process engineering", 0.75, 9_000.0, 0.15),
+        };
+        PatentTerms {
+            label,
+            threshold,
+            fee,
+            floor,
+        }
+    }
+}
+
+pub fn patent_remaining(filed_at: u64, now: u64) -> u64 {
+    PATENT_TERM.saturating_sub(now.saturating_sub(filed_at))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatentRefusal {
+    NoCollege,
+    AlreadyFiled,
+    OutOfOrder,
+    Knowledge,
+    SameTick,
+    InsufficientFunds,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Research {
     effort: Effort,
     /// From 0 to 1.
     knowledge: f64,
+    patents: [Option<u64>; 3],
 }
 
 /// What it costs in a month.
@@ -51,20 +111,48 @@ pub fn boost(knowledge: f64) -> f64 {
 }
 
 impl Research {
-    pub(crate) fn load(saved: Option<SavedResearch>, has_college: bool) -> Result<Self, Invalid> {
-        let Some(SavedResearch { effort, knowledge }) = saved else {
+    pub(crate) fn load(
+        saved: Option<SavedResearch>,
+        has_college: bool,
+        tick: u64,
+    ) -> Result<Self, Invalid> {
+        let Some(SavedResearch {
+            effort,
+            knowledge,
+            patents,
+        }) = saved
+        else {
             return Ok(Self::default());
         };
-        let research = Self { effort, knowledge };
+        let research = Self {
+            effort,
+            knowledge,
+            patents,
+        };
+        let count = patents.iter().flatten().count();
+        let valid_patents = patents[..count].iter().all(Option::is_some)
+            && patents.iter().flatten().all(|at| *at > 0 && *at <= tick)
+            && patents.iter().flatten().is_sorted_by(|a, b| a < b);
         let is_known = knowledge == 0.0 || (LEAST..=1.0).contains(&knowledge);
-        let is_valid =
-            is_known && (has_college || effort == Effort::None) && research != Self::default();
+        let is_valid = is_known
+            && valid_patents
+            && knowledge >= research.published_floor()
+            && (has_college || effort == Effort::None)
+            && research != Self::default();
         is_valid.then_some(research).ok_or(Invalid("research"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedResearch> {
-        let Self { effort, knowledge } = *self;
-        (*self != Self::default()).then_some(SavedResearch { effort, knowledge })
+        let Self {
+            effort,
+            knowledge,
+            patents,
+        } = *self;
+        (*self != Self::default()).then_some(SavedResearch {
+            effort,
+            knowledge,
+            patents,
+        })
     }
 
     pub fn effort(&self) -> Effort {
@@ -74,6 +162,52 @@ impl Research {
     /// From 0 to 1.
     pub fn knowledge(&self) -> f64 {
         self.knowledge
+    }
+
+    pub fn patents(&self) -> impl DoubleEndedIterator<Item = (PatentStage, u64)> {
+        PATENT_STAGES
+            .into_iter()
+            .zip(self.patents)
+            .filter_map(|(stage, at)| at.map(|tick| (stage, tick)))
+    }
+
+    pub fn patent_filed_at(&self, stage: PatentStage) -> Option<u64> {
+        self.patents[stage as usize]
+    }
+
+    pub fn next_patent(&self) -> Option<PatentStage> {
+        PATENT_STAGES
+            .into_iter()
+            .find(|stage| self.patent_filed_at(*stage).is_none())
+    }
+
+    pub fn published_floor(&self) -> f64 {
+        self.patents()
+            .next_back()
+            .map_or(0.0, |(stage, _)| stage.terms().floor)
+    }
+
+    pub(crate) fn patent_quote(&self, stage: PatentStage, tick: u64) -> Result<f64, PatentRefusal> {
+        if self.patent_filed_at(stage).is_some() {
+            return Err(PatentRefusal::AlreadyFiled);
+        }
+        if self.next_patent() != Some(stage) {
+            return Err(PatentRefusal::OutOfOrder);
+        }
+        let terms = stage.terms();
+        if self.knowledge < terms.threshold {
+            return Err(PatentRefusal::Knowledge);
+        }
+        if tick == 0 || self.patents().next_back().is_some_and(|(_, at)| at >= tick) {
+            return Err(PatentRefusal::SameTick);
+        }
+        Ok(terms.fee)
+    }
+
+    /// Called only after the quote was accepted and Treasury posted the fee.
+    pub(crate) fn file_patent(&mut self, stage: PatentStage, tick: u64) {
+        debug_assert!(self.patent_quote(stage, tick).is_ok());
+        self.patents[stage as usize] = Some(tick);
     }
 
     pub(crate) fn fund(&mut self, effort: Effort) {
@@ -87,6 +221,7 @@ impl Research {
         if self.knowledge < LEAST {
             self.knowledge = 0.0;
         }
+        self.knowledge = self.knowledge.max(self.published_floor());
         price(self.effort)
     }
 }
@@ -105,7 +240,7 @@ mod tests {
     fn with(effort: Effort) -> Research {
         Research {
             effort,
-            knowledge: 0.0,
+            ..Research::default()
         }
     }
 
@@ -127,14 +262,22 @@ mod tests {
     #[test]
     fn saves_only_have_what_can_be() {
         let load = |effort, knowledge, has_college| {
-            Research::load(Some(SavedResearch { effort, knowledge }), has_college)
+            Research::load(
+                Some(SavedResearch {
+                    effort,
+                    knowledge,
+                    ..SavedResearch::default()
+                }),
+                has_college,
+                0,
+            )
         };
         for (effort, knowledge) in [(Effort::Small, 0.0), (Effort::None, 0.2)] {
             let research = load(effort, knowledge, true).unwrap();
-            assert_eq!(Research::load(research.saved(), true), Ok(research));
+            assert_eq!(Research::load(research.saved(), true, 0), Ok(research));
         }
         assert!(load(Effort::None, 0.2, false).is_ok());
-        assert_eq!(Research::load(None, false), Ok(Research::default()));
+        assert_eq!(Research::load(None, false, 0), Ok(Research::default()));
         assert_eq!(Research::default().saved(), None);
         for (effort, knowledge, has_college) in [
             (Effort::Small, 0.2, false),

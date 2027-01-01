@@ -53,6 +53,24 @@ pub fn receiving_status(city: &City) -> String {
     }
 }
 
+/// Actual fleet occupancy and the age of requests still waiting for a truck.
+pub fn dispatch_status(city: &City) -> String {
+    let report = city.economy().freight_pressure(city.tick);
+    let backlog = |group: prism_city::economy::DispatchBacklog| {
+        group.oldest_age.map_or_else(
+            || "0 waiting".to_owned(),
+            |age| format!("{} waiting; oldest {} ticks", group.orders, age),
+        )
+    };
+    format!(
+        "{} / {} fleet slots occupied. Supply requests: {}. Export requests: {}.",
+        report.active_trucks,
+        report.fleet_capacity,
+        backlog(report.supplies),
+        backlog(report.exports)
+    )
+}
+
 fn percent(share: f64) -> String {
     whole(clamp01(share) * 100.0) + "%"
 }
@@ -602,5 +620,5 @@ pub fn html(city: &City) -> String {
         slumps::status(city),
         shortages::status(city),
         advice_html(&report, labor)
-    )
+    ) + &crate::inspect::college::patent_register(city)
 }

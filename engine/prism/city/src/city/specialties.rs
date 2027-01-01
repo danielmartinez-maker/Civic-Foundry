@@ -138,8 +138,10 @@ mod tests {
             Some(SavedResearch {
                 effort: Effort::None,
                 knowledge: 0.5,
+                ..Default::default()
             }),
             true,
+            city.tick,
         )
         .unwrap();
         let mut control = city.clone();
