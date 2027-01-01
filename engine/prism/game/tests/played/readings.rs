@@ -19,7 +19,7 @@ use prism_game::panels::{
     opinion, oversight, park_lights, pensions, people, policy, press, profit_tax, protests,
     recruiting, rent_assistance, rent_limit, reputation, rescue, reserve_fund, reversals, room_tax,
     seasons, sewage, specialties, step_free, storms, street_trees, stress, subsidies, tariffs,
-    transit, utility_board, water, wealth, weather,
+    transit, unmatched, utility_board, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -73,6 +73,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         flu::distance(city),
         clusters::html(city),
         specialties::html(city),
+        unmatched::html(city),
         specialties::status(city),
         appeals::status(city),
         appeals::trust(city),

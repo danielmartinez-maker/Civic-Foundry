@@ -80,7 +80,18 @@ fn twice_the_need_is_served_worse_and_never_better() {
             &schools,
         )
     };
-    let (once, many) = (served(1.0).0, served(50.0).0);
+    let (once, many) = (served(1.0), served(50.0));
+    for ((department, once), (_, many)) in once.unserved.iter().zip(&many.unserved) {
+        assert!((many.needed - once.needed * 50.0).abs() < 1e-6 * many.needed);
+        assert!((many.too_far - once.too_far * 50.0).abs() < 1e-6 * many.needed);
+        assert!(many.too_far + many.too_busy <= many.needed + 1e-6);
+        if city.services.of(*department).is_empty() {
+            assert_eq!((many.too_busy, once.too_busy), (0.0, 0.0));
+        } else {
+            assert!(many.too_busy > once.too_busy * 50.0 + many.needed * 0.1);
+        }
+    }
+    let (once, many) = (once.access, many.access);
     let mut worse = 0;
     for department in DEPARTMENTS {
         for (once, many) in once.iter().zip(&many) {
@@ -89,6 +100,21 @@ fn twice_the_need_is_served_worse_and_never_better() {
         }
     }
     assert!(worse > sites.len() / 2, "{worse}");
+}
+
+#[test]
+fn a_city_without_police_says_that_nobody_is_near() {
+    let mut city = town();
+    go_on(&mut city);
+    assert_eq!(city.unserved().len(), DEPARTMENTS.len() - 1);
+    assert!(city.services.of(Department::Police).is_empty());
+    for &(department, it) in city.unserved() {
+        assert!(it.needed > 0.0, "{department:?}");
+        assert!(it.too_far + it.too_busy <= it.needed + 1e-9);
+        let is_all = (it.too_far - it.needed).abs() < 1e-9 && it.too_busy == 0.0;
+        let has_none = city.services.of(department).is_empty();
+        assert_eq!(is_all, has_none, "{department:?}");
+    }
 }
 
 #[test]

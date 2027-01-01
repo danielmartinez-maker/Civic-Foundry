@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod advertising;
+pub mod air;
 pub mod appeals;
 pub mod areas;
 pub mod attendance;

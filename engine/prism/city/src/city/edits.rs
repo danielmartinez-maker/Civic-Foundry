@@ -326,6 +326,7 @@ edits! {
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
+    SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;

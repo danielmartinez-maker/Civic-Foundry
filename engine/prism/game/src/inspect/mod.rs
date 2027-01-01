@@ -69,7 +69,7 @@ pub fn cell(city: &City, cell: usize) -> Inspection {
     inspection.lines.extend(reconstruction::at(city, cell));
     inspection.lines.extend(inspections::at(city, cell));
     inspection.lines.extend(earthquakes::at(city, cell));
-    inspection.lines.push(air::at(&city.air(), cell));
+    inspection.lines.push(air::at(city.air(), cell));
     inspection
 }
 

@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::advertising::SavedAdvertising;
+use crate::air::SavedAir;
 use crate::appeals::SavedAppeals;
 use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
@@ -137,6 +138,7 @@ pub const GAME_VERSION: &str = "0.35.0";
 pub const SAVE_FORMAT: u32 = 2;
 /// The first format that saves `residents` as persons, and not how many there are.
 const FIRST_WITH_PERSONS: u32 = 2;
+const FIRST_WITH_ROAD_APPROPRIATION: u32 = 2;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
@@ -395,6 +397,9 @@ pub struct SavedCity {
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
+    /// What is in the air. Absent if all of it is clean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<SavedAir>,
     /// Where sewage made the ground dirty. Absent if all of it is clean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soil: Option<SavedSoil>,
@@ -1682,6 +1687,35 @@ pub struct SavedTreasury {
     pub balance: f64,
     /// Oldest first.
     pub transactions: Vec<SavedPosting>,
+    #[serde(
+        rename = "roadAppropriation",
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub road_appropriation: Option<SavedRoadAppropriation>,
+}
+
+/// The city's accounting calendar, in simulation ticks.
+pub const MUNICIPAL_MONTH_TICKS: u64 = 50;
+/// Largest monthly construction appropriation, in whole cents.
+pub const MAX_ROAD_APPROPRIATION_CENTS: u64 = 10_000_000_000;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedRoadAppropriation {
+    pub limit_cents: u64,
+    pub spent_cents: u64,
+    /// The zero-based accounting month in which this much was spent.
+    pub period: u64,
+}
+
+impl SavedRoadAppropriation {
+    pub fn is_valid_at(self, tick: u64) -> bool {
+        self.limit_cents <= MAX_ROAD_APPROPRIATION_CENTS
+            && self.spent_cents <= self.limit_cents
+            && self.period <= tick / MUNICIPAL_MONTH_TICKS
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -1796,6 +1830,7 @@ pub struct ImportedCity {
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub promise: Option<SavedPromise>,
+    pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
     pub street_trees: Option<SavedStreetTrees>,
     pub reserve_fund: Option<SavedReserveFund>,
@@ -1930,6 +1965,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     if save.treasury.balance < 0.0 {
         return Err(P2AError::Decode {
             message: "treasury.balance must not be negative".into(),
+        });
+    }
+    if let Some(cap) = save.treasury.road_appropriation
+        && (!matches!(marker, SaveMarker::SaveFormat(version) if version >= FIRST_WITH_ROAD_APPROPRIATION)
+            || !cap.is_valid_at(save.clock.tick))
+    {
+        return Err(P2AError::Decode {
+            message: "invalid treasury.roadAppropriation".into(),
         });
     }
     let mirror = DecodedP2AEnvelope {
@@ -2170,6 +2213,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         community: save.community,
         family_doctors: save.family_doctors,
         promise: save.promise,
+        air: save.air,
         soil: save.soil,
         street_trees: save.street_trees,
         reserve_fund: save.reserve_fund,

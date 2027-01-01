@@ -82,10 +82,10 @@ impl City {
             home.workers += who.youths + who.adults;
             home.seniors += who.seniors;
         }
-        let (air, parks) = (self.air(), self.park_access());
+        let parks = self.park_access();
         let homes = homes.into_values().filter(|it| it.people > 0.0);
         let homes = homes.map(|home| Home {
-            bad_air: self.harm_at(home.cell, &air),
+            bad_air: self.harm_at(home.cell),
             stress: stress.get(&home.cell).map_or(0.0, |it| {
                 if it.people > 0.0 {
                     it.stressed_people / it.people

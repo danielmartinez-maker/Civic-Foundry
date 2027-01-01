@@ -49,7 +49,6 @@ impl City {
     ) -> BTreeMap<Home, Stress> {
         let (parks, libraries) = (self.park_access(), self.library_access());
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
-        let air = self.air();
         let (everywhere, usual) = (self.person_accessibility(), self.usual_nearness());
         let alone = worries(self.community().members());
         let (help, incomes) = (self.rent_help(), self.incomes());
@@ -73,9 +72,8 @@ impl City {
                         .map(|it| (it.fire_safety + it.police_safety + it.healthcare_access) / 3.0),
                 ),
                 schools: missing(quality.map(|it| it.education_access)),
-                noise: noise.get(&cell).map_or(0.0, |it| it / 100.0)
-                    + nights.get(&cell).copied().unwrap_or(0.0),
-                air: self.harm_at(cell, &air),
+                noise: noise[cell] / 100.0 + nights.get(&cell).copied().unwrap_or(0.0),
+                air: self.harm_at(cell),
                 relief: relief(
                     parks.worth_at(self.streets(), cell),
                     libraries.worth_at(self.streets(), cell),
@@ -165,11 +163,12 @@ mod tests {
     fn noise_is_the_same_everywhere_as_in_one_place() {
         let city = town(200);
         let everywhere = city.noise_everywhere();
-        assert!(everywhere.len() > 10);
-        for cell in 0..city.world.terrain().grid.width * city.world.terrain().grid.height {
-            let here = city.noise_at(cell).map_or(0.0, |it| it.index);
-            let known = everywhere.get(&cell).copied().unwrap_or(0.0);
-            assert!((here - known).abs() < 1e-9, "{cell}: {here} {known}");
+        assert!(everywhere.iter().filter(|&&it| it > 1.0).count() > 10);
+        for (cell, &index) in everywhere.iter().enumerate() {
+            if let Some(here) = city.noise_at(cell) {
+                assert_eq!(here.index, index, "{cell}");
+                assert!(here.index <= here.in_the_open, "{cell}");
+            }
         }
     }
 
