@@ -299,6 +299,65 @@ fn cost(network: &Network, way: usize, ticks: f64, effect: &Effect) -> f64 {
 mod tests {
     use super::*;
 
+    fn construction_order(cells: [usize; 2], duration: f64) -> crate::city::edits::Edit {
+        serde_json::from_value(serde_json::json!({
+            "do": "startConstructionClosure",
+            "cells": cells,
+            "duration": duration
+        }))
+        .expect("journal knows the complete construction closure edit")
+    }
+
+    #[test]
+    fn construction_closure_blocks_both_directions_and_reopens_after_reload() {
+        let mut city = City::starter().expect("starter");
+        let width = city.world.terrain().grid.width;
+        let cells = [31 * width + 48, 31 * width + 49];
+        let way = city.network.way_through(cells).expect("loop link");
+        let directions = [way, city.network.opposite(way)];
+        assert!(
+            city.detours(cells)
+                .unwrap()
+                .iter()
+                .all(|detour| matches!(detour, Detour::Alternate(_)))
+        );
+        let edit = construction_order(cells, 10.0);
+        assert!(city.redo(&edit));
+        let effects = city.obstructions.effects(&city.network, city.tick);
+        for direction in directions {
+            assert!(effects[direction].is_closed());
+            assert!(city.street_costs[direction].is_infinite());
+            assert!(city.car_costs()[direction].is_infinite());
+        }
+        let saved = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&saved).expect("valid construction closure save");
+        assert_eq!(serde_json::to_vec(&loaded.saved()).unwrap(), saved);
+        for _ in 0..10 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        let effects = city.obstructions.effects(&city.network, city.tick);
+        for direction in directions {
+            assert!(!effects[direction].is_closed());
+            assert!(city.street_costs[direction].is_finite());
+        }
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).unwrap(),
+            serde_json::to_vec(&loaded.saved()).unwrap()
+        );
+    }
+
+    #[test]
+    fn construction_closure_refuses_a_gateway_link_without_an_alternate() {
+        let mut city = City::starter().expect("starter");
+        let width = city.world.terrain().grid.width;
+        let cells = [56, width + 56];
+        assert_eq!(city.detours(cells), Some([Detour::NoAlternate; 2]));
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(!city.redo(&construction_order(cells, 10.0)));
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
     /// Cars go on over small junctions after it was counted how full streets are, so a loaded
     /// city finds them elsewhere.
     #[test]
