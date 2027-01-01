@@ -3,6 +3,7 @@
 //! Readings are taken each time water flows, and those who are there pay at once, from
 //! their own accounts. The sewage pass keeps no sums, and neither does this.
 
+use crate::Invalid;
 use prism_domain::sewage_charges::SavedSewageCharges;
 
 use crate::tariffs::FirmShare;
@@ -18,10 +19,6 @@ const WORST_COMPLAINT: f64 = 0.15;
 /// A price that is not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidSewagePrice;
-
-/// Saved charges that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidSewageCharges;
 
 /// One price for all homes and one for all firms, and the money that the treasury has not got yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -41,7 +38,7 @@ pub struct SewageBill {
 }
 
 impl SewageCharges {
-    pub(crate) fn load(saved: Option<SavedSewageCharges>) -> Result<Self, InvalidSewageCharges> {
+    pub(crate) fn load(saved: Option<SavedSewageCharges>) -> Result<Self, Invalid> {
         let mut charges = Self::default();
         let Some(SavedSewageCharges {
             price,
@@ -51,13 +48,15 @@ impl SewageCharges {
         else {
             return Ok(charges);
         };
-        charges.set_price(price).map_err(|_| InvalidSewageCharges)?;
+        charges
+            .set_price(price)
+            .map_err(|_| Invalid("sewage charges"))?;
         if !collected.is_finite() || collected < 0.0 {
-            return Err(InvalidSewageCharges);
+            return Err(Invalid("sewage charges"));
         }
         charges.collected = collected;
         let firm_share = FirmShare::load(firm_share);
-        charges.firm_share = firm_share.map_err(|_| InvalidSewageCharges)?;
+        charges.firm_share = firm_share.map_err(|_| Invalid("sewage charges"))?;
         Ok(charges)
     }
 
@@ -183,7 +182,7 @@ mod tests {
             (0.1, f64::NAN),
         ];
         for (price, collected) in wrong {
-            assert_eq!(load(price, collected), Err(InvalidSewageCharges));
+            assert_eq!(load(price, collected), Err(Invalid("sewage charges")));
         }
     }
 
@@ -327,7 +326,10 @@ mod tests {
         assert!(save.get("sewageCharges").is_none());
         save["sewageCharges"] = serde_json::json!({ "price": 2, "collected": 0 });
         let refused = City::load(save.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(crate::city::CityError::SewageCharges));
+        assert_eq!(
+            refused.err(),
+            Some(crate::city::CityError::Damaged("sewage charges"))
+        );
     }
 
     /// Sewage that plants do not collect is not charged.

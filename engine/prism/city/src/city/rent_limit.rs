@@ -519,7 +519,10 @@ mod covenant_tests {
                 3 => save.city.rent_covenants[0].generation += 1,
                 _ => save.city.rent_covenants[0].signed_tick = city.tick + 1,
             }
-            assert!(City::load(&serde_json::to_vec(&save).unwrap()).is_err());
+            assert!(matches!(
+                City::load(&serde_json::to_vec(&save).unwrap()),
+                Err(crate::city::CityError::Damaged("rent covenant"))
+            ));
         }
         let id = city.buildings().id_at(cell).unwrap();
         city.tear_down(cell).unwrap();

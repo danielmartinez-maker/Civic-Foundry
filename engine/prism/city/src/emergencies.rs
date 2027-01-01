@@ -1,5 +1,6 @@
 //! Fires, crimes and patients.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -11,7 +12,7 @@ use prism_world::random::SeededRandom;
 
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::economy::names::Place;
-use crate::field_services::{InvalidFieldServices, Places};
+use crate::field_services::Places;
 use crate::records::{Record, Records};
 use crate::service_demand::{FireRisk, Needs, Site, Unresolved};
 
@@ -89,9 +90,9 @@ impl Emergencies {
         endings: Vec<SavedEnding>,
         random: u32,
         places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
+    ) -> Result<Self, Invalid> {
         if endings.len() > RECENT_ENDINGS {
-            return Err(InvalidFieldServices);
+            return Err(Invalid("field services"));
         }
         let emergencies = saved
             .into_iter()
@@ -193,7 +194,7 @@ impl Emergencies {
                 }
                 let factor = match kind {
                     EmergencyKind::Fire => 0.5 + 1.5 * risk.score,
-                    _ => 1.0,
+                    EmergencyKind::Police | EmergencyKind::Medical => 1.0,
                 };
                 let chance = f64::min(0.4, exposure * 0.02 * factor);
                 if self.random.next_f64() < chance {
@@ -419,16 +420,13 @@ impl Emergencies {
     }
 }
 
-fn load_emergency(
-    saved: SavedEmergency,
-    places: &Places,
-) -> Result<Emergency, InvalidFieldServices> {
+fn load_emergency(saved: SavedEmergency, places: &Places) -> Result<Emergency, Invalid> {
     Ok(Emergency {
         name: saved.id,
         kind: saved.kind,
         building: places
             .building(&saved.target_building_id)
-            .ok_or(InvalidFieldServices)?,
+            .ok_or(Invalid("field services"))?,
         created: saved.created_tick,
         severity: saved.severity,
         intensity: saved.intensity,

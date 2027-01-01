@@ -6,10 +6,11 @@ use std::sync::Arc;
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_domain::rent_limit::SavedRentCovenant;
 
+use crate::Invalid;
 use crate::city::RENT_REPRICE_TICK;
 use crate::kernel::BuildingId;
 
-use super::{InvalidRentLimit, TICKS_PER_MONTH};
+use super::TICKS_PER_MONTH;
 
 pub const TERMS: [u8; 3] = [3, 6, 12];
 
@@ -99,19 +100,19 @@ impl Covenants {
         rows: Vec<SavedRentCovenant>,
         now: u64,
         is_private: impl Fn(BuildingId) -> bool,
-    ) -> Result<Self, InvalidRentLimit> {
+    ) -> Result<Self, Invalid> {
         let mut list = BTreeMap::new();
         for row in rows {
             let packed = u64::from(row.generation) << 32 | u64::from(row.slot);
-            let id = BuildingId::from_packed(packed).ok_or(InvalidRentLimit)?;
+            let id = BuildingId::from_packed(packed).ok_or(Invalid("rent covenant"))?;
             let agreement = Covenant::new(row.gross_cents, row.months, row.signed_tick)
-                .map_err(|_| InvalidRentLimit)?;
+                .map_err(|_| Invalid("rent covenant"))?;
             if !is_private(id)
                 || row.signed_tick > now
                 || agreement.expires <= now
                 || list.insert(id, agreement).is_some()
             {
-                return Err(InvalidRentLimit);
+                return Err(Invalid("rent covenant"));
             }
         }
         Ok(Self(Arc::new(list)))

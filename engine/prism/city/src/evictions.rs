@@ -1,5 +1,6 @@
 //! When owners can evict households that do not pay their rent.
 
+use crate::Invalid;
 pub use prism_domain::evictions::Rule;
 use prism_domain::evictions::SavedEvictions;
 
@@ -13,10 +14,6 @@ const LEAVING: f64 = 0.25;
 pub const FAR_BEHIND: f64 = 3.0;
 /// The part of their share of the upkeep that owners do not pay either.
 pub const NEGLECT: f64 = 0.5;
-
-/// Saved rules that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidEvictions;
 
 /// How many months of rent a household owes before owners can go to court.
 pub fn months(rule: Rule) -> f64 {
@@ -37,12 +34,12 @@ pub(crate) fn leaving(without_bed: f64) -> f64 {
 pub struct Evictions(Option<SavedEvictions>);
 
 impl Evictions {
-    pub(crate) fn load(saved: Option<SavedEvictions>, tick: u64) -> Result<Self, InvalidEvictions> {
+    pub(crate) fn load(saved: Option<SavedEvictions>, tick: u64) -> Result<Self, Invalid> {
         let is_valid = saved.is_none_or(|it| {
             let people = it.evicted.is_finite() && it.evicted >= 0.0;
             people && it.from <= tick.saturating_add(NOTICE)
         });
-        is_valid.then_some(Self(saved)).ok_or(InvalidEvictions)
+        is_valid.then_some(Self(saved)).ok_or(Invalid("evictions"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedEvictions> {
@@ -146,7 +143,7 @@ mod tests {
             },
         ];
         for bad in refused {
-            assert_eq!(Evictions::load(Some(bad), 100), Err(InvalidEvictions));
+            assert_eq!(Evictions::load(Some(bad), 100), Err(Invalid("evictions")));
         }
     }
 }

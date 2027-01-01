@@ -5,8 +5,8 @@
 use prism_domain::family_doctors::SavedFamilyDoctors;
 use prism_world::js_math::clamp01;
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::features::Feature;
 
 /// What a resident with a family doctor costs the city in a month.
@@ -125,8 +125,6 @@ pub fn left(share: f64) -> f64 {
 }
 
 impl InCity for FamilyDoctors {
-    const REFUSED: CityError = CityError::FamilyDoctors;
-
     fn read(&self, city: &City) -> f64 {
         city.population()
     }
@@ -155,7 +153,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::Refused;
+    use crate::city::CityError;
 
     fn after(months: usize, mut it: FamilyDoctors) -> FamilyDoctors {
         for _ in 0..months {
@@ -196,11 +194,11 @@ mod tests {
             )
         };
         for share in [-0.1, 0.95, f64::NAN] {
-            assert_eq!(load(true, share), Err(Refused));
+            assert_eq!(load(true, share), None);
         }
-        assert_eq!(load(false, 0.0), Err(Refused));
+        assert_eq!(load(false, 0.0), None);
         let doctors = load(false, 0.4).unwrap();
-        assert_eq!(FamilyDoctors::load(doctors.saved(), 0), Ok(doctors));
+        assert_eq!(FamilyDoctors::load(doctors.saved(), 0), Some(doctors));
         assert_eq!(FamilyDoctors::default().saved(), None);
     }
 
@@ -290,6 +288,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["familyDoctors"]["share"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::FamilyDoctors));
+        assert_eq!(refused.err(), Some(CityError::Damaged("family_doctors")));
     }
 }

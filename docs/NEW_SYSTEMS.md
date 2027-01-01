@@ -21,7 +21,7 @@ A feature is declared in one file. The example is [`city/src/city/family_doctors
    - `can_be`: what must hold. Saves that say otherwise are refused, and tests that play cities ask after every tick.
    - `Reads`: all that a month has to know of the city. The rule gets nothing else, so the compiler checks what it depends on.
    - `pass_month`: what a month does, and what the city pays for it.
-3. **`impl InCity`**: `read` gets the `Reads` from the city, and `REFUSED` is the error for a save that cannot be.
+3. **`impl InCity`**: `read` gets the `Reads` from the city.
 4. **`impl City`**: what panels ask, and the `do_…` method of the choice.
 5. **Tests** of the rule, of saves, and of a city that is loaded and goes on in the same way.
 
@@ -29,7 +29,7 @@ Then these lines elsewhere. The compiler or a test complains if one is missing, 
 
 | Where | What |
 | --- | --- |
-| `city/src/city.rs` | `pub mod name;`, and a variant of `CityError` with the next free number |
+| `city/src/city.rs` | `pub mod name;` |
 | `city/src/lib.rs` | `pub use city::name;` if panels need its numbers |
 | `city/src/city/features.rs` | A line in `features!`. The order of the lines is the order in which the city pays. Add new ones at the end |
 | `domain/src/name.rs`, `domain/src/lib.rs` | The saved type |

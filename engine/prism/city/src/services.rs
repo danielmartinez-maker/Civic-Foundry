@@ -1,6 +1,7 @@
 //! Fire and police stations, clinics, schools and waste sites. `upkeep`, `patients` and
 //! `waste_sites` hold what goes on inside them.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
@@ -254,11 +255,6 @@ impl Service {
     }
 }
 
-/// Saved services off the map, or whose names, staff, patients or waste do not
-/// fit together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidServices;
-
 /// Other modules refer to a facility by its position in the list. Positions change
 /// only when a landfill closes. See `City::close_landfill`.
 #[derive(Clone, Debug, PartialEq)]
@@ -280,30 +276,30 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn load(saved: SavedServices, grid: &Grid) -> Result<Self, InvalidServices> {
+    pub fn load(saved: SavedServices, grid: &Grid) -> Result<Self, Invalid> {
         let next_number = saved.next_id;
         if next_number < 1 || next_number > MAX_SAFE_INTEGER as u64 {
-            return Err(InvalidServices);
+            return Err(Invalid("services"));
         }
         let mut ids = BTreeSet::new();
         let mut list = Vec::with_capacity(saved.facilities.len());
         for facility in saved.facilities {
             let cell = grid
                 .cell_at(facility.x, facility.y)
-                .ok_or(InvalidServices)?;
+                .ok_or(Invalid("services"))?;
             let is_reused = is_numbered(&facility.id)
                 && number_in(&facility.id).is_none_or(|own| own >= next_number);
             if is_reused || !ids.insert(facility.id.clone()) {
-                return Err(InvalidServices);
+                return Err(Invalid("services"));
             }
             let definition = ServiceKind::from(facility.kind).definition();
             if definition.department != facility.department.into() {
-                return Err(InvalidServices);
+                return Err(Invalid("services"));
             }
             let mut service = Service::new(facility.id, definition, cell);
             if let Some(vehicles) = facility.vehicles {
                 if vehicles == service.vehicles || !service.fleet_sizes().contains(&vehicles) {
-                    return Err(InvalidServices);
+                    return Err(Invalid("services"));
                 }
                 service.vehicles = vehicles;
             }
@@ -341,10 +337,10 @@ impl Services {
         Ok(services)
     }
 
-    fn load_upkeep(&mut self, saved: SavedUpkeep) -> Result<(), InvalidServices> {
+    fn load_upkeep(&mut self, saved: SavedUpkeep) -> Result<(), Invalid> {
         self.last_shift = match saved.last_shift_tick {
             -1 => None,
-            tick => Some(tick.try_into().map_err(|_| InvalidServices)?),
+            tick => Some(tick.try_into().map_err(|_| Invalid("services"))?),
         };
         let mut found = BTreeSet::new();
         for staffing in saved.facilities {
@@ -354,7 +350,7 @@ impl Services {
                 && staffing.staff <= MAX_SAFE_INTEGER as u64
                 && percents.iter().all(|value| (0.0..=100.0).contains(value));
             if !is_valid {
-                return Err(InvalidServices);
+                return Err(Invalid("services"));
             }
             self.list[at].upkeep = Upkeep {
                 staff: staffing.staff,
@@ -374,35 +370,35 @@ impl Services {
     }
 
     /// Every facility must have an entry.
-    fn load_resident_staff(&mut self, saved: &[SavedResidentStaff]) -> Result<(), InvalidServices> {
+    fn load_resident_staff(&mut self, saved: &[SavedResidentStaff]) -> Result<(), Invalid> {
         let mut found = BTreeSet::new();
         for entry in saved {
             let at = self.position(&entry.facility_id)?;
             let upkeep = &mut self.list[at].upkeep;
             if !found.insert(at) || entry.residents > upkeep.staff {
-                return Err(InvalidServices);
+                return Err(Invalid("services"));
             }
             upkeep.resident_staff = entry.residents;
         }
         if found.len() == self.list.len() {
             Ok(())
         } else {
-            Err(InvalidServices)
+            Err(Invalid("services"))
         }
     }
 
-    fn position(&self, id: &str) -> Result<usize, InvalidServices> {
+    fn position(&self, id: &str) -> Result<usize, Invalid> {
         let mut services = self.list.iter();
         services
             .position(|service| service.id == id)
-            .ok_or(InvalidServices)
+            .ok_or(Invalid("services"))
     }
 
-    fn position_in(&self, id: &str, department: Department) -> Result<usize, InvalidServices> {
+    fn position_in(&self, id: &str, department: Department) -> Result<usize, Invalid> {
         self.position(id)
             .ok()
             .filter(|&at| self.list[at].definition.department == department)
-            .ok_or(InvalidServices)
+            .ok_or(Invalid("services"))
     }
 
     /// The parts of a save that come from here.

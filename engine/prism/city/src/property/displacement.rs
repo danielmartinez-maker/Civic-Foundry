@@ -1,5 +1,6 @@
 //! Rules for tearing down homes that people live in, and what developers pay them.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::property::{OwnerKind, SavedDisplacement, SavedDisplacements};
@@ -7,7 +8,7 @@ use serde::Serialize;
 
 use super::ledger::Ledger;
 use super::mortgages::Mortgages;
-use super::{InvalidProperty, are_counts, cents};
+use super::{are_counts, cents};
 use crate::homes::Address;
 
 /// Months of rent that renters get.
@@ -83,7 +84,7 @@ pub struct Displacements {
 }
 
 impl Displacements {
-    pub fn load(saved: Option<SavedDisplacements>) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: Option<SavedDisplacements>) -> Result<Self, Invalid> {
         let mut saved = saved.unwrap_or_else(|| SavedDisplacements {
             blocked: BLOCKS.map(|(_, name)| (name.into(), 0)).into(),
             ..SavedDisplacements::default()
@@ -92,7 +93,7 @@ impl Displacements {
             .iter()
             .map(|(_, name)| Some(((*name).into(), *saved.blocked.get(*name)?)))
             .collect();
-        saved.blocked = blocked.ok_or(InvalidProperty)?;
+        saved.blocked = blocked.ok_or(Invalid("property"))?;
         let totals = [
             saved.approved,
             saved.displaced_renters,
@@ -114,7 +115,9 @@ impl Displacements {
                     case.loans_repaid,
                 ])
             });
-        is_valid.then_some(Self { saved }).ok_or(InvalidProperty)
+        is_valid
+            .then_some(Self { saved })
+            .ok_or(Invalid("property"))
     }
 
     pub fn saved(&self) -> &SavedDisplacements {

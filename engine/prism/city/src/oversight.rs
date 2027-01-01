@@ -1,6 +1,7 @@
 //! Officials who take money from the city, those who find out, and what that does to the
 //! trust in city hall.
 
+use crate::Invalid;
 use prism_domain::oversight::{SavedEnd, SavedFraud, SavedOversight, SavedScandal};
 use prism_world::js_math::{clamp, clamp01};
 
@@ -47,10 +48,6 @@ const MOST: f64 = 0.15;
 /// So many trust the mayor again each month, and twice as many with auditors.
 const FORGIVEN: f64 = 0.002;
 
-/// Fraud that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidOversight;
-
 /// The mayor cannot say anything about it: there is no scandal, or the mayor denied it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NothingToSay;
@@ -85,7 +82,7 @@ pub fn auditors_price(cost: f64) -> f64 {
 pub struct Oversight(SavedOversight);
 
 impl Oversight {
-    pub(crate) fn load(saved: Option<SavedOversight>, now: u64) -> Result<Self, InvalidOversight> {
+    pub(crate) fn load(saved: Option<SavedOversight>, now: u64) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_money = |it: f64| it.is_finite() && it >= 0.0;
         let is_valid = saved
@@ -99,7 +96,7 @@ impl Oversight {
                 .last
                 .is_none_or(|it| it.tick <= now && is_money(it.returned))
             && (0.0..=MOST).contains(&saved.distrust);
-        is_valid.then_some(Self(saved)).ok_or(InvalidOversight)
+        is_valid.then_some(Self(saved)).ok_or(Invalid("oversight"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedOversight> {
@@ -335,7 +332,7 @@ mod tests {
             ..scandal
         };
         for wrong in [both, many] {
-            assert_eq!(Oversight::load(Some(wrong), 100), Err(InvalidOversight));
+            assert_eq!(Oversight::load(Some(wrong), 100), Err(Invalid("oversight")));
         }
         assert_eq!(Oversight::default().saved(), None);
     }

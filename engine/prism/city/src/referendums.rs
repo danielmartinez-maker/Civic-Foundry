@@ -3,11 +3,12 @@
 //! Then the council forbids higher taxes and new bonds until the next election. A yes lifts
 //! one of the two for as long. Everything is asked only once between two elections.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::referendums::{SavedReferendum, SavedVote};
 use prism_world::js_math::round;
 
-use crate::elections::{FEWEST_ADULTS, InvalidElections, next_after};
+use crate::elections::{FEWEST_ADULTS, next_after};
 use crate::opinion::Opinion;
 use crate::taxes::HIGHEST_RATE;
 
@@ -104,14 +105,14 @@ impl Referendums {
         list: Vec<Referendum>,
         since: Option<u64>,
         tick: u64,
-    ) -> Result<Self, InvalidElections> {
+    ) -> Result<Self, Invalid> {
         let mut earliest = since;
         for (at, it) in list.iter().enumerate() {
             let day = it
                 .tick
                 .checked_add(2 * NOTICE_TICKS)
                 .map(|_| day_of(it.tick));
-            let day = day.ok_or(InvalidElections)?;
+            let day = day.ok_or(Invalid("finances"))?;
             let is_valid = earliest.is_some_and(|earliest| it.tick >= earliest)
                 && it.tick <= tick
                 && day < next_after(it.tick)
@@ -122,7 +123,7 @@ impl Referendums {
                 && it.result.is_some() == (day <= tick)
                 && it.result.is_none_or(|vote| is_vote(&vote));
             if !is_valid {
-                return Err(InvalidElections);
+                return Err(Invalid("finances"));
             }
             earliest = Some(day);
         }

@@ -1,6 +1,7 @@
 //! What happened in a city and when. The chronicle only watches: nothing in the city
 //! depends on it.
 
+use crate::Invalid;
 use std::collections::BTreeSet;
 
 pub use prism_domain::chronicle::{Happening, SavedYear as Year};
@@ -15,10 +16,6 @@ pub const TICKS_PER_YEAR: u64 = 600;
 const MOST_EVENTS: usize = 300;
 /// The oldest years go if there are more than this.
 const MOST_YEARS: usize = 200;
-
-/// A saved chronicle that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidChronicle;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chronicle {
@@ -43,16 +40,18 @@ fn is_first(happening: Happening) -> bool {
 }
 
 impl Chronicle {
-    pub(crate) fn load(saved: Option<SavedChronicle>, now: u64) -> Result<Self, InvalidChronicle> {
+    pub(crate) fn load(saved: Option<SavedChronicle>, now: u64) -> Result<Self, Invalid> {
         let Some(SavedChronicle { events, years }) = saved else {
             return Ok(Self::default());
         };
         let order = |it: &SavedEvent| (it.tick, it.happening);
         let firsts = events.iter().map(|it| it.happening);
         let firsts: Vec<_> = firsts.filter(|it| is_first(*it)).collect();
-        let is_known = |it: &Happening| match it {
-            Happening::Residents { people } => SIZES.contains(people),
-            _ => true,
+        let is_known = |it: &Happening| {
+            let Happening::Residents { people } = it else {
+                return true;
+            };
+            SIZES.contains(people)
         };
         let are_events = events.len() <= MOST_EVENTS
             && events.is_sorted_by(|a, b| order(a) < order(b))
@@ -70,7 +69,7 @@ impl Chronicle {
             && years.is_sorted_by(|a, b| a.tick < b.tick)
             && years.iter().all(is_year);
         if !are_events || !are_years || (events.is_empty() && years.is_empty()) {
-            return Err(InvalidChronicle);
+            return Err(Invalid("chronicle"));
         }
         Ok(Self {
             events: events.iter().map(order).collect(),
@@ -117,9 +116,11 @@ impl Chronicle {
     /// Writes down the size of the city if it never was that large. A city that grew past
     /// several sizes at once gets only the last.
     pub(crate) fn measure(&mut self, tick: u64, people: f64) {
-        let known = self.events.iter().filter_map(|it| match it.1 {
-            Happening::Residents { people } => Some(people),
-            _ => None,
+        let known = self.events.iter().filter_map(|it| {
+            let Happening::Residents { people } = it.1 else {
+                return None;
+            };
+            Some(people)
         });
         let known = known.max().unwrap_or(0);
         let reached = SIZES.into_iter().rfind(|it| f64::from(*it) <= people);
@@ -227,7 +228,7 @@ mod tests {
         for (index, change) in changes.into_iter().enumerate() {
             let mut bad = good.clone();
             change(&mut bad);
-            assert_eq!(load(bad), Err(InvalidChronicle), "{index}");
+            assert_eq!(load(bad), Err(Invalid("chronicle")), "{index}");
         }
     }
 }

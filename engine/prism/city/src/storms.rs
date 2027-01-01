@@ -2,6 +2,7 @@
 //! Whether and when storms come follows from the seed of the map and the year, so that
 //! nothing about them has to be saved and forecasts are always right.
 
+use crate::Invalid;
 use prism_domain::storm_crews::SavedStormCrews;
 use prism_world::js_math::round;
 
@@ -101,10 +102,6 @@ pub(crate) fn fells(seed: u32, tick: u64, street: &str, strength: f64) -> bool {
     hash_unit(seed, tick, &format!("tree|{street}")) < TREE_CHANCE * strength
 }
 
-/// Saved crews that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidStormCrews;
-
 /// Whether crews stand by in storms, and what the city owes for that.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StormCrews {
@@ -113,12 +110,12 @@ pub struct StormCrews {
 }
 
 impl StormCrews {
-    pub(crate) fn load(saved: Option<SavedStormCrews>) -> Result<Self, InvalidStormCrews> {
+    pub(crate) fn load(saved: Option<SavedStormCrews>) -> Result<Self, Invalid> {
         let Some(SavedStormCrews { on_call, owed }) = saved else {
             return Ok(Self::default());
         };
         if !owed.is_finite() || owed < 0.0 {
-            return Err(InvalidStormCrews);
+            return Err(Invalid("storm crews"));
         }
         Ok(Self { on_call, owed })
     }

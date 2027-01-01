@@ -239,7 +239,7 @@ fn groundwater_depth(
     let adjusted = match preset {
         Preset::RiverValley => max(0.35, depth - 2.2 * (1.0 - (across - 0.5).abs() * 2.0)),
         Preset::CoastalLowland => max(0.25, depth - across * 4.5),
-        _ => depth,
+        Preset::Plain | Preset::Basin | Preset::RollingUplands | Preset::RidgeEdge => depth,
     };
     to_fixed(adjusted, 5)
 }

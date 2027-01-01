@@ -1,15 +1,12 @@
 //! What the city takes.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::{ByZone, SavedRevenue};
 
 use crate::building_types::Definition;
 use crate::zones::ZoneKind;
 
 pub const HIGHEST_RATE: f64 = 0.25;
-
-/// A tax rate that is not a number, below zero or too high.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidRate;
 
 /// Why the city cannot have these tax rates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,8 +19,8 @@ pub enum TaxRefusal {
     Region,
 }
 
-impl From<InvalidRate> for TaxRefusal {
-    fn from(_: InvalidRate) -> Self {
+impl From<Invalid> for TaxRefusal {
+    fn from(_: Invalid) -> Self {
         Self::Rate
     }
 }
@@ -51,11 +48,13 @@ pub struct Taxes {
 }
 
 impl Taxes {
-    pub fn new(rates: ByZone) -> Result<Self, InvalidRate> {
+    pub fn new(rates: ByZone) -> Result<Self, Invalid> {
         let is_rate = |rate: f64| (0.0..=HIGHEST_RATE).contains(&rate);
         let is_valid =
             is_rate(rates.residential) && is_rate(rates.commercial) && is_rate(rates.industrial);
-        is_valid.then_some(Self { rates }).ok_or(InvalidRate)
+        is_valid
+            .then_some(Self { rates })
+            .ok_or(Invalid("finances"))
     }
 
     pub fn rates(&self) -> &ByZone {
@@ -138,9 +137,9 @@ mod tests {
             })
         };
         assert!(with(0.0).is_ok());
-        assert_eq!(with(0.26), Err(InvalidRate));
-        assert_eq!(with(-0.01), Err(InvalidRate));
-        assert_eq!(with(f64::NAN), Err(InvalidRate));
+        assert_eq!(with(0.26), Err(Invalid("finances")));
+        assert_eq!(with(-0.01), Err(Invalid("finances")));
+        assert_eq!(with(f64::NAN), Err(Invalid("finances")));
     }
 
     #[test]

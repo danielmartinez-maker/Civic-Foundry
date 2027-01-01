@@ -62,7 +62,7 @@ impl City {
             trouble: trouble(self.difficulty),
             warming: match self.difficulty {
                 Difficulty::Sandbox => 0.0,
-                _ => WARMING,
+                Difficulty::Easy | Difficulty::Usual | Difficulty::Hard => WARMING,
             },
         }
     }

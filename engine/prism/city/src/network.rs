@@ -5,6 +5,7 @@
 //! these with text and settles ties by comparing names. Here they are numbers
 //! that sort the same way, so names are only made for saves.
 
+use crate::Invalid;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -67,10 +68,6 @@ impl Turn {
         }
     }
 }
-
-/// A saved ban that names no left turn, or one already banned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTurnBan;
 
 /// The cells a turn comes from, passes and goes to.
 pub type TurnCells = [usize; 3];
@@ -357,7 +354,7 @@ impl Network {
     }
 
     /// Bans the left turns that a save names.
-    pub fn restore_bans(&mut self, names: &[String]) -> Result<(), InvalidTurnBan> {
+    pub fn restore_bans(&mut self, names: &[String]) -> Result<(), Invalid> {
         if names.is_empty() {
             return Ok(());
         }
@@ -369,9 +366,9 @@ impl Network {
             .map(|(index, turn)| (self.turn_name(turn), index))
             .collect();
         for name in names {
-            let turn = &mut self.turns[*lefts.get(name).ok_or(InvalidTurnBan)?];
+            let turn = &mut self.turns[*lefts.get(name).ok_or(Invalid("turn bans"))?];
             if std::mem::replace(&mut turn.closed_to_private_cars, true) {
-                return Err(InvalidTurnBan);
+                return Err(Invalid("turn bans"));
             }
         }
         Ok(())
@@ -595,6 +592,6 @@ mod tests {
         let mut restored = crossing();
         assert_eq!(restored.restore_bans(std::slice::from_ref(&name)), Ok(()));
         assert_eq!(bans(&restored), 1);
-        assert_eq!(restored.restore_bans(&[name]), Err(InvalidTurnBan));
+        assert_eq!(restored.restore_bans(&[name]), Err(Invalid("turn bans")));
     }
 }
