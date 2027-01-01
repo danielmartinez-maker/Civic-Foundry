@@ -1,5 +1,6 @@
 //! Where cars park and trucks unload.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -242,11 +243,6 @@ pub struct Supply {
     pub search_ticks: f64,
 }
 
-/// Saved places to park that share a name, are not at a building's cell, or do not
-/// fit the vehicles or streets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidParking;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CurbRefusal {
     NoRoad,
@@ -288,7 +284,7 @@ impl Parking {
         saved: SavedParking,
         grid: &Grid,
         roads: &[Option<RoadKind>],
-    ) -> Result<Self, InvalidParking> {
+    ) -> Result<Self, Invalid> {
         let mut parking = Self {
             facilities: Facilities::default(),
             reservations: Lookup::default(),
@@ -296,25 +292,28 @@ impl Parking {
             curb_rules: BTreeMap::new(),
         };
         let rate = saved.meter_rate_multiplier.unwrap_or(1.0);
-        parking.set_meter_rate(rate).map_err(|_| InvalidParking)?;
+        parking
+            .set_meter_rate(rate)
+            .map_err(|_| Invalid("parking"))?;
         for rule in saved.curb_regulation_overrides.into_iter().flatten() {
-            let cell = lot_cell(&format!("lot:{}", rule.segment_id), grid).ok_or(InvalidParking)?;
+            let cell =
+                lot_cell(&format!("lot:{}", rule.segment_id), grid).ok_or(Invalid("parking"))?;
             let place = Place::of(cell, grid.width);
             let is_new = parking.curb_rules.insert(place, rule.regulation).is_none();
             if !is_new || check_curb(roads, cell).is_err() {
-                return Err(InvalidParking);
+                return Err(Invalid("parking"));
             }
         }
         let mut facilities = BTreeMap::new();
         for saved in saved.facilities {
-            let (spot, facility) = load_facility(&saved, grid).ok_or(InvalidParking)?;
+            let (spot, facility) = load_facility(&saved, grid).ok_or(Invalid("parking"))?;
             if (facilities.insert(spot, (facility, saved.occupied))).is_some() {
-                return Err(InvalidParking);
+                return Err(Invalid("parking"));
             }
         }
         parking.facilities = facilities.into();
         for saved in saved.reservations {
-            let spot = read_spot(&saved.facility_id, grid).ok_or(InvalidParking)?;
+            let spot = read_spot(&saved.facility_id, grid).ok_or(Invalid("parking"))?;
             let is_valid = !saved.vehicle_id.is_empty()
                 && (1..=MAX_SAFE_INTEGER as u64).contains(&saved.spaces)
                 && parking.facilities.get(&spot).is_some()
@@ -328,7 +327,7 @@ impl Parking {
                 .reservations
                 .insert(Vehicle::read(&saved.vehicle_id), reservation);
             if !is_valid || before.is_some() {
-                return Err(InvalidParking);
+                return Err(Invalid("parking"));
             }
         }
         let held = parking.held();
@@ -336,7 +335,10 @@ impl Parking {
             let there = parking.facilities.get(spot);
             there.is_some_and(|it| count <= it.occupied)
         };
-        held.iter().all(fits).then_some(()).ok_or(InvalidParking)?;
+        held.iter()
+            .all(fits)
+            .then_some(())
+            .ok_or(Invalid("parking"))?;
         Ok(parking)
     }
 

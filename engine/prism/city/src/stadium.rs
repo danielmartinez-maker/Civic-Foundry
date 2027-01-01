@@ -1,5 +1,6 @@
 //! The stadium, where the club of the city plays at home at regular times.
 
+use crate::Invalid;
 use prism_domain::js_math::round;
 use prism_domain::stadium::{SavedMatch, SavedStadium};
 use prism_world::js_math::clamp01;
@@ -44,10 +45,6 @@ const GUEST_SKILL: f64 = 0.28;
 const EVE: u64 = 50;
 /// How many shops a match is worth to them if the club always wins.
 const SIGHTS: f64 = 20.0;
-
-/// A saved stadium where none can be, or matches that cannot have been.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidStadium;
 
 /// Not one of the prices, or there is no stadium.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +99,7 @@ impl Stadium {
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
         tick: u64,
-    ) -> Result<Option<Self>, InvalidStadium> {
+    ) -> Result<Option<Self>, Invalid> {
         let Some(saved) = saved else {
             return Ok(None);
         };
@@ -110,9 +107,11 @@ impl Stadium {
             .buildable_cell(saved.x, saved.y)
             .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
             .filter(|&cell| !is_taken(cell))
-            .ok_or(InvalidStadium)?;
+            .ok_or(Invalid("stadium"))?;
         let mut stadium = Self::new(cell);
-        stadium.set_price(saved.price).map_err(|_| InvalidStadium)?;
+        stadium
+            .set_price(saved.price)
+            .map_err(|_| Invalid("stadium"))?;
         let mut before = 0;
         for it in &saved.matches {
             let is_possible = it.tick > before
@@ -121,12 +120,12 @@ impl Stadium {
                 && f64::from(it.people) <= PLACES
                 && it.goals.iter().all(|&goals| goals <= CHANCES);
             if !is_possible {
-                return Err(InvalidStadium);
+                return Err(Invalid("stadium"));
             }
             before = it.tick;
         }
         if saved.matches.len() > REMEMBERED {
-            return Err(InvalidStadium);
+            return Err(Invalid("stadium"));
         }
         let matches = saved.matches.into_iter().map(|it| Match {
             tick: it.tick,

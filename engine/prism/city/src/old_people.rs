@@ -4,6 +4,7 @@
 //! everyone gets a number. The city keeps as many people as it had, each home as many as
 //! before give or take one, and all money.
 
+use crate::Invalid;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -32,11 +33,6 @@ const MOST_WITHOUT_HOME: f64 = 1e6;
 const MOST_SAVED: f64 = 1e6;
 /// Longer unemployment counted as this long, in ticks.
 const LONGEST_UNEMPLOYMENT: u64 = 1200;
-
-/// Saved residents who live where nobody can, or do not fit there, or are not as many as the
-/// city has, or whose households are not they.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct InvalidPeople;
 
 /// Households of one kind that lived in the same homes. Money is in cents for each.
 #[derive(Clone, Copy, Debug)]
@@ -68,10 +64,10 @@ pub(crate) fn settle(
     grid: &Grid,
     tick: u64,
     room_at: impl Fn(usize) -> Option<Room>,
-) -> Result<Households, InvalidPeople> {
+) -> Result<Households, Invalid> {
     let population = saved.population.floor();
     if !is_safe_integer(population) || !(0.0..=1e8).contains(&population) {
-        return Err(InvalidPeople);
+        return Err(Invalid("people"));
     }
     let mut people = Households::new(seed);
     if let Some(saved) = &saved.life_cycle {
@@ -83,7 +79,7 @@ pub(crate) fn settle(
     }
     let Some(housing) = &saved.housing else {
         if population > MOST_WITHOUT_HOME {
-            return Err(InvalidPeople);
+            return Err(Invalid("people"));
         }
         people.arrive(population as u32, tick);
         return Ok(people);
@@ -91,12 +87,12 @@ pub(crate) fn settle(
     let housed = read_housed(housing, grid, room_at)?;
     let homeless = read_homeless(housing, grid)?;
     if homeless.iter().fold(0.0, |sum, it| sum + it.residents) > MOST_WITHOUT_HOME {
-        return Err(InvalidPeople);
+        return Err(Invalid("people"));
     }
     let all = housed.iter().map(|(_, (residents, _))| residents);
     let all = all.chain(homeless.iter().map(|it| &it.residents));
     if (all.fold(0.0, |sum, it| sum + it) - population).abs() > TOTAL_TOLERANCE {
-        return Err(InvalidPeople);
+        return Err(Invalid("people"));
     }
     let cohorts = match &saved.households {
         Some(saved) => read_cohorts(saved, &housed, grid, tick)?,
@@ -115,7 +111,7 @@ pub(crate) fn settle(
                 && is_money(who.savings)
                 && is_money(who.debt);
             if !is_valid {
-                return Err(InvalidPeople);
+                return Err(Invalid("people"));
             }
             // For each resident who was evicted.
             let share = if there > 0.0 { who.people / there } else { 0.0 };
@@ -197,39 +193,39 @@ fn read_housed(
     saved: &SavedHousing,
     grid: &Grid,
     room_at: impl Fn(usize) -> Option<Room>,
-) -> Result<Housed, InvalidPeople> {
+) -> Result<Housed, Invalid> {
     let mut housed = Housed::new();
     let mut taken: BTreeMap<(Address, Tenure), f64> = BTreeMap::new();
     for it in &saved.allocations {
-        let address = Address::parse(&it.building_id, grid).ok_or(InvalidPeople)?;
+        let address = Address::parse(&it.building_id, grid).ok_or(Invalid("people"))?;
         let home = Home {
             address,
             band: it.band,
             tenure: it.tenure,
         };
-        let room = room_at(address.cell).ok_or(InvalidPeople)?;
+        let room = room_at(address.cell).ok_or(Invalid("people"))?;
         let room = room.of_tenure(it.tenure);
         let is_new = housed.insert(home, (it.residents, room)).is_none();
         let taken = taken.entry((address, it.tenure)).or_default();
         *taken += it.residents;
         // Homes had room for fractions of people.
         if !is_new || !is_amount(it.residents) || *taken > room + 0.5 + NOBODY {
-            return Err(InvalidPeople);
+            return Err(Invalid("people"));
         }
     }
     Ok(housed)
 }
 
-fn read_homeless(saved: &SavedHousing, grid: &Grid) -> Result<Vec<Homeless>, InvalidPeople> {
+fn read_homeless(saved: &SavedHousing, grid: &Grid) -> Result<Vec<Homeless>, Invalid> {
     let homeless = saved.unplaced.iter().map(|it| {
         let from = it.displaced_from_building_id.as_ref();
         let from = from
-            .map(|name| Address::parse(name, grid).ok_or(InvalidPeople))
+            .map(|name| Address::parse(name, grid).ok_or(Invalid("people")))
             .transpose()?;
         let is_valid = is_amount(it.residents) && it.displaced >= it.evicted;
         match (from, it.displaced) {
-            (None, true) => Err(InvalidPeople),
-            _ if !is_valid => Err(InvalidPeople),
+            (None, true) => Err(Invalid("people")),
+            _ if !is_valid => Err(Invalid("people")),
             (from, displaced) => Ok(Homeless {
                 band: it.band,
                 wanted: it.tenure_preference,
@@ -248,8 +244,8 @@ fn read_cohorts(
     housed: &Housed,
     grid: &Grid,
     tick: u64,
-) -> Result<BTreeMap<Home, Vec<Cohort>>, InvalidPeople> {
-    let settled = months_until(saved.last_settled_tick).ok_or(InvalidPeople)?;
+) -> Result<BTreeMap<Home, Vec<Cohort>>, Invalid> {
+    let settled = months_until(saved.last_settled_tick).ok_or(Invalid("people"))?;
     // Those with low incomes may have had high ones and still have the savings.
     let most_savings = BANDS.iter().fold(0.0, |most, &band| {
         f64::max(
@@ -260,7 +256,7 @@ fn read_cohorts(
     let mut cohorts: BTreeMap<Home, Vec<Cohort>> = BTreeMap::new();
     for it in &saved.cohorts {
         let home = Home {
-            address: Address::parse(&it.building_id, grid).ok_or(InvalidPeople)?,
+            address: Address::parse(&it.building_id, grid).ok_or(Invalid("people"))?,
             band: it.band,
             tenure: it.tenure,
         };
@@ -272,7 +268,7 @@ fn read_cohorts(
             && it.savings <= most_savings;
         let here = cohorts.entry(home).or_default();
         if !is_valid || here.iter().any(|other| other.kind == it.kind) {
-            return Err(InvalidPeople);
+            return Err(Invalid("people"));
         }
         here.push(Cohort {
             kind: it.kind,
@@ -288,7 +284,7 @@ fn read_cohorts(
     });
     let formed = saved.formed_households;
     if !is_followed || !is_amount(formed) || saved.last_settled_tick > tick as i64 {
-        return Err(InvalidPeople);
+        return Err(Invalid("people"));
     }
     for here in cohorts.values_mut() {
         here.sort_by_key(|it| KINDS.iter().position(|kind| *kind == it.kind));
@@ -300,7 +296,7 @@ fn read_life_cycle(
     people: &mut Households,
     saved: &SavedLifeCycle,
     tick: u64,
-) -> Result<(), InvalidPeople> {
+) -> Result<(), Invalid> {
     let mut events = saved.totals;
     let is_valid = [saved.carried_births, saved.carried_deaths]
         .iter()
@@ -319,7 +315,7 @@ fn read_life_cycle(
     }
     people.events = events;
     people.last_month_tick = saved.last_month_tick;
-    is_valid.then_some(()).ok_or(InvalidPeople)
+    is_valid.then_some(()).ok_or(Invalid("people"))
 }
 
 /// What homes of so many people had before saves counted households.
@@ -516,7 +512,7 @@ pub(crate) fn remember_unemployment(
     people: &mut Households,
     saved: &SavedUnemployment,
     now: u64,
-) -> Result<(), InvalidPeople> {
+) -> Result<(), Invalid> {
     let last = saved.last_tick;
     let is_valid = |&(age, count): &(u64, u64)| {
         age <= LONGEST_UNEMPLOYMENT && last.is_some_and(|last| age <= last) && count > 0
@@ -527,7 +523,7 @@ pub(crate) fn remember_unemployment(
         || !saved.cohorts.iter().all(is_valid)
         || total > prism_domain::js_math::MAX_SAFE_INTEGER as u128
     {
-        return Err(InvalidPeople);
+        return Err(Invalid("people"));
     }
     let today = people.today();
     let all = people.change_all();
@@ -557,7 +553,7 @@ mod tests {
         assert_eq!(whole_shares(&[0.0, 0.0], 3), [2, 1]);
     }
 
-    fn city_of(population: f64, tick: u64) -> Result<Households, InvalidPeople> {
+    fn city_of(population: f64, tick: u64) -> Result<Households, Invalid> {
         let saved = SavedCounts {
             population,
             housing: None,

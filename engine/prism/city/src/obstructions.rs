@@ -1,5 +1,6 @@
 //! Crashes, road works and whatever else is in the way on streets.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::compare_ids;
@@ -52,10 +53,6 @@ const MARCH_DELAY: f64 = 20.0;
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
-
-/// Saved obstructions that share a name or have impossible numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidObstructions;
 
 /// What obstructions do to a carriageway.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,10 +207,10 @@ pub struct DetourReport {
 pub struct Obstructions(Vec<Obstruction>);
 
 impl Obstructions {
-    pub fn load(saved: SavedObstructions, network: &Network) -> Result<Self, InvalidObstructions> {
+    pub fn load(saved: SavedObstructions, network: &Network) -> Result<Self, Invalid> {
         let mut list = saved.incidents;
         if !list.iter().all(is_possible) {
-            return Err(InvalidObstructions);
+            return Err(Invalid("obstructions"));
         }
         for it in &mut list {
             it.lane_ids.sort();
@@ -221,7 +218,7 @@ impl Obstructions {
         }
         list.sort_by(|a, b| compare_ids(&a.id, &b.id));
         if list.windows(2).any(|pair| pair[0].id == pair[1].id) {
-            return Err(InvalidObstructions);
+            return Err(Invalid("obstructions"));
         }
         let mut obstructions = Self(list);
         obstructions.follow_roads(network, saved.current_tick);

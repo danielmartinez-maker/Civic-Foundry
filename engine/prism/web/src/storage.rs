@@ -379,7 +379,9 @@ pub fn load_error(error: &CityError) -> String {
     match error {
         CityError::Newer => "This city was saved by a newer version of Civic Foundry.".to_owned(),
         CityError::Save => "This save cannot be opened.".to_owned(),
-        CityError::Damaged(part) => format!("This save is damaged: {part}."),
+        CityError::Damaged(part) => {
+            format!("This save is damaged: {}.", part.replace('_', " "))
+        }
         CityError::Mods(error) => mods::why_save_fails(error),
         CityError::UnknownBuilding(id) => {
             format!("This save has a building “{id}” that neither the game nor its mods know.")

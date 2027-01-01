@@ -1,5 +1,6 @@
 //! Areas that players draw, with rules of their own.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::areas::SavedArea;
@@ -13,10 +14,6 @@ pub const MOST_AREAS: u32 = 8;
 pub const TAX_STEPS: [i32; 5] = [-50, -25, 0, 25, 50];
 /// How much more or less services can have to spend, in percent.
 pub const FUNDING_STEPS: [i32; 5] = [-50, -25, 0, 25, 50];
-
-/// Saved areas that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAreas;
 
 /// Why an area cannot be drawn or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +53,7 @@ pub struct Areas {
 }
 
 impl Areas {
-    pub(crate) fn load(saved: Vec<SavedArea>, cells: usize) -> Result<Self, InvalidAreas> {
+    pub(crate) fn load(saved: Vec<SavedArea>, cells: usize) -> Result<Self, Invalid> {
         let mut areas = Self::default();
         for it in saved {
             let is_valid = (1..=MOST_AREAS).contains(&it.number)
@@ -66,7 +63,7 @@ impl Areas {
                 && it.cells.last().is_some_and(|&last| last < cells);
             let is_free = |cell: &usize| !areas.by_cell.contains_key(cell);
             if !is_valid || !it.cells.iter().all(is_free) || areas.list.contains_key(&it.number) {
-                return Err(InvalidAreas);
+                return Err(Invalid("areas"));
             }
             areas
                 .by_cell
@@ -243,7 +240,7 @@ mod tests {
         assert_eq!(areas.set_rules(1, odd), Err(AreaRefusal::Funding));
         let saved = areas.saved();
         assert_eq!(Areas::load(saved.clone(), 9), Ok(areas));
-        assert_eq!(Areas::load(saved.clone(), 8), Err(InvalidAreas));
+        assert_eq!(Areas::load(saved.clone(), 8), Err(Invalid("areas")));
         let changes: [fn(&mut Vec<SavedArea>); 8] = [
             |it| it[0].number = 0,
             |it| it[0].number = 9,
@@ -257,7 +254,7 @@ mod tests {
         for change in changes {
             let mut wrong = saved.clone();
             change(&mut wrong);
-            assert_eq!(Areas::load(wrong, 9), Err(InvalidAreas));
+            assert_eq!(Areas::load(wrong, 9), Err(Invalid("areas")));
         }
     }
 }

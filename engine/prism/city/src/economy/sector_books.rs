@@ -2,6 +2,7 @@
 //! firms last settled their accounts. Nothing here decides anything: firms, trucks and the ledger
 //! tell what they did, and what sectors have must always match it.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::economy::Sector;
@@ -16,10 +17,6 @@ const ROUNDING: f64 = 1e-6;
 
 pub(crate) type Books = BTreeMap<Sector, SectorBook>;
 
-/// Saved books that cannot be, or do not match the firms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct InvalidBooks;
-
 /// The books of all sectors that have firms, or had some lately.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SectorBooks(SavedSectors);
@@ -29,7 +26,7 @@ impl SectorBooks {
     pub(crate) fn load<'a>(
         saved: Option<SavedSectors>,
         firms: impl Iterator<Item = &'a Firm>,
-    ) -> Result<Self, InvalidBooks> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             let mut books = Self::default();
             books.close(firms);
@@ -42,7 +39,7 @@ impl SectorBooks {
         let mut all = now.values().chain(books.0.last.values());
         let is_valid =
             books.0.open.values().all(is_open) && all.all(|it| is_possible(it) && adds_up(it));
-        is_valid.then_some(books).ok_or(InvalidBooks)
+        is_valid.then_some(books).ok_or(Invalid("books"))
     }
 
     /// `None` if there is nothing to count.

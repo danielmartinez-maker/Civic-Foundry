@@ -1,12 +1,10 @@
 //! Deadlines for the permits that private builders need.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::deadlines::Deadlines;
 
 impl InCity for Deadlines {
-    const REFUSED: CityError = CityError::Damaged("deadlines");
-
     fn read(&self, _: &City) {}
 }
 
@@ -25,6 +23,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
 
     #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {

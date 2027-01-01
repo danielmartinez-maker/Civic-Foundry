@@ -1,5 +1,6 @@
 //! Loans for construction, and the crews that build.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
@@ -10,7 +11,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use super::ledger::Ledger;
-use super::{InvalidProperty, are_counts, cents, whole};
+use super::{are_counts, cents, whole};
 use crate::developers::{Award, Developers};
 use crate::homes::level_payment;
 use crate::projects::{Project, TICKS_PER_YEAR};
@@ -197,7 +198,7 @@ pub struct ConstructionLoans {
 }
 
 impl ConstructionLoans {
-    pub fn load(saved: SavedConstructionFinance) -> Result<Self, InvalidProperty> {
+    pub fn load(saved: SavedConstructionFinance) -> Result<Self, Invalid> {
         let counts = [
             saved.admitted,
             saved.completed,
@@ -211,7 +212,7 @@ impl ConstructionLoans {
         let projects: BTreeMap<_, _> = projects
             .map(load_financing)
             .collect::<Option<_>>()
-            .ok_or(InvalidProperty)?;
+            .ok_or(Invalid("property"))?;
         let loans = Self {
             projects,
             admitted: saved.admitted,
@@ -225,7 +226,7 @@ impl ConstructionLoans {
             && loans.projects.len() == count
             && saved.completed + saved.cancelled + count as i64 <= saved.admitted
             && loans.is_within_limits();
-        is_valid.then_some(loans).ok_or(InvalidProperty)
+        is_valid.then_some(loans).ok_or(Invalid("property"))
     }
 
     fn is_within_limits(&self) -> bool {

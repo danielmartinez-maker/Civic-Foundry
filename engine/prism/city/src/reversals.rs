@@ -1,6 +1,7 @@
 //! Mayors who change their mind. A rule that is again what it was less than a year ago
 //! makes voters doubt that the mayor has a plan.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::reversals::Rule;
@@ -33,10 +34,6 @@ pub const RULES: [Rule; 14] = [
 /// What each rule is, as a number. Those that are 0 may be missing.
 pub(crate) type Rules = BTreeMap<Rule, u16>;
 
-/// Changes that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidReversals;
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reversals {
     known: Rules,
@@ -60,7 +57,7 @@ impl Reversals {
         saved: Option<SavedReversals>,
         now: u64,
         rules: &Rules,
-    ) -> Result<Self, InvalidReversals> {
+    ) -> Result<Self, Invalid> {
         let Some(SavedReversals { known, changes }) = saved else {
             return Ok(Self {
                 known: set(rules),
@@ -72,7 +69,7 @@ impl Reversals {
             && changes.is_sorted_by_key(|it| (it.tick, it.rule));
         is_valid
             .then_some(Self { known, changes })
-            .ok_or(InvalidReversals)
+            .ok_or(Invalid("reversals"))
     }
 
     pub(crate) fn saved(&self, rules: &Rules) -> Option<SavedReversals> {
@@ -197,8 +194,8 @@ mod tests {
             Reversals::load(Some(SavedReversals { known, changes }), 100, &Rules::new())
         };
         assert!(load(meals(1), &[50, 100]).is_ok());
-        assert_eq!(load(meals(0), &[]), Err(InvalidReversals));
-        assert_eq!(load(meals(1), &[150]), Err(InvalidReversals));
-        assert_eq!(load(meals(1), &[100, 50]), Err(InvalidReversals));
+        assert_eq!(load(meals(0), &[]), Err(Invalid("reversals")));
+        assert_eq!(load(meals(1), &[150]), Err(Invalid("reversals")));
+        assert_eq!(load(meals(1), &[100, 50]), Err(Invalid("reversals")));
     }
 }

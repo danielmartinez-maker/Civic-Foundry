@@ -1,7 +1,7 @@
 //! Hearings that the city holds before private building.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::hearings::Hearings;
 use crate::protests::{Temper, USUAL};
 
@@ -12,8 +12,6 @@ pub const HEARD: Temper = Temper {
 };
 
 impl InCity for Hearings {
-    const REFUSED: CityError = CityError::Damaged("hearings");
-
     fn read(&self, _: &City) {}
 }
 
@@ -41,6 +39,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
     use crate::hearings::TRUST_TICKS;
 
     fn pass(city: &mut City, ticks: u64) {

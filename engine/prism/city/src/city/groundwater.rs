@@ -1,13 +1,11 @@
 //! Deep wells at the water plants of a city.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::groundwater::{Groundwater, Plants};
 use crate::utilities::UtilityKind;
 
 impl InCity for Groundwater {
-    const REFUSED: CityError = CityError::Damaged("groundwater");
-
     fn read(&self, city: &City) -> Plants {
         Plants {
             count: city.water_plants(),
@@ -34,6 +32,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
     use crate::features::Feature;
     use crate::groundwater::PRICE;
     use crate::roads::RoadKind;

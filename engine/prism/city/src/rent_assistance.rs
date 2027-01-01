@@ -4,6 +4,7 @@
 //! gets the same rent as before. The city pays a small part of that, and the country,
 //! which is not modeled, pays the rest.
 
+use crate::Invalid;
 pub use prism_domain::rent_assistance::Help;
 use prism_domain::rent_assistance::SavedRentAssistance;
 
@@ -14,10 +15,6 @@ pub const MOST_AID: f64 = 400.0;
 
 /// The part of it that the city pays. The country pays the rest.
 pub const CITY_SHARE: f64 = 0.1;
-
-/// Saved money that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidRentAssistance;
 
 /// What a household with a low income gets each month for a home with this rent.
 pub fn aid(help: Help, rent: f64, incomes: Incomes) -> f64 {
@@ -37,11 +34,11 @@ pub fn aid(help: Help, rent: f64, incomes: Incomes) -> f64 {
 pub struct RentAssistance(SavedRentAssistance);
 
 impl RentAssistance {
-    pub(crate) fn load(saved: Option<SavedRentAssistance>) -> Result<Self, InvalidRentAssistance> {
+    pub(crate) fn load(saved: Option<SavedRentAssistance>) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         (saved.owed.is_finite() && saved.owed >= 0.0)
             .then_some(Self(saved))
-            .ok_or(InvalidRentAssistance)
+            .ok_or(Invalid("rent assistance"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedRentAssistance> {
@@ -91,7 +88,7 @@ mod tests {
             let saved = SavedRentAssistance { help, owed };
             assert_eq!(
                 RentAssistance::load(Some(saved)),
-                Err(InvalidRentAssistance)
+                Err(Invalid("rent assistance"))
             );
         }
         let saved = SavedRentAssistance { help, owed: 20.0 };

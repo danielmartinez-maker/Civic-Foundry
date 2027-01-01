@@ -1,5 +1,6 @@
 //! The college, where workers learn what better jobs need.
 
+use crate::Invalid;
 use prism_domain::training::{SavedCollege, SavedCourse, SavedTraining};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
@@ -68,10 +69,6 @@ impl From<Course> for SavedCourse {
     }
 }
 
-/// A saved college where none can be, or numbers of students or graduates that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidTraining;
-
 /// Not one of the numbers of places, or there is no college.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSuchPlaces;
@@ -139,7 +136,7 @@ impl Training {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidTraining> {
+    ) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -148,11 +145,11 @@ impl Training {
                 .buildable_cell(it.x, it.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell))
-                .ok_or(InvalidTraining)?;
+                .ok_or(Invalid("training"))?;
             let has_room = (0.0..=f64::from(it.places)).contains(&it.students);
             let is_fee = TUITIONS.contains(&it.tuition);
             if !PLACES.contains(&it.places) || !has_room || !is_fee {
-                return Err(InvalidTraining);
+                return Err(Invalid("training"));
             }
             Ok(College {
                 cell,
@@ -164,7 +161,7 @@ impl Training {
         });
         let is_count = |count: &f64| (0.0..=MOST_GRADUATES).contains(count);
         if !saved.graduates.iter().all(is_count) {
-            return Err(InvalidTraining);
+            return Err(Invalid("training"));
         }
         Ok(Self {
             college: college.transpose()?,

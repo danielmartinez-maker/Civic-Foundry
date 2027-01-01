@@ -1,5 +1,6 @@
 //! A saved city, loaded ready to calculate with.
 
+use crate::Invalid;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -26,138 +27,134 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
-use crate::advertising::{Advertising, InvalidAdvertising};
-use crate::air::{Air, InvalidAir};
-use crate::appeals::{Appeals, InvalidAppeals};
-use crate::areas::{Areas, InvalidAreas};
-use crate::attendance::{Attendance, InvalidAttendance};
+use crate::advertising::Advertising;
+use crate::air::Air;
+use crate::appeals::Appeals;
+use crate::areas::Areas;
+use crate::attendance::Attendance;
 use crate::best_use::Rooms;
-use crate::bonds::{
-    BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
-};
+use crate::bonds::{BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, Offer, RepayRefusal};
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
-use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
-use crate::carbon::{Carbon, InvalidCarbon};
-use crate::casualties::{Casualties, InvalidCasualties};
-use crate::chronicle::{Chronicle, InvalidChronicle};
-use crate::college::{InvalidTraining, Training};
+use crate::buildings::{Buildings, LotBuilding};
+use crate::carbon::Carbon;
+use crate::casualties::Casualties;
+use crate::chronicle::Chronicle;
+use crate::college::Training;
 use crate::congestion::TrafficReport;
-use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
+use crate::cooling_centers::CoolingCenters;
 use crate::coverage::{
     Access, Classes, Enrollment, Reach, Served, Streets, Unserved, Work, access, schooling,
 };
-use crate::credit_history::{CreditHistory, InvalidCreditHistory};
-use crate::culture::{Culture, InvalidCulture};
+use crate::credit_history::CreditHistory;
+use crate::culture::Culture;
 use crate::definitions::{Definitions, ModError};
 use crate::demand::{DemandInput, demand};
-use crate::developers::{Developers, InvalidDevelopers};
+use crate::developers::Developers;
 use crate::difficulty::Difficulty;
 use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
 use crate::economy::names::Place;
-use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
+use crate::economy::{self, Economy, EconomyInput};
 use crate::ecs::{Shared, Workers};
-use crate::elections::{Elections, InvalidElections, is_within};
+use crate::elections::{Elections, is_within};
 use crate::emergencies::EmergencyKind;
-use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
-use crate::evictions::{Evictions, InvalidEvictions};
-use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
-use crate::festivals::{Festivals, InvalidFestivals};
-use crate::field_services::{FieldServices, InvalidFieldServices, Places};
-use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
-use crate::floods::{FloodBarriers, InvalidFloodBarriers};
-use crate::flu::{Flu, InvalidFlu};
-use crate::funerals::{Funerals, InvalidFunerals};
-use crate::goals::{Goals, InvalidGoals};
-use crate::grants::{Grants, InvalidGrants};
-use crate::heating::{HeatPass, Heating, InvalidHeating};
-use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, InvalidMarket, LivingQuality, Market, MinimumWage, Quote, Room};
-use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
-use crate::households::{HouseholdMonth, Households, InvalidHouseholds};
-use crate::inspections::{Inspections, InvalidInspections};
+use crate::emission_tax::EmissionTax;
+use crate::evictions::Evictions;
+use crate::family_allowance::FamilyAllowance;
+use crate::festivals::Festivals;
+use crate::field_services::{FieldServices, Places};
+use crate::flood_insurance::FloodInsurance;
+use crate::floods::FloodBarriers;
+use crate::flu::Flu;
+use crate::funerals::Funerals;
+use crate::goals::Goals;
+use crate::grants::Grants;
+use crate::heating::{HeatPass, Heating};
+use crate::heritage::{Heritage, HeritageAccess};
+use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
+use crate::hotels::{HotelKind, Hotels, spending};
+use crate::households::{HouseholdMonth, Households};
+use crate::inspections::Inspections;
 use crate::journal::Journal;
-use crate::junctions::{
-    ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
-};
-use crate::justice::{InvalidJustice, Justice};
+use crate::junctions::{ControlRefusal, Junctions, ROUNDABOUT_COST, controllable};
+use crate::justice::Justice;
 use crate::land_prices::{Influence, LandPrices, LotConditions, MarketInput};
-use crate::leaving::{InvalidLeaving, Leaving};
-use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
+use crate::leaving::Leaving;
+use crate::libraries::{Libraries, LibraryAccess};
 use crate::life;
 use crate::lines::LastFlow;
-use crate::long_illness::{InvalidLongIllness, LongIllness};
+use crate::long_illness::LongIllness;
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
-use crate::mobility::{InvalidMobility, Mobility};
-use crate::nearness::{InvalidNearness, Nearness};
+use crate::mobility::Mobility;
+use crate::nearness::Nearness;
 use crate::neighborhoods::{CallOutcomes, neighborhoods};
-use crate::network::{InvalidTurnBan, Network};
+use crate::network::Network;
 use crate::nightlife::OpeningHours;
-use crate::obstructions::{InvalidObstructions, Obstructions};
+use crate::obstructions::Obstructions;
 use crate::old_people;
-use crate::old_waste::{self, InvalidWaste, OldWaste};
-use crate::oversight::{InvalidOversight, Oversight};
-use crate::parking::{InvalidParking, Parking};
-use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
-use crate::pavement::{InvalidPavement, Pavement};
-use crate::pensions::{InvalidPensions, Pensions};
+use crate::old_waste::{self, OldWaste};
+use crate::oversight::Oversight;
+use crate::parking::Parking;
+use crate::parks::{ParkAccess, ParkKind, Parks};
+use crate::pavement::Pavement;
+use crate::pensions::Pensions;
 use crate::people::{Event, MOST_MEMBERS, luck};
-use crate::petitions::{InvalidPetitions, Petitions};
-use crate::policy::{InvalidPolicy, Policy};
+use crate::petitions::Petitions;
+use crate::policy::Policy;
 use crate::power::{BuildingRating, rate};
-use crate::press::{InvalidPress, Press};
-use crate::profit_tax::{InvalidProfitTax, ProfitTax};
-use crate::promises::{InvalidPromise, Promise};
+use crate::press::Press;
+use crate::profit_tax::ProfitTax;
+use crate::promises::Promise;
+use crate::property::Property;
 use crate::property::units::Units;
-use crate::property::{InvalidProperty, Property};
-use crate::protests::{InvalidProtests, Protests};
-use crate::public_homes::{InvalidPublicHomes, PublicHomes};
-use crate::reached::{InvalidReached, Reached};
-use crate::reconstruction::{InvalidReconstruction, Reconstruction};
-use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
-use crate::rent_limit::{InvalidRentLimit, RentLimit};
-use crate::reputation::{InvalidReputations, Reputations};
-use crate::rescue::{InvalidRescue, Rescue};
-use crate::research::{Effort, InvalidResearch, Research, boost};
-use crate::reserve_fund::{InvalidReserveFund, ReserveFund};
+use crate::protests::Protests;
+use crate::public_homes::PublicHomes;
+use crate::reached::Reached;
+use crate::reconstruction::Reconstruction;
+use crate::rent_assistance::RentAssistance;
+use crate::rent_limit::RentLimit;
+use crate::reputation::Reputations;
+use crate::rescue::Rescue;
+use crate::research::{Effort, Research, boost};
+use crate::reserve_fund::ReserveFund;
 use crate::residents::{Moves, Residents};
-use crate::reversals::{InvalidReversals, Reversals};
+use crate::reversals::Reversals;
 use crate::road_groups::RoadGroups;
-use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::roads::{RoadKind, RoadRefusal, Roads};
 use crate::routing::Routing;
-use crate::school_runs::{InvalidSchoolRuns, SchoolRun};
+use crate::school_runs::SchoolRun;
 use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, homes, needs};
 use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, FleetRefusal, InvalidServices, Service, ServiceKind, Services};
+use crate::services::{Department, FleetRefusal, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
-use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
-use crate::shelters::{InvalidShelters, Shelters};
+use crate::sewage_charges::SewageCharges;
+use crate::shelters::Shelters;
 use crate::signals::{Control, SignalTiming};
-use crate::soil::{InvalidSoil, Soil};
-use crate::specialties::{InvalidSpecialties, Specialties};
-use crate::stadium::{InvalidStadium, Stadium};
-use crate::storms::{InvalidStormCrews, StormCrews};
+use crate::soil::Soil;
+use crate::specialties::Specialties;
+use crate::stadium::Stadium;
+use crate::storms::StormCrews;
 use crate::stress::Stress;
-use crate::subsidies::{InvalidSubsidies, Subsidies};
-use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
-use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
-use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
+use crate::subsidies::Subsidies;
+use crate::taxes::{Comparison, TaxRefusal, Taxes};
+use crate::tolls::{InvalidTollRate, TOLL_POINT_COST, TollRefusal, Tolls};
+use crate::traffic::{Surroundings, Traffic};
+use crate::transit::Transit;
 use crate::transit::saves::{Land, lines_with_ledgers};
-use crate::transit::{InvalidTransit, Transit};
-use crate::travel::{InvalidTravel, Travel, TravelReport};
+use crate::travel::{Travel, TravelReport};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
-use crate::utilities::{Consumer, InvalidUtilities, User, Utilities, UtilityKind};
-use crate::utility_board::{InvalidUtilityBoard, UtilityBoard};
+use crate::utilities::{Consumer, User, Utilities, UtilityKind};
+use crate::utility_board::UtilityBoard;
 use crate::water::{self, WaterPass};
-use crate::water_charges::{InvalidWaterCharges, WaterCharges};
-use crate::wealth::{InvalidWealth, WealthYears};
-use crate::zones::{MisplacedZone, ZoneKind, Zones};
+use crate::water_charges::WaterCharges;
+use crate::wealth::WealthYears;
+use crate::zones::{ZoneKind, Zones};
 pub use casualties::Help;
 use libraries::Leisure;
 use passes::Passes;
@@ -322,105 +319,10 @@ impl From<P2AError> for CityError {
     }
 }
 
-/// Parts that say themselves that they cannot be.
-macro_rules! damaged {
-    ($($error:ty => $part:literal,)+) => {
-        $(impl From<$error> for CityError {
-            fn from(_: $error) -> Self {
-                Self::Damaged($part)
-            }
-        })+
-    };
-}
-
-damaged! {
-    InvalidObstructions => "obstructions",
-    InvalidHotels => "hotels",
-    MisplacedPark => "parks",
-    InvalidPavement => "obstructions",
-    MisplacedRoad => "roads",
-    InvalidTurnBan => "turn bans",
-    MisplacedZone => "zones",
-    InvalidBuilding => "buildings",
-    InvalidUtilities => "utilities",
-    InvalidServices => "services",
-    InvalidJunctions => "junctions",
-    InvalidTraffic => "traffic",
-    InvalidFieldServices => "field services",
-    old_people::InvalidPeople => "people",
-    InvalidHouseholds => "people",
-    InvalidEconomy => "economy",
-    InvalidProperty => "property",
-    InvalidDevelopers => "developers",
-    InvalidRate => "finances",
-    InvalidPolicy => "finances",
-    InvalidWaste => "finances",
-    InvalidElections => "finances",
-    InvalidBonds => "bonds",
-    InvalidCoolingCenters => "cooling centers",
-    InvalidProfitTax => "profit tax",
-    InvalidRentLimit => "rent limit",
-    InvalidPress => "press",
-    InvalidRescue => "rescue",
-    InvalidHeritage => "heritage",
-    InvalidWealth => "wealth",
-    InvalidMobility => "mobility",
-    InvalidEvictions => "evictions",
-    InvalidReconstruction => "reconstruction",
-    InvalidPublicHomes => "public homes",
-    InvalidRentAssistance => "rent assistance",
-    InvalidFloodInsurance => "flood insurance",
-    InvalidFloodBarriers => "flood barriers",
-    InvalidStormCrews => "storm crews",
-    InvalidGoals => "goals",
-    InvalidFestivals => "festivals",
-    InvalidStadium => "stadium",
-    InvalidCarbon => "carbon",
-    InvalidHeating => "heating",
-    InvalidMarket => "home prices",
-    InvalidSchoolRuns => "school runs",
-    InvalidFunerals => "funerals",
-    InvalidShelters => "shelters",
-    InvalidLibraries => "libraries",
-    InvalidTraining => "training",
-    InvalidPetitions => "petitions",
-    InvalidCasualties => "casualties",
-    InvalidOversight => "oversight",
-    InvalidInspections => "inspections",
-    InvalidProtests => "protests",
-    InvalidGrants => "grants",
-    InvalidPensions => "pensions",
-    InvalidReputations => "reputations",
-    InvalidSpecialties => "specialties",
-    InvalidAppeals => "appeals",
-    InvalidLeaving => "leaving",
-    InvalidChronicle => "chronicle",
-    InvalidResearch => "research",
-    InvalidCulture => "culture",
-    InvalidCreditHistory => "credit history",
-    InvalidReached => "reached",
-    InvalidNearness => "nearness",
-    InvalidAdvertising => "advertising",
-    InvalidFamilyAllowance => "family allowance",
-    InvalidPromise => "promise",
-    InvalidAir => "air",
-    InvalidSoil => "soil",
-    InvalidAreas => "areas",
-    InvalidReserveFund => "reserve fund",
-    InvalidUtilityBoard => "utility board",
-    InvalidReversals => "reversals",
-    InvalidEmissionTax => "emission tax",
-    InvalidSubsidies => "subsidies",
-    InvalidAttendance => "attendance",
-    InvalidJustice => "justice",
-    InvalidLongIllness => "long illness",
-    InvalidFlu => "flu",
-    InvalidWaterCharges => "water charges",
-    InvalidSewageCharges => "sewage charges",
-    InvalidTolls => "tolls",
-    InvalidParking => "parking",
-    InvalidTravel => "travel",
-    InvalidTransit => "transit",
+impl From<Invalid> for CityError {
+    fn from(Invalid(part): Invalid) -> Self {
+        Self::Damaged(part)
+    }
 }
 
 impl From<WorldError> for CityError {
@@ -1017,7 +919,7 @@ impl City {
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
         })?;
         if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
-            return Err(InvalidBuilding.into());
+            return Err(Invalid("buildings").into());
         }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
             let building = buildings.on_lots().get(&cell);
@@ -1094,7 +996,7 @@ impl City {
                     .is_some_and(|last| p.tick >= last.tick)
             })
         {
-            return Err(InvalidPromise.into());
+            return Err(Invalid("promise").into());
         }
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let names = &field_services.districts.names;
@@ -2195,7 +2097,7 @@ impl City {
         &self.policy
     }
 
-    pub fn set_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
+    pub fn set_policy(&mut self, policy: SavedPolicy) -> Result<(), Invalid> {
         self.policy = Policy::new(policy)?;
         Ok(())
     }

@@ -176,3 +176,7 @@ pub mod zones;
 pub mod zoning_rules;
 
 pub use city::family_doctors;
+
+/// This part of a save cannot be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Invalid(pub &'static str);

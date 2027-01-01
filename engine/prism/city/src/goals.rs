@@ -1,6 +1,7 @@
 //! Goals for players. They measure what the city really does and change nothing in it by
 //! themselves: players choose what they take for a goal. A goal that is reached stays reached.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::goals::{Goal, Reward};
@@ -50,10 +51,6 @@ pub enum RewardRefusal {
     /// The player has all tools already.
     HasTools,
 }
-
-/// Saved goals that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidGoals;
 
 /// How the city does. All but the first two are shares from 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -111,14 +108,14 @@ pub fn reward_money(residents: f64) -> f64 {
 }
 
 impl Goals {
-    pub(crate) fn load(saved: Option<SavedGoals>, tick: u64) -> Result<Self, InvalidGoals> {
+    pub(crate) fn load(saved: Option<SavedGoals>, tick: u64) -> Result<Self, Invalid> {
         let mut goals = Self::default();
         let Some(saved) = saved else {
             return Ok(goals);
         };
         for SavedReached { goal, tick: at } in saved.reached {
             if at > tick || goals.reached.insert(goal, at).is_some() {
-                return Err(InvalidGoals);
+                return Err(Invalid("goals"));
             }
         }
         for SavedUnderWay { goal, months } in saved.under_way {
@@ -126,7 +123,7 @@ impl Goals {
                 && (1..MONTHS).contains(&months)
                 && !goals.reached.contains_key(&goal);
             if !is_possible || goals.under_way.insert(goal, months).is_some() {
-                return Err(InvalidGoals);
+                return Err(Invalid("goals"));
             }
         }
         if saved.market_street_won_at.is_some_and(|at| {
@@ -135,14 +132,14 @@ impl Goals {
                 || at > MARKET_STREET_DEADLINE
                 || !at.is_multiple_of(crate::city::TICKS_PER_MONTH)
         }) {
-            return Err(InvalidGoals);
+            return Err(Invalid("goals"));
         }
         goals.market_street_won_at = saved.market_street_won_at;
         goals.step_by_step = saved.step_by_step;
         for SavedReward { goal, reward } in saved.rewards {
             let is_possible = takes_a_year(goal) && goals.reached.contains_key(&goal);
             if !is_possible || goals.rewards.insert(goal, reward).is_some() {
-                return Err(InvalidGoals);
+                return Err(Invalid("goals"));
             }
         }
         Ok(goals)
@@ -335,10 +332,14 @@ mod tests {
         assert_eq!(Goals::load(goals.saved(), 600), Ok(goals.clone()));
         let mut wrong = goals.saved().unwrap();
         wrong.rewards.push(wrong.rewards[0]);
-        assert_eq!(Goals::load(Some(wrong), 600), Err(InvalidGoals), "twice");
+        assert_eq!(
+            Goals::load(Some(wrong), 600),
+            Err(Invalid("goals")),
+            "twice"
+        );
         let mut wrong = goals.saved().unwrap();
         wrong.reached.retain(|it| it.goal != Goal::Work);
-        assert_eq!(Goals::load(Some(wrong), 600), Err(InvalidGoals));
+        assert_eq!(Goals::load(Some(wrong), 600), Err(Invalid("goals")));
     }
 
     #[test]

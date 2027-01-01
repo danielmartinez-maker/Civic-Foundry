@@ -3,6 +3,7 @@
 //! Meters are read each time water flows, and those who are there pay at once, from
 //! their own accounts. Meters keep no sums, and neither does this.
 
+use crate::Invalid;
 use prism_domain::water_charges::SavedWaterCharges;
 
 use crate::tariffs::FirmShare;
@@ -18,10 +19,6 @@ const WORST_COMPLAINT: f64 = 0.15;
 /// A price that is not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidWaterPrice;
-
-/// Saved charges that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidWaterCharges;
 
 /// One price for all homes and one for all firms, and the money that the treasury has not got yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -41,7 +38,7 @@ pub struct WaterBill {
 }
 
 impl WaterCharges {
-    pub(crate) fn load(saved: Option<SavedWaterCharges>) -> Result<Self, InvalidWaterCharges> {
+    pub(crate) fn load(saved: Option<SavedWaterCharges>) -> Result<Self, Invalid> {
         let mut charges = Self::default();
         let Some(SavedWaterCharges {
             price,
@@ -51,13 +48,15 @@ impl WaterCharges {
         else {
             return Ok(charges);
         };
-        charges.set_price(price).map_err(|_| InvalidWaterCharges)?;
+        charges
+            .set_price(price)
+            .map_err(|_| Invalid("water charges"))?;
         if !collected.is_finite() || collected < 0.0 {
-            return Err(InvalidWaterCharges);
+            return Err(Invalid("water charges"));
         }
         charges.collected = collected;
         let firm_share = FirmShare::load(firm_share);
-        charges.firm_share = firm_share.map_err(|_| InvalidWaterCharges)?;
+        charges.firm_share = firm_share.map_err(|_| Invalid("water charges"))?;
         Ok(charges)
     }
 
@@ -183,7 +182,7 @@ mod tests {
             (0.1, f64::NAN),
         ];
         for (price, collected) in wrong {
-            assert_eq!(load(price, collected), Err(InvalidWaterCharges));
+            assert_eq!(load(price, collected), Err(Invalid("water charges")));
         }
     }
 

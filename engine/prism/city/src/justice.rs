@@ -1,6 +1,7 @@
 //! What follows for people whom the police caught: a warning, prison, or work and training.
 //! How many are where decides how much crime there is.
 
+use crate::Invalid;
 use prism_domain::justice::SavedJustice;
 use prism_world::js_math::clamp01;
 
@@ -40,23 +41,19 @@ const MOST_PREVENTED: f64 = 0.4;
 /// How much more crime there can be at most, for the same reasons.
 const MOST_ADDED: f64 = 0.2;
 
-/// Saved justice that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidJustice;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Justice {
     now: SavedJustice,
 }
 
 impl Justice {
-    pub(crate) fn load(saved: Option<SavedJustice>) -> Result<Self, InvalidJustice> {
+    pub(crate) fn load(saved: Option<SavedJustice>) -> Result<Self, Invalid> {
         let now = saved.unwrap_or_default();
         let numbers = [now.held, now.trained, now.settled, now.bitter, now.owed];
         if now.court.waiting.iter().any(|&n| n > DOCKET_LIMIT)
             || numbers.iter().any(|it| !it.is_finite() || *it < 0.0)
         {
-            return Err(InvalidJustice);
+            return Err(Invalid("justice"));
         }
         Ok(Self { now })
     }

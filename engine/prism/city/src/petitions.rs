@@ -1,6 +1,7 @@
 //! Petitions: what residents of a district ask of the mayor, and what they remember of the
 //! answer when they vote.
 
+use crate::Invalid;
 pub use prism_domain::petitions::Ending;
 use prism_domain::petitions::{SavedMemory, SavedPetition, SavedPetitions};
 use prism_world::js_math::round;
@@ -42,10 +43,6 @@ pub const ASKED_FOR: [Concern; 8] = [
     Concern::Parks,
     Concern::Taxes,
 ];
-
-/// Saved petitions that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPetitions;
 
 /// The mayor cannot answer what nobody asks, or twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,13 +118,13 @@ impl Petitions {
         saved: Option<SavedPetitions>,
         tick: u64,
         districts: usize,
-    ) -> Result<Self, InvalidPetitions> {
+    ) -> Result<Self, Invalid> {
         let SavedPetitions { open, remembered } = saved.unwrap_or_default();
         let position = |number: u32| {
             let position = (number as usize).checked_sub(1);
             position
                 .filter(|&it| it < districts)
-                .ok_or(InvalidPetitions)
+                .ok_or(Invalid("petitions"))
         };
         let open = open.map(|it| {
             let district = position(it.district)?;
@@ -151,17 +148,17 @@ impl Petitions {
                     until: it.until,
                     is_promised: it.is_promised,
                 })
-                .ok_or(InvalidPetitions)
+                .ok_or(Invalid("petitions"))
         });
         if remembered.len() > MOST_REMEMBERED {
-            return Err(InvalidPetitions);
+            return Err(Invalid("petitions"));
         }
         // Everything from before the last election is forgotten.
         let mut last = tick / TICKS_PER_TERM * TICKS_PER_TERM;
         let remembered = remembered.into_iter().map(|it| {
             let district = position(it.district)?;
             if it.tick < last || it.tick > tick || !ASKED_FOR.contains(&it.about) {
-                return Err(InvalidPetitions);
+                return Err(Invalid("petitions"));
             }
             last = it.tick;
             Ok(Memory {

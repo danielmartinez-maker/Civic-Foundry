@@ -1,5 +1,6 @@
 //! How power stations and water plants wear down, break down and are put right.
 
+use crate::Invalid;
 use prism_domain::utility_condition::SavedUtilityCondition;
 use prism_world::random::SeededRandom;
 
@@ -68,19 +69,15 @@ impl Perils {
     };
 }
 
-/// A saved condition that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHealth;
-
 impl Health {
     /// `tick` is when the city was saved.
-    pub fn load(saved: &SavedUtilityCondition, tick: u64) -> Result<Self, InvalidHealth> {
+    pub fn load(saved: &SavedUtilityCondition, tick: u64) -> Result<Self, Invalid> {
         let is_possible = |ready: u64| {
             ready > tick && ready - tick <= REPAIR_TICKS && ready.is_multiple_of(TICKS_PER_CHECK)
         };
         if !(0.0..=100.0).contains(&saved.condition) || !saved.repaired_tick.is_none_or(is_possible)
         {
-            return Err(InvalidHealth);
+            return Err(Invalid("utilities"));
         }
         Ok(Self {
             condition: saved.condition,

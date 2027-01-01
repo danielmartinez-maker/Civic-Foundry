@@ -5,6 +5,7 @@
 //! Voters can lift that, see `referendums`. So can an opponent who leads the council, see
 //! `opponents`.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::elections::{SavedCampaign, SavedElection};
 use prism_domain::households::{Band, HouseholdKind};
@@ -61,10 +62,6 @@ pub fn campaign_price(adults: f64) -> f64 {
 pub fn is_season(tick: u64) -> bool {
     next_after(tick) - tick <= CAMPAIGN_TICKS
 }
-
-/// Saved elections that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidElections;
 
 /// The share of people of a kind who vote if this share of them approves of the city. Those
 /// who agree with each other feel strongly.
@@ -140,13 +137,9 @@ impl Elections {
 
     /// Cross-check retained ballots. Only the oldest ballot of a full rolling history may
     /// have lost a predecessor that would determine the incumbent's eligibility.
-    pub(crate) fn with_charter(
-        mut self,
-        adopted: Option<u64>,
-        now: u64,
-    ) -> Result<Self, InvalidElections> {
+    pub(crate) fn with_charter(mut self, adopted: Option<u64>, now: u64) -> Result<Self, Invalid> {
         if adopted.is_some_and(|at| at > now) {
-            return Err(InvalidElections);
+            return Err(Invalid("finances"));
         }
         for (i, it) in self.results.iter().enumerate() {
             let expected = adopted
@@ -161,7 +154,7 @@ impl Elections {
                     }
                 });
             if expected.is_some_and(|open| open != it.open_seat) {
-                return Err(InvalidElections);
+                return Err(Invalid("finances"));
             }
         }
         self.charter_adopted = adopted;
@@ -174,9 +167,9 @@ impl Elections {
         leader: Option<Opponent>,
         tick: u64,
         taxes: &Taxes,
-    ) -> Result<Self, InvalidElections> {
+    ) -> Result<Self, Invalid> {
         if saved.len() > MOST_RESULTS {
-            return Err(InvalidElections);
+            return Err(Invalid("finances"));
         }
         let mut last = 0;
         for it in saved {
@@ -189,7 +182,7 @@ impl Elections {
                 && it.tax_limit.is_none() == is_won(it)
                 && it.tax_limit.is_none_or(|limit| Taxes::new(limit).is_ok());
             if !is_valid {
-                return Err(InvalidElections);
+                return Err(Invalid("finances"));
             }
             last = it.tick;
         }
@@ -201,12 +194,12 @@ impl Elections {
         };
         let since = loaded.defeat(tick).map(|it| it.tick);
         if leader.is_some_and(|it| Some(it.tick) != since || !has_topic(&it)) {
-            return Err(InvalidElections);
+            return Err(Invalid("finances"));
         }
         loaded.referendums = Referendums::load(referendums, since, tick)?;
         let limit = loaded.tax_limit(tick);
         let is_allowed = limit.is_none_or(|limit| is_within(taxes.rates(), &limit));
-        is_allowed.then_some(loaded).ok_or(InvalidElections)
+        is_allowed.then_some(loaded).ok_or(Invalid("finances"))
     }
 
     /// `tick` is that of the city.
@@ -215,7 +208,7 @@ impl Elections {
         campaign: Option<Campaign>,
         opponent: Option<Opponent>,
         tick: u64,
-    ) -> Result<Self, InvalidElections> {
+    ) -> Result<Self, Invalid> {
         let is_valid = campaign.is_none_or(|it| {
             !self.open_seat_due()
                 && it.tick <= tick
@@ -228,7 +221,7 @@ impl Elections {
             opponent,
             ..self
         };
-        is_valid.then_some(campaigning).ok_or(InvalidElections)
+        is_valid.then_some(campaigning).ok_or(Invalid("finances"))
     }
 
     pub fn campaign(&self) -> Option<Campaign> {

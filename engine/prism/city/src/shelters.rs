@@ -2,6 +2,7 @@
 //!
 //! Without a bed, they leave the city when a month ends.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::shelters::SavedShelter;
@@ -20,10 +21,6 @@ pub const BEDS: [u32; 3] = [20, 40, 80];
 const BASE_COST: f64 = 50.0;
 const COST_PER_BED: f64 = 5.0;
 const BEDS_PER_WORKER: u32 = 20;
-
-/// A saved shelter where none can be, two in one place, or beds that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidShelters;
 
 /// Why the beds stay as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,16 +54,16 @@ impl Shelters {
         roads: &Roads,
         zones: &Zones,
         is_taken: impl Fn(usize) -> bool,
-    ) -> Result<Self, InvalidShelters> {
+    ) -> Result<Self, Invalid> {
         let mut shelters = Self::default();
         for it in saved {
             let cell = world
                 .buildable_cell(it.x, it.y)
                 .filter(|&cell| roads.cells()[cell].is_none() && zones.cells()[cell].is_none())
                 .filter(|&cell| !is_taken(cell) && BEDS.contains(&it.beds))
-                .ok_or(InvalidShelters)?;
+                .ok_or(Invalid("shelters"))?;
             if shelters.by_cell.insert(cell, it.beds).is_some() {
-                return Err(InvalidShelters);
+                return Err(Invalid("shelters"));
             }
         }
         Ok(shelters)

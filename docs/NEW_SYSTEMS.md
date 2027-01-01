@@ -21,7 +21,7 @@ A feature is declared in one file. The example is [`city/src/city/family_doctors
    - `can_be`: what must hold. Saves that say otherwise are refused, and tests that play cities ask after every tick.
    - `Reads`: all that a month has to know of the city. The rule gets nothing else, so the compiler checks what it depends on.
    - `pass_month`: what a month does, and what the city pays for it.
-3. **`impl InCity`**: `read` gets the `Reads` from the city, and `REFUSED` is the error for a save that cannot be.
+3. **`impl InCity`**: `read` gets the `Reads` from the city.
 4. **`impl City`**: what panels ask, and the `do_…` method of the choice.
 5. **Tests** of the rule, of saves, and of a city that is loaded and goes on in the same way.
 

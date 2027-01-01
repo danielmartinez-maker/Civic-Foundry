@@ -1,13 +1,11 @@
 //! What counselors do in a city, and what they cost.
 
+use super::City;
 use super::features::InCity;
-use super::{City, CityError};
 use crate::counselors::{COST_PER_HEAD, Counselors, help};
 use crate::stress::Stress;
 
 impl InCity for Counselors {
-    const REFUSED: CityError = CityError::Damaged("counselors");
-
     fn read(&self, _: &City) {}
 }
 
@@ -65,6 +63,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {

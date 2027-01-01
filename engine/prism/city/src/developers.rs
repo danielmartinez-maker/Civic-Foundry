@@ -1,5 +1,6 @@
 //! Developers, who compete for places to build.
 
+use crate::Invalid;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -24,10 +25,6 @@ pub const MAX_LEVERAGE: f64 = 0.75;
 /// Share of its money that a developer gets back for a building that is torn down.
 const RECOVERY_AFTER_DEMOLITION: f64 = 0.5;
 const COMMITTED_TOLERANCE: f64 = 1e-6;
-
-/// Developers with impossible numbers, or money in buildings that do not exist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidDevelopers;
 
 /// Something to build, and where.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -136,27 +133,27 @@ impl Developers {
         saved: SavedDevelopmentMarket,
         grid: &Grid,
         buildings: &Buildings,
-    ) -> Result<Self, InvalidDevelopers> {
+    ) -> Result<Self, Invalid> {
         let mut list = saved.developers;
         list.sort_by_cached_key(|developer| id_key(&developer.id));
         let mut ids = HashSet::new();
         let are_valid = |it: &SavedDeveloper| is_valid(it) && ids.insert(it.id.clone());
         if !list.iter().all(are_valid) {
-            return Err(InvalidDevelopers);
+            return Err(Invalid("developers"));
         }
         let mut committed = vec![0.0; list.len()];
         let mut awards = HashSet::new();
         let mut commitments = BTreeMap::new();
         for commitment in saved.commitments {
             let position = |id: &str| list.iter().position(|developer| developer.id == id);
-            let developer = position(&commitment.developer_id).ok_or(InvalidDevelopers)?;
+            let developer = position(&commitment.developer_id).ok_or(Invalid("developers"))?;
             committed[developer] += commitment.equity;
             let is_new = awards.insert(commitment.award_id.clone());
             let (cell, commitment) = load_commitment(commitment, developer, grid, buildings)
                 .filter(|_| is_new)
-                .ok_or(InvalidDevelopers)?;
+                .ok_or(Invalid("developers"))?;
             if commitments.insert(cell, commitment).is_some() {
-                return Err(InvalidDevelopers);
+                return Err(Invalid("developers"));
             }
         }
         let mut sums = list.iter().zip(committed);
@@ -165,7 +162,7 @@ impl Developers {
         });
         adds_up
             .then_some(Self { list, commitments })
-            .ok_or(InvalidDevelopers)
+            .ok_or(Invalid("developers"))
     }
 
     pub fn saved(&self, map_width: usize) -> SavedDevelopmentMarket {

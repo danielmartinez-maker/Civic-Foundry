@@ -1,5 +1,6 @@
 //! Money that the city sets aside for bad times.
 
+use crate::Invalid;
 use prism_domain::compat::city_save::Settlement;
 use prism_domain::reserve_fund::SavedReserveFund;
 
@@ -15,10 +16,6 @@ pub const INTEREST: f64 = 0.02;
 /// What a fund that pays for `SAFE` months takes off the rate of a new bond.
 const TRUSTED: f64 = 0.005;
 const SAFE: f64 = 6.0;
-
-/// A size that no fund has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidReserveFund;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReserveFund {
@@ -36,14 +33,14 @@ fn cents(amount: f64) -> f64 {
 }
 
 impl ReserveFund {
-    pub(crate) fn load(saved: Option<SavedReserveFund>) -> Result<Self, InvalidReserveFund> {
+    pub(crate) fn load(saved: Option<SavedReserveFund>) -> Result<Self, Invalid> {
         let Some(SavedReserveFund { months, balance }) = saved else {
             return Ok(Self::default());
         };
         let is_valid =
             months != 0 && SIZES.contains(&months) && balance >= 0.0 && balance.is_finite();
         let fund = Self { months, balance };
-        is_valid.then_some(fund).ok_or(InvalidReserveFund)
+        is_valid.then_some(fund).ok_or(Invalid("reserve fund"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedReserveFund> {
@@ -80,9 +77,9 @@ impl ReserveFund {
     }
 
     /// Changes its size. Returns what it holds above that, which is the city's again.
-    pub(crate) fn resize(&mut self, months: u32, costs: f64) -> Result<f64, InvalidReserveFund> {
+    pub(crate) fn resize(&mut self, months: u32, costs: f64) -> Result<f64, Invalid> {
         if !SIZES.contains(&months) {
-            return Err(InvalidReserveFund);
+            return Err(Invalid("reserve fund"));
         }
         self.months = months;
         let freed = if months == 0 {
@@ -176,7 +173,7 @@ mod tests {
         assert_eq!(fund.resize(1, 1_000.0), Ok(1_500.0));
         assert_eq!(fund.help(5_000.0), 1_000.0);
         assert_eq!(fund.balance(), 0.0);
-        assert_eq!(fund.resize(2, 1_000.0), Err(InvalidReserveFund));
+        assert_eq!(fund.resize(2, 1_000.0), Err(Invalid("reserve fund")));
         let mut fund = load(70.5).unwrap();
         assert_eq!(fund.resize(0, 1_000.0), Ok(70.5));
         assert_eq!(fund, ReserveFund::default());
@@ -192,7 +189,7 @@ mod tests {
             (3, f64::NAN),
             (3, f64::INFINITY),
         ] {
-            assert_eq!(load(months, balance), Err(InvalidReserveFund));
+            assert_eq!(load(months, balance), Err(Invalid("reserve fund")));
         }
         let fund = load(6, 12.5).unwrap();
         assert_eq!(ReserveFund::load(fund.saved()), Ok(fund));

@@ -1,6 +1,7 @@
 //! The money of firms. All of it moves between accounts, in whole cents, so that the sum
 //! stays zero.
 
+use crate::Invalid;
 use prism_domain::economy::{
     Balances, Financials, FirmKind, SavedAccount, SavedAccounts, Sector, Statement,
 };
@@ -77,10 +78,6 @@ pub enum Verdict {
     Solvent(u32),
 }
 
-/// Saved accounts that do not add up, or do not belong to the firms that are open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAccounts;
-
 /// What everyone but firms has.
 pub(crate) fn sum(balances: &Balances) -> i64 {
     let Balances {
@@ -99,13 +96,13 @@ impl Ledger {
     pub fn load<'a>(
         saved: SavedAccounts,
         mut find: impl FnMut(FirmNumber) -> Option<&'a mut Firm>,
-    ) -> Result<Self, InvalidAccounts> {
+    ) -> Result<Self, Invalid> {
         let is_safe = |amount: i64| amount.unsigned_abs() <= MAX_SAFE_INTEGER as u64;
         let is_amount = |amount: i64| amount >= 0 && is_safe(amount);
         let mut total = 0_i128;
         for saved in saved.accounts {
-            let number = FirmNumber::read(&saved.firm_id).ok_or(InvalidAccounts)?;
-            let firm = find(number).ok_or(InvalidAccounts)?;
+            let number = FirmNumber::read(&saved.firm_id).ok_or(Invalid("accounts"))?;
+            let firm = find(number).ok_or(Invalid("accounts"))?;
             let is_valid = firm.is_open()
                 && firm.account.is_none()
                 && Profile::of(saved.sector).kind == firm.kind
@@ -119,7 +116,7 @@ impl Ledger {
                 && saved.equipment.is_none_or(is_amount)
                 && saved.cycles <= MAX_SAFE_INTEGER as u64;
             if !is_valid {
-                return Err(InvalidAccounts);
+                return Err(Invalid("accounts"));
             }
             total += i128::from(saved.cash);
             let full = full_equipment(firm.job_capacity, Profile::of(saved.sector));
@@ -152,7 +149,7 @@ impl Ledger {
             && is_amount(saved.written_off)
             && saved.insolvencies <= MAX_SAFE_INTEGER as u64;
         if !is_valid {
-            return Err(InvalidAccounts);
+            return Err(Invalid("accounts"));
         }
         Ok(Self {
             balances: saved.balances,
