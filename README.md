@@ -191,6 +191,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
+- Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
@@ -227,7 +228,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
-- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
+- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
 - Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 
@@ -259,6 +260,8 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
+- Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
+- Business: **firms that move** — a firm that loses its building moves to an empty one nearby with its workers, if there is one and it can pay. See [Firms that lose their building](docs/URB05_FIRM_MOVES.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).

@@ -255,9 +255,7 @@ impl Ledger {
         account.revenue += lines.revenue;
         account.profit += profit(&lines);
 
-        let limit =
-            payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value(firm.trade()));
-        let verdict = if account.debt > limit {
+        let verdict = if account.debt > most_debt(firm, sector) {
             self.insolvencies += 1;
             Verdict::Insolvent
         } else {
@@ -296,7 +294,7 @@ impl Ledger {
     }
 
     /// Turns cash that a firm does not have into debt.
-    fn lend(&mut self, account: &mut Account) {
+    pub(super) fn lend(&mut self, account: &mut Account) {
         let missing = i64::max(0, -account.cash);
         account.cash += missing;
         account.debt += missing;
@@ -376,6 +374,11 @@ pub(super) fn cents(amount: f64) -> i64 {
 /// How much a firm can owe without any goods, in cents.
 pub fn credit_limit(firm: &Firm, sector: Sector) -> i64 {
     payroll(firm.job_capacity, Profile::of(sector), CREDIT_LIMIT)
+}
+
+/// The same with the goods that it has.
+pub(super) fn most_debt(firm: &Firm, sector: Sector) -> i64 {
+    credit_limit(firm, sector) + cents(firm.stocks.value(firm.trade()))
 }
 
 /// Wages for a number of settlements, if all jobs are filled.

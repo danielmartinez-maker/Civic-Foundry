@@ -184,7 +184,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="step-free"></a>
 
-**Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md).
+**Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md). The on-demand service reach audit uses existing resident and building access observations and stores no additional save fields.
 
 <a id="groundwater"></a>
 
@@ -228,7 +228,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Who goes to which school.** The optional `schoolRuns` has the pupils of each home who go to the same school, as they were when services were measured: `x` and `y` of the home, `schoolX` and `schoolY`, and `pupils`. Without it, that is found anew. Homes without a building, schools that are not there, a pair that is there twice, and a number of pupils that is not positive make a save invalid. See [Smaller groups](PRF03_GROWN_CITIES.md#smaller-groups).
 
-**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, and `access`, `services`, `neighborhood` and `utilities`. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
+**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, and `access`, `services`, `neighborhood` and `utilities`, and if they are known `schools` and `clinics`, which are how well these reach it. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
 
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
@@ -298,6 +298,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 <a id="appeals"></a>
 
 **Petitions of firms.** `appeals` has `open`, if there is one: the `wish` (`profitTax`, `propertyTax` or `utilities`), how many `firms` ask, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has at most three answers of the last year, the oldest first: `wish`, `tick`, `ending` as in `petitions`, and `envy`, how much residents missed when firms got lower taxes, only if it is above 0. Fewer than four firms, other times than the end of a month or later than the mayor could have, ticks in the future and `envy` for anything else make a save invalid. The field is absent if it would be empty, and firms of an older city remember nothing. See [Petitions of firms](POL04_FIRMS.md).
+
+An optional format-2 boolean `appeals.open.continued` records the single paid continuance on an unanswered firm appeal. Absent or false means the original deadline. True requires a non-promised appeal with `until` exactly 150 ticks after a positive filing tick divisible by 250, with filing no later than the saved tick and expiry still in the future. Null, non-boolean, pre-format-2 true and contradictory dates are refused. See [Written continuance](LAW06_APPEAL_CONTINUANCE.md).
 
 <a id="specialties"></a>
 

@@ -4,6 +4,7 @@ use crate::Invalid;
 use std::cmp::Ordering;
 
 use prism_domain::home_prices::{SavedHomePrice, SavedHomePrices};
+use prism_domain::households::HouseholdKind;
 use prism_domain::js_math::round;
 use prism_domain::math::pow;
 use prism_world::drainage::Grid;
@@ -145,6 +146,40 @@ pub struct LivingQuality {
     pub service_quality: f64,
     pub neighborhood_quality: f64,
     pub utility_ratio: f64,
+    /// How well schools and medical help reach it, if that is known.
+    #[serde(default)]
+    pub schools: Option<f64>,
+    #[serde(default)]
+    pub clinics: Option<f64>,
+}
+
+/// What matters more to a household of some age than to others when it looks for a home.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taste {
+    None,
+    /// Families want good schools.
+    Schools,
+    /// Old people want medical help.
+    Clinics,
+    /// Young people who live alone want to be near jobs.
+    Jobs,
+}
+
+/// In the order of their numbers.
+pub const TASTES: [Taste; 4] = [Taste::None, Taste::Schools, Taste::Clinics, Taste::Jobs];
+
+/// How much better or worse a home is that has all or nothing of what somebody wants.
+const TASTE: f64 = 0.1;
+
+impl Taste {
+    pub fn of(kind: HouseholdKind) -> Self {
+        match kind {
+            HouseholdKind::Family | HouseholdKind::SingleParent => Self::Schools,
+            HouseholdKind::SeniorCouple | HouseholdKind::SeniorSingle => Self::Clinics,
+            HouseholdKind::YoungSingle => Self::Jobs,
+            HouseholdKind::Couple | HouseholdKind::Single => Self::None,
+        }
+    }
 }
 
 impl LivingQuality {
@@ -153,6 +188,21 @@ impl LivingQuality {
             && self.service_quality.is_finite()
             && self.neighborhood_quality.is_finite()
             && self.utility_ratio.is_finite()
+            && self.schools.is_none_or(f64::is_finite)
+            && self.clinics.is_none_or(f64::is_finite)
+    }
+
+    /// How much there is for each taste, from 0 to 1. What is not known is in the middle.
+    fn likes(&self) -> [f64; TASTES.len()] {
+        TASTES.map(|taste| {
+            let known = match taste {
+                Taste::None => None,
+                Taste::Schools => self.schools,
+                Taste::Clinics => self.clinics,
+                Taste::Jobs => Some(self.person_accessibility),
+            };
+            known.map_or(0.5, clamp01)
+        })
     }
 
     /// Without power or water, little else counts.
@@ -328,6 +378,7 @@ pub struct Offer {
     /// What the city pays of it for people with low incomes.
     aid: f64,
     quality: f64,
+    likes: [f64; TASTES.len()],
     /// What a limit takes off the rent of the market.
     pub held_back: f64,
     /// Whether the city owns the building.
@@ -374,13 +425,19 @@ impl Offer {
         self.incomes.affordability(band, self.cost_for(band))
     }
 
+    /// How much it has of what somebody wants, from 0 to 1.
+    pub fn liking(&self, taste: Taste) -> f64 {
+        self.likes[taste as usize]
+    }
+
     /// How much people of a band like it, from 0 to 1.
-    pub fn score(&self, band: Band, wanted: Tenure) -> f64 {
+    pub fn score(&self, band: Band, wanted: Tenure, taste: Taste) -> f64 {
         let profile = BandProfile::of(band);
         clamp01(
             0.55 * self.affordability(band)
                 + 0.3 * self.quality
-                + 0.15 * profile.preference(wanted, self.tenure),
+                + 0.15 * profile.preference(wanted, self.tenure)
+                + TASTE * (2.0 * self.liking(taste) - 1.0),
         )
     }
 }
@@ -433,14 +490,17 @@ pub struct Market {
     quotes: Vec<Quote>,
     help: Help,
     incomes: Incomes,
-    /// Offers by position and their scores, for each band and then each tenure that
+    /// Offers by position and their scores, for each taste, band and then each tenure that
     /// people want. The best is first, then the cheapest.
-    ranked: [[Vec<(f64, usize)>; 2]; 3],
+    ranked: ForEach<Vec<(f64, usize)>>,
     /// Where each offer is in those lists. `CLOSED` if it is not.
-    positions: [[Vec<u32>; 2]; 3],
+    positions: ForEach<Vec<u32>>,
 }
 
 const CLOSED: u32 = u32::MAX;
+
+/// Something for each taste, band and then each tenure that people want.
+type ForEach<T> = [[[T; 2]; 3]; TASTES.len()];
 
 impl Market {
     pub fn new(
@@ -507,31 +567,35 @@ impl Market {
                     Tenure::Renter | Tenure::Owner => 0.0,
                 },
                 quality: quote.quality.score(),
+                likes: quote.quality.likes(),
                 is_public,
                 incomes,
             })
         });
         let offers: Vec<_> = offers.collect();
-        let lists = BANDS.len() * TENURES.len();
+        let bands = BANDS.len() * TENURES.len();
         let ranked = cores.map(
-            lists,
+            TASTES.len() * bands,
             || (),
             |(), at| {
+                let (taste, at) = (TASTES[at / bands], at % bands);
                 let (band, wanted) = (BANDS[at / TENURES.len()], TENURES[at % TENURES.len()]);
-                rank(&offers, band, wanted)
+                rank(&offers, band, wanted, taste)
             },
         );
         let mut ranked = ranked.into_iter();
         let mut next = || ranked.next().expect("there is a list for each");
-        let ranked = BANDS.map(|_| TENURES.map(|_| next()));
-        let positions = ranked.each_ref().map(|by_tenure| {
-            by_tenure.each_ref().map(|ranked| {
-                let mut positions = vec![CLOSED; offers.len()];
-                for (position, &(_, at)) in (0..).zip(ranked) {
-                    positions[at] = position;
-                }
-                positions
-            })
+        let ranked = TASTES.map(|_| BANDS.map(|_| TENURES.map(|_| next())));
+        let positions = |ranked: &Vec<(f64, usize)>| {
+            let mut positions = vec![CLOSED; offers.len()];
+            for (position, &(_, at)) in (0..).zip(ranked) {
+                positions[at] = position;
+            }
+            positions
+        };
+        let positions = ranked.each_ref().map(|by_band| {
+            let by_band = by_band.each_ref();
+            by_band.map(|by_tenure| by_tenure.each_ref().map(positions))
         });
         Ok(Self {
             interest_rate,
@@ -582,6 +646,8 @@ impl Market {
                     service_quality: it.services,
                     neighborhood_quality: it.neighborhood,
                     utility_ratio: it.utilities,
+                    schools: it.schools,
+                    clinics: it.clinics,
                 },
             };
             let is_valid = quote.quality.is_finite() && quote.most_rent.is_none_or(is_price);
@@ -613,6 +679,8 @@ impl Market {
             services: quote.quality.service_quality,
             neighborhood: quote.quality.neighborhood_quality,
             utilities: quote.quality.utility_ratio,
+            schools: quote.quality.schools,
+            clinics: quote.quality.clinics,
         });
         SavedHomePrices {
             interest_rate: self.interest_rate,
@@ -674,19 +742,25 @@ impl Market {
 
     /// How much people like each offer, and where that is in the list of them. The best
     /// comes first.
-    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> &[(f64, usize)] {
-        &self.ranked[band as usize][wanted as usize]
+    pub(crate) fn ranked(&self, band: Band, wanted: Tenure, taste: Taste) -> &[(f64, usize)] {
+        &self.ranked[taste as usize][band as usize][wanted as usize]
     }
 
     /// Where an offer is in what `ranked` returns, if people of that band can live there.
-    pub(crate) fn rank_of(&self, at: usize, band: Band, wanted: Tenure) -> Option<usize> {
-        let position = self.positions[band as usize][wanted as usize][at];
+    pub(crate) fn rank_of(
+        &self,
+        at: usize,
+        band: Band,
+        wanted: Tenure,
+        taste: Taste,
+    ) -> Option<usize> {
+        let position = self.positions[taste as usize][band as usize][wanted as usize][at];
         (position != CLOSED).then_some(position as usize)
     }
 }
 
-fn rank(offers: &[Offer], band: Band, wanted: Tenure) -> Vec<(f64, usize)> {
-    let scores = offers.iter().map(|offer| offer.score(band, wanted));
+fn rank(offers: &[Offer], band: Band, wanted: Tenure, taste: Taste) -> Vec<(f64, usize)> {
+    let scores = offers.iter().map(|offer| offer.score(band, wanted, taste));
     let scores = scores.zip(0..);
     let mut ranked: Vec<_> = scores
         .filter(|&(_, at)| offers[at].is_open_to(band))

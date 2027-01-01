@@ -3,7 +3,7 @@
 use prism_city::building_types::{Definition, Intensity};
 use prism_city::city::City;
 use prism_city::city::persons::{Occupation, Person};
-use prism_city::homes::Tenure;
+use prism_city::homes::{Offer, Taste, Tenure};
 use prism_city::people::{Age, Job};
 use prism_city::property::mortgages::Upkeep;
 use prism_city::property::units::Units;
@@ -42,6 +42,7 @@ pub fn lines(city: &City, cell: usize, definition: &Definition) -> Vec<String> {
     let offer = |tenure| city.market().offer(units.address, tenure);
     if let (Some(rental), Some(owned)) = (offer(Tenure::Renter), offer(Tenure::Owner)) {
         lines.push(format!("Asking rent: {}", money(rental.monthly_cost)));
+        lines.extend(suits(rental));
         lines.push(if is_public {
             public_homes::money(city, cell, definition)
         } else {
@@ -241,6 +242,24 @@ fn stock(city: &City, cell: usize, definition: &Definition, units: &Units) -> [S
     ]
 }
 
+/// Which ages find what they look for there, and which do not. `None` if all like it as much.
+fn suits(offer: &Offer) -> Option<String> {
+    const GOOD: f64 = 0.6;
+    const BAD: f64 = 0.4;
+    let tastes = [
+        (Taste::Schools, "families", "schools"),
+        (Taste::Clinics, "old people", "medical help"),
+        (Taste::Jobs, "young singles", "ways to jobs"),
+    ];
+    let parts = tastes.map(|(taste, who, what)| match offer.liking(taste) {
+        it if it >= GOOD => Some(format!("good for {who} (good {what})")),
+        it if it <= BAD => Some(format!("bad for {who} (poor {what})")),
+        _ => None,
+    });
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| format!("As a home: {}", parts.join(" · ")))
+}
+
 /// Who owns the homes, and what they ask and owe.
 fn property(city: &City, cell: usize, units: &Units) -> Vec<String> {
     let mut lines = Vec::new();
@@ -315,4 +334,26 @@ fn property(city: &City, cell: usize, units: &Units) -> Vec<String> {
         ),
     ]);
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_see_whom_a_home_suits() {
+        let mut city = City::living().ok().unwrap();
+        while city.tick < 500 {
+            city.step().unwrap();
+        }
+        // No clinic is in that town.
+        let rentals = city.market().offers().iter();
+        let mut rentals = rentals.filter(|it| it.tenure == Tenure::Renter);
+        let text = rentals.find_map(suits).unwrap();
+        assert!(text.starts_with("As a home: "), "{text}");
+        assert!(
+            text.contains("bad for old people (poor medical help)"),
+            "{text}"
+        );
+    }
 }

@@ -66,6 +66,7 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-action="promise-appeal"], [data-action="decline-appeal"]"#,
         "Answer to firms",
     ),
+    (r#"[data-action="continue-appeal"]"#, "Appeal continuance"),
     (
         r#"[data-action="talk-with-protesters"], [data-action="clear-protest"]"#,
         "Answer to the protest",

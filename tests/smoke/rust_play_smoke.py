@@ -18,6 +18,9 @@ from rust_detention_smoke import check as check_detention
 from rust_history_fares_covenant_smoke import check as check_history_fares_covenant
 from rust_history_weather_smoke import check as check_history_weather
 from rust_game import ROOT, open_game
+from rust_appeal_continuance_smoke import check as check_appeal_continuance
+from rust_service_reach_smoke import main as check_service_reach
+from rust_service_appeal_independence_smoke import check as check_service_appeal_independence
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
@@ -581,7 +584,7 @@ def check_protests() -> None:
         # People who are content would forgive the mayor.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("20")
+        tax.fill("25")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
@@ -1258,6 +1261,26 @@ def check_compensation() -> None:
         assert abs(paid - price) < 1, (paid, price)
         page.keyboard.press("Control+z")
         assert game.save() == before, "undo did not bring the home and the money back"
+
+
+def check_firm_moves() -> None:
+    """Players read what becomes of a firm before they tear down its building."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(630 - game.save()["clock"]["tick"])
+        firms = lambda: game.save()["economyDomain"]["firms"]["firms"]
+        firm = next(it for it in firms() if it["status"] != "closed" and it["filledJobs"])
+        x, y = (int(it) for it in firm["buildingId"].removeprefix("building:lot:").split(","))
+        game.call("inspect", x, y)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Without this building, the firm ")
+        page.get_by_test_id("tool-bulldoze").click()
+        page.mouse.move(*game.on_page(x, y))
+        expect(page.get_by_test_id("edit-preview")).to_contain_text("its firm closes")
+        page.mouse.click(*game.on_page(x, y))
+        after = next(it for it in firms() if it["id"] == firm["id"])
+        assert after["status"] == "closed", after
 
 
 def check_wind_and_sun() -> None:
@@ -3691,6 +3714,8 @@ def main() -> None:
     check_reputation()
     check_specialties()
     check_appeals()
+    for size in ((1600, 1000), (1024, 650)):
+        check_appeal_continuance(*size)
     check_leaving()
     check_counselors()
     check_opening_hours()
@@ -3705,6 +3730,9 @@ def main() -> None:
     check_unmatched()
     check_community()
     check_step_free()
+    check_service_reach()
+    for size in ((1600, 1000), (1024, 650)):
+        check_service_appeal_independence(*size)
     check_wells()
     check_park_lights()
     check_recruiting()
@@ -3747,6 +3775,7 @@ def main() -> None:
     check_rescue()
     check_newspapers()
     check_compensation()
+    check_firm_moves()
     check_wind_and_sun()
     check_heat_wave()
     check_drought()
