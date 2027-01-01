@@ -9,6 +9,8 @@ New saves carry two markers:
 
 The rest is the city data that Save V34 held, with new optional fields, and with `residents` instead of five older fields. Players never see the format number.
 
+**Council bond vote.** Format 2 may include top-level `councilBondVote` containing integer `tick`, `eligible`, `yes`, and `no`. Absence means no motion this term. The vote must belong to the current defeated election, no later than the save tick; eligible is at least 100 and within the safe integer range, and the nonzero sum of ballots cannot exceed eligible. Null, unknown fields, and records outside that term are rejected. No derived seats are stored and no version bump is necessary.
+
 **Road construction budget.** In format 2 only, optional `treasury.roadAppropriation` contains `limitCents` (0 to 10,000,000,000 inclusive), `spentCents` (0 to the limit) and a zero-based accounting `period` (no later than `clock.tick / 50`, rounded down). All three are integers; null is invalid. A previous period's spending is ignored for the current allowance. Absent means no cap; the ordinary cash journal and starting balance are unchanged. See [Road construction budget](GOV01_ROAD_APPROPRIATION.md).
 
 | File                                                      | Result                                                                                                                                          |
@@ -178,7 +180,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="step-free"></a>
 
-**Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md).
+**Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md). The on-demand service reach audit uses existing resident and building access observations and stores no additional save fields.
 
 <a id="groundwater"></a>
 

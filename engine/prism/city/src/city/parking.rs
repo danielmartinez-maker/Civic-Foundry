@@ -4,7 +4,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::parking::{CurbRule, SavedParking};
 
 use super::City;
-use crate::parking::{CurbRefusal, Destination, Ended, InvalidMeterRate, Parking};
+use crate::parking::{CurbRefusal, Ended, InvalidMeterRate, Parking};
 use crate::roads::RoadKind;
 
 impl City {
@@ -67,14 +67,12 @@ impl City {
         };
         let in_use = self.buildings.on_lots().iter();
         let in_use = in_use.filter(|(_, building)| building.status == LotBuildingStatus::Occupied);
-        let destinations: Vec<_> = in_use
-            .map(|(&cell, building)| Destination {
-                cell,
-                definition: building.definition,
-                curbs: grid.sides(cell).filter(has_curb).collect(),
-            })
-            .collect();
-        self.parking.survey(&self.cores, &destinations, width);
+        let in_use: Vec<_> = in_use.map(|(&cell, it)| (cell, it.definition)).collect();
+        let curbs = |cell: usize| {
+            let mut curbs = grid.sides(cell).filter(has_curb);
+            std::array::from_fn(|_| curbs.next())
+        };
+        self.parking.survey(&self.cores, &in_use, curbs, width);
     }
 
     fn width(&self) -> usize {

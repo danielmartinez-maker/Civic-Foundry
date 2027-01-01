@@ -26,6 +26,51 @@ pub struct StepFree {
     done: f64,
 }
 
+/// Residents classified by the service coverage of their occupied building.
+/// Unknown is separate from measured zero coverage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReachCounts {
+    pub none: u64,
+    pub partial: u64,
+    pub full: u64,
+    pub unknown: u64,
+}
+
+impl ReachCounts {
+    pub fn people(self) -> u64 {
+        self.none + self.partial + self.full + self.unknown
+    }
+
+    pub(crate) fn record(&mut self, access: Option<f64>, people: u64) {
+        match access {
+            Some(0.0) => self.none += people,
+            Some(1.0) => self.full += people,
+            Some(_) => self.partial += people,
+            None => self.unknown += people,
+        }
+    }
+}
+
+/// A measured occupied site with less than full service reach.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReachSite {
+    pub cell: usize,
+    pub residents: u64,
+    pub access: f64,
+}
+
+/// Snapshot of an actual department's building coverage. It is not an estimate
+/// of disability, individual service use, or pedestrian accessibility.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServiceReach {
+    pub total: ReachCounts,
+    /// Children, youths, adults, seniors, in that order.
+    pub by_age: [ReachCounts; 4],
+    pub unhoused: u64,
+    pub deficient_sites: usize,
+    pub worst: Vec<ReachSite>,
+}
+
 impl Feature for StepFree {
     type Saved = SavedStepFree;
     /// Residents.

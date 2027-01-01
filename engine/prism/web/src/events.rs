@@ -315,7 +315,12 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.use_selection();
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
-    } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
+    } else if page::closest::<Element>(
+        button,
+        "[data-road-access-audit], [data-service-reach-audit]",
+    )
+    .is_some()
+    {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
             app.look_at((x, y), true);

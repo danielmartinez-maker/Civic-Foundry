@@ -88,6 +88,8 @@ Every 24 months, adults vote for or against the mayor. After a defeat, the counc
 
 In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
 
+In the City panel, after a lost election, the [council bond motion](docs/POL03_COUNCIL_BOND_VOTES.md) can authorize borrowing subject to existing lenders and financial rules.
+
 ## Heat waves
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
@@ -219,7 +221,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
-- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
+- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
 - Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 

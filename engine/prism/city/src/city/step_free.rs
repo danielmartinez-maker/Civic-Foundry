@@ -2,7 +2,9 @@
 
 use super::features::InCity;
 use super::{City, CityError};
-use crate::step_free::StepFree;
+use crate::services::Department;
+use crate::step_free::{ReachSite, ServiceReach, StepFree};
+use std::collections::BTreeMap;
 
 impl InCity for StepFree {
     const REFUSED: CityError = CityError::StepFree;
@@ -32,6 +34,49 @@ impl City {
         self.features.step_free.helped(self.person_accessibility())
     }
 
+    /// Samples the existing coverage of residents' occupied buildings; people
+    /// without homes or without a measurement remain unknown. Only called
+    /// on demand, without changing coverage, the clock, or the simulation.
+    pub fn service_reach(&self, department: Department) -> ServiceReach {
+        const SHOWN: usize = 8;
+        let mut audit = ServiceReach::default();
+        let mut sites: BTreeMap<usize, ReachSite> = BTreeMap::new();
+        for household in self.households().all() {
+            let home = household.home();
+            let ages = household.ages();
+            let counts =
+                [ages.children, ages.youths, ages.adults, ages.seniors].map(|count| count as u64);
+            let people = counts.iter().sum::<u64>();
+            let access = home
+                .and_then(|it| self.access_at(it.address.cell))
+                .map(|it| it.of(department))
+                .filter(|it| (0.0..=1.0).contains(it));
+            if home.is_none() {
+                audit.unhoused += people;
+            }
+            audit.total.record(access, people);
+            for (group, count) in audit.by_age.iter_mut().zip(counts) {
+                group.record(access, count);
+            }
+            if let Some((home, access)) = home.zip(access).filter(|&(_, access)| access < 1.0) {
+                let cell = home.address.cell;
+                let site = sites.entry(cell).or_insert(ReachSite {
+                    cell,
+                    residents: 0,
+                    access,
+                });
+                site.residents += people;
+            }
+        }
+        let mut worst: Vec<_> = sites.into_values().collect();
+        audit.deficient_sites = worst.len();
+        let gap = |site: &ReachSite| site.residents as f64 * (1.0 - site.access);
+        worst.sort_unstable_by(|a, b| gap(b).total_cmp(&gap(a)).then(a.cell.cmp(&b.cell)));
+        worst.truncate(SHOWN);
+        audit.worst = worst;
+        audit
+    }
+
     /// The same if all of the city had ramps and lifts, or none.
     pub fn ways_to_work(&self) -> [f64; 2] {
         let access = self.person_accessibility();
@@ -55,8 +100,6 @@ mod tests {
 
     #[test]
     fn soc03_service_reach_partitions_actual_residents_and_missing_observations() {
-        use crate::services::Department;
-
         let mut city = City::living().ok().unwrap();
         city.access.clear();
         let people = city.households().people() as u64;
@@ -83,6 +126,54 @@ mod tests {
             people
         );
         assert!(!audit.worst.is_empty());
+        assert_eq!(save(&city), before);
+    }
+
+    #[test]
+    fn soc03_service_reach_distinguishes_measured_zero_full_and_unknown() {
+        let mut city = City::living().ok().unwrap();
+        let homes = city.households().home_cells();
+        assert!(homes.len() >= 3);
+        for (i, cell) in homes.iter().copied().enumerate() {
+            city.access.entry(cell).or_default().healthcare = match i % 3 {
+                0 => 0.0,
+                1 => 1.0,
+                _ => 0.5,
+            };
+        }
+        let audit = city.service_reach(Department::Healthcare);
+        assert!(audit.total.none > 0 && audit.total.full > 0 && audit.total.partial > 0);
+        let mut counts = [0_u64; 4];
+        for household in city.households().all() {
+            let ages = household.ages();
+            let groups = [ages.children, ages.youths, ages.adults, ages.seniors];
+            for (count, group) in counts.iter_mut().zip(groups) {
+                *count += group as u64;
+            }
+        }
+        assert_eq!(audit.by_age.map(|it| it.people()), counts);
+        let gap = |site: &ReachSite| site.residents as f64 * (1.0 - site.access);
+        assert!(
+            audit
+                .worst
+                .is_sorted_by(|a, b| { gap(a) > gap(b) || (gap(a) == gap(b) && a.cell < b.cell) })
+        );
+        assert!(audit.worst.len() <= 8);
+        assert!(audit.deficient_sites >= audit.worst.len());
+        assert_eq!(audit, city.service_reach(Department::Healthcare));
+    }
+
+    #[test]
+    fn soc03_an_actual_city_snapshot_agrees_after_reload() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 50);
+        let before = save(&city);
+        let loaded = City::load(&before).unwrap();
+        for department in crate::services::DEPARTMENTS {
+            let audit = city.service_reach(department);
+            assert_eq!(audit, loaded.service_reach(department));
+            assert_eq!(audit.total.people(), city.households().people() as u64);
+        }
         assert_eq!(save(&city), before);
     }
 

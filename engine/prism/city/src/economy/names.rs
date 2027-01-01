@@ -24,6 +24,8 @@ impl Number {
 
 /// How many small numbers there are. Columns and rows are always among them.
 const SMALL: usize = 1_000;
+/// Positions in `ORDER` are smaller than two to the power of this.
+pub const RANK_BITS: u32 = 12;
 /// The position of each small number, in the order of texts.
 const ORDER: [u16; SMALL] = {
     let mut order = [0; SMALL];
@@ -41,6 +43,19 @@ const ORDER: [u16; SMALL] = {
     order
 };
 
+/// Numbers with no more digits than this are compared faster.
+const LONG: u32 = 16;
+/// What makes numbers so long, by the number of digits after their first one.
+const TO_LONG: [u64; LONG as usize] = {
+    let mut factors = [1; LONG as usize];
+    let mut digits = LONG as usize - 1;
+    while digits > 0 {
+        factors[digits - 1] = factors[digits] * 10;
+        digits -= 1;
+    }
+    factors
+};
+
 impl Ord for Number {
     fn cmp(&self, other: &Self) -> Ordering {
         if self.0 < SMALL as u64 && other.0 < SMALL as u64 {
@@ -49,6 +64,12 @@ impl Ord for Number {
         let powers = [self, other].map(|number| number.0.checked_ilog10().unwrap_or(0));
         if powers[0] == powers[1] {
             return self.0.cmp(&other.0);
+        }
+        if powers[0].max(powers[1]) < LONG {
+            // As if zeros followed them, and shorter ones first.
+            let padded = |at: usize, number: &Self| number.0 * TO_LONG[powers[at] as usize];
+            let order = padded(0, self).cmp(&padded(1, other));
+            return order.then(powers[0].cmp(&powers[1]));
         }
         let most = powers[0].max(powers[1]);
         let by_digits = if most < u64::MAX.ilog10() {
@@ -154,6 +175,13 @@ impl Place {
             x: Number((cell % width) as u64),
             y: Number((cell / width) as u64),
         }
+    }
+
+    /// The higher, the later in this order. It has twice
+    /// `RANK_BITS`.
+    pub fn rank(self) -> u64 {
+        let [x, y] = [self.x, self.y].map(|it| u64::from(ORDER[it.0 as usize]));
+        x << RANK_BITS | y
     }
 
     pub fn cell(self, width: usize) -> usize {

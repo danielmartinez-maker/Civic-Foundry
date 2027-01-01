@@ -4,6 +4,7 @@
 //! Nothing is kept: clusters follow from where firms are now.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use prism_domain::economy::Sector;
 use prism_world::js_math::clamp01;
@@ -73,26 +74,35 @@ impl Trades {
     /// The other firms of its trade that are of use to a firm, in the order of their numbers, and
     /// how near they are.
     fn near(&self, firm: &Place) -> Vec<(&Place, f64)> {
-        let [column, row] = square_of(firm);
-        let mut near = Vec::new();
-        for row in row.saturating_sub(1)..=row + 1 {
-            for column in column.saturating_sub(1)..=column + 1 {
-                let here = self.squares.get(&(firm.sector, column, row));
-                let here = here.into_iter().flatten();
-                let others = here.filter(|it| it.number != firm.number);
-                let others = others.map(|it| (it, firm.nearness(it)));
-                near.extend(others.filter(|it| it.1 > 0.0));
-            }
-        }
+        let mut near: Vec<_> = self.around(firm).collect();
         // The sum of many numbers depends on their order.
         near.sort_unstable_by_key(|it| it.0.number);
         near
+    }
+
+    /// The same in any order.
+    fn around(&self, firm: &Place) -> impl Iterator<Item = (&Place, f64)> {
+        let firm = *firm;
+        let [column, row] = square_of(&firm);
+        let rows = row.saturating_sub(1)..=row + 1;
+        let squares = rows.flat_map(move |row| {
+            let columns = column.saturating_sub(1)..=column + 1;
+            columns.filter_map(move |column| self.squares.get(&(firm.sector, column, row)))
+        });
+        let others = squares.flatten().filter(move |it| it.number != firm.number);
+        let others = others.map(move |it| (it, firm.nearness(it)));
+        others.filter(|it| it.1 > 0.0)
     }
 
     /// How good the cluster around a firm is, from 0 to 1. The firm itself does not count.
     pub fn strength(&self, firm: &Place) -> f64 {
         if !can_cluster(firm.sector) {
             return 0.0;
+        }
+        // Most have far more than enough around them, and then the order does not matter.
+        let rough: f64 = self.around(firm).map(|it| it.1).sum();
+        if rough > ENOUGH + 0.001 {
+            return 1.0;
         }
         let near = self.near(firm);
         clamp01(near.iter().fold(0.0, |sum, it| sum + it.1) / ENOUGH)
@@ -103,6 +113,117 @@ impl Trades {
         let all = self.squares.values().flatten();
         let strengths = all.map(|it| (it.number, self.strength(it)));
         strengths.filter(|it| it.1 > 0.0).collect()
+    }
+}
+
+/// How good clusters are everywhere on the map, while one firm after another joins them.
+#[derive(Clone, Debug)]
+pub struct Field {
+    trades: Trades,
+    width: usize,
+    height: usize,
+    by_trade: BTreeMap<Sector, Sums>,
+    /// How near a firm is to the cells around it, by row. It is in the middle.
+    around: Arc<Vec<[f64; WIDE]>>,
+}
+
+/// Cells in a row that a firm is of use to.
+const WIDE: usize = 2 * REACH as usize - 1;
+
+/// How near all firms of a trade are to each cell, together.
+#[derive(Clone, Debug)]
+struct Sums {
+    /// Not a number around firms that did not come in the order of their numbers, as the sum depends
+    /// on that.
+    cells: Vec<f64>,
+    last: FirmNumber,
+}
+
+impl Field {
+    pub fn of(trades: Trades, width: usize, height: usize) -> Self {
+        let here = Place {
+            number: FirmNumber::new(1),
+            sector: Sector::Machinery,
+            column: WIDE / 2,
+            row: WIDE / 2,
+        };
+        let around = (0..WIDE).map(|row| {
+            std::array::from_fn(|column| {
+                here.nearness(&Place {
+                    column,
+                    row,
+                    ..here
+                })
+            })
+        });
+        let mut field = Self {
+            trades: Trades::default(),
+            width,
+            height,
+            by_trade: BTreeMap::new(),
+            around: Arc::new(around.collect()),
+        };
+        let mut all: Vec<_> = trades.squares.values().flatten().collect();
+        all.sort_unstable_by_key(|it| it.number);
+        for &place in all {
+            field.count(&place);
+        }
+        field.trades = trades;
+        field
+    }
+
+    pub fn add(&mut self, place: Place) {
+        self.count(&place);
+        self.trades.add(place);
+    }
+
+    fn count(&mut self, place: &Place) {
+        if !can_cluster(place.sector) {
+            return;
+        }
+        let sums = self.by_trade.entry(place.sector).or_insert_with(|| Sums {
+            cells: vec![0.0; self.width * self.height],
+            last: place.number,
+        });
+        let is_last = sums.last <= place.number;
+        sums.last = sums.last.max(place.number);
+        // The part of these cells that is on the map.
+        let first = place.column.saturating_sub(WIDE / 2);
+        let skipped = (WIDE / 2).saturating_sub(place.column);
+        let last = self.width.min(place.column + WIDE / 2 + 1);
+        for (rows, nearness) in self.around.iter().enumerate() {
+            let row = (place.row + rows).checked_sub(WIDE / 2);
+            let Some(row) = row.filter(|&row| row < self.height) else {
+                continue;
+            };
+            let cells = &mut sums.cells[row * self.width..][first..last];
+            for (sum, &nearness) in cells.iter_mut().zip(&nearness[skipped..]) {
+                *sum += if is_last { nearness } else { f64::NAN };
+            }
+        }
+    }
+
+    /// How good the cluster is that a firm would join. See `Trades::strength`.
+    pub fn strength(&self, firm: &Place) -> f64 {
+        let Some(sums) = self.by_trade.get(&firm.sector) else {
+            return 0.0;
+        };
+        let sum = sums.cells[firm.row * self.width + firm.column];
+        if sum.is_nan() {
+            return self.trades.strength(firm);
+        }
+        clamp01(sum / ENOUGH)
+    }
+
+    /// How good the cluster is around a firm that is in it.
+    pub fn strength_for(&self, member: &Place) -> f64 {
+        let sums = self.by_trade.get(&member.sector);
+        let sum = sums.map_or(0.0, |it| it.cells[member.row * self.width + member.column]);
+        // It counts itself there. Most have far more than enough others around them.
+        if sum - 1.0 > ENOUGH + 0.001 {
+            return 1.0;
+        }
+        self.trades.strength(member)
     }
 }
 
@@ -191,6 +312,43 @@ mod tests {
         assert!(of(&[0, 1, 2]) > of(&[0, 1]));
         assert_eq!(of(&[0, 1, 1, 1, 1, 1]), Some(1.0));
         assert_eq!(boost(1.0), 1.0 + GAIN);
+    }
+
+    #[test]
+    fn a_field_knows_the_strength_everywhere() {
+        use prism_world::random::SeededRandom;
+
+        let mut random = SeededRandom::new(3);
+        let sectors = [Sector::Machinery, Sector::SteelMetals, Sector::Retail];
+        for in_order in [true, false] {
+            let mut roll = |below: usize| (random.next_f64() * below as f64) as usize;
+            let mut places: Vec<_> = (1..=60)
+                .map(|number| Place {
+                    row: roll(18),
+                    ..at(2 * number, sectors[roll(3)], roll(40))
+                })
+                .collect();
+            if in_order {
+                places.sort_by_key(|it| it.number);
+            }
+            let mut trades = Trades::of(places[..20].iter().copied());
+            let mut field = Field::of(trades.clone(), 40, 18);
+            for &place in &places[20..] {
+                trades.add(place);
+                field.add(place);
+                for sector in sectors {
+                    let there = Place {
+                        row: roll(18),
+                        ..at(1 + 2 * roll(60) as u64, sector, roll(40))
+                    };
+                    assert_eq!(field.strength(&there), trades.strength(&there));
+                }
+                // They do not count themselves.
+                for member in trades.squares.values().flatten() {
+                    assert_eq!(field.strength_for(member), trades.strength(member));
+                }
+            }
+        }
     }
 
     #[test]
