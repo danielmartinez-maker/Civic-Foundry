@@ -2197,13 +2197,13 @@ def check_new_city() -> None:
         expect(menu).not_to_be_visible()
         starter = game.save()
         assert starter["difficulty"] == "hard", starter.get("difficulty")
-        assert len(starter["roads"]["cells"]) < len(before["roads"]["cells"])
+        assert before["buildings"]["items"] and not starter["buildings"]["items"]
 
         page.locator('[data-do="menu"]').first.click()
         new.click()
         page.locator('#city-menu [data-do="play-valley"]').click()
         assert game.save()["world"]["scenarioId"] == "mountain-valley"
-    with open_game() as game:
+    with open_game(start=None) as game:
         # A level can be picked more than once before the first city starts.
         page = game.page
         for choice in ["hard", "easy"]:
