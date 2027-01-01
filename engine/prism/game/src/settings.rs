@@ -14,7 +14,7 @@ use prism_city::subsidies::Support as Subsidy;
 use prism_domain::advertising::Reach;
 use prism_domain::community::Support;
 use prism_domain::culture::Funding;
-use prism_domain::economy::{ReceivingWindow, Sector, WarehouseAdmission};
+use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::family_allowance::Allowance;
 use prism_domain::flu::Distance;
@@ -161,6 +161,10 @@ pub const SETTINGS: &[Setting] = &[
         |city| city.economy().receiving_window(), City::set_receiving_window,
         "anytime" = ReceivingWindow::Anytime; "early" = ReceivingWindow::Early; "late" = ReceivingWindow::Late;
         says |_| "Freight receiving hours updated.".to_owned()),
+    setting!("freight-dispatch-order", "Freight dispatch priority",
+        |city| city.economy().dispatch_ordering(), City::set_dispatch_ordering,
+        "supplyFirst" = DispatchOrdering::SupplyFirst; "oldestFirst" = DispatchOrdering::OldestFirst; "largestFirst" = DispatchOrdering::LargestFirst;
+        says |_| "Freight dispatch priority updated.".to_owned()),
     setting!("warehouse-admission", "Warehouse receiving capacity",
         |city| city.economy().warehouse_admission(), City::set_warehouse_admission,
         "unrestricted" = WarehouseAdmission::Unrestricted; "shelfSpace" = WarehouseAdmission::ShelfSpace;

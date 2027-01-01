@@ -118,6 +118,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
 
+[Freight dispatch priority](LOG02_FREIGHT_DISPATCH.md) orders the existing Economy request queue before routing; the fleet, cargo and ledger remain authoritative. The report reads only current trucks and waiting orders.
+
 ### Streets and journeys
 
 | What | Owner | More |
