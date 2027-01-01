@@ -9,6 +9,7 @@ pub mod labor;
 pub mod markets;
 pub mod names;
 pub mod orders;
+pub mod sector_books;
 pub mod sectors;
 pub mod stocks;
 pub mod trucks;
@@ -24,13 +25,14 @@ use prism_domain::economy::{
     SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Sector, Stock, Trouble,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
+use prism_domain::sectors::SectorBook;
 use prism_world::drainage::Grid;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::definitions::Definitions;
-use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
+use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked, wear};
 use crate::economy::clusters::{Cluster, Field, Trades};
 use crate::economy::directory::Directory;
 use crate::economy::firms::{
@@ -43,8 +45,9 @@ use crate::economy::labor::{
 use crate::economy::markets::{Markets, Search};
 use crate::economy::names::{FirmNumber, Partner, Place, ShipmentNumber, TruckNumber};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
+use crate::economy::sector_books::{SectorBooks, count_shift};
 use crate::economy::sectors::{Profile, SKILLS};
-use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods};
+use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods, Output};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::ecs::{Shared, Workers as Cores};
 use crate::emission_tax::EmissionRules;
@@ -251,6 +254,7 @@ pub struct Economy {
     employment: Employment,
     ledger: Ledger,
     markets: Markets,
+    books: SectorBooks,
     /// Buildings in use when firms were last settled.
     premises: Shared<HashMap<usize, Premises>>,
     definitions: &'static Definitions,
@@ -311,7 +315,9 @@ impl Economy {
                 return Err(InvalidEconomy);
             }
             let sector = firm.sector();
-            firm.account.get_or_insert_with(|| Account::open(sector));
+            let jobs = firm.job_capacity;
+            firm.account
+                .get_or_insert_with(|| Account::open(sector, jobs));
         }
         let totals = Totals {
             imports: economy.trade.cumulative_imports,
@@ -328,6 +334,8 @@ impl Economy {
             logistics_cost: economy.logistics_cost_total,
             shipments: economy.logistics_shipments,
         };
+        let books =
+            SectorBooks::load(economy.sectors, firms.values()).map_err(|_| InvalidEconomy)?;
         let loaded = Self {
             grid,
             seed,
@@ -342,6 +350,7 @@ impl Economy {
             employment: economy.employment,
             ledger,
             markets: Markets::load(economy.markets).map_err(|_| InvalidEconomy)?,
+            books,
             premises: premises(sites).into(),
             definitions,
             civic_staff,
@@ -455,12 +464,23 @@ impl Economy {
             logistics_shipments: totals.shipments,
             employment: self.employment,
             markets: self.markets.saved(),
+            sectors: self.books.saved(),
         }
     }
 
     /// What goods and work cost now.
     pub fn markets(&self) -> &Markets {
         &self.markets
+    }
+
+    /// What each sector had, got and used between the last two settlements.
+    pub fn sectors(&self) -> &BTreeMap<Sector, SectorBook> {
+        self.books.last()
+    }
+
+    /// The same since the last settlement.
+    pub fn open_books(&self) -> BTreeMap<Sector, SectorBook> {
+        self.books.with(self.firms.iter())
     }
 
     pub fn saved_accounts(&self) -> SavedAccounts {
@@ -641,7 +661,10 @@ impl Economy {
         let mut total = 0;
         for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let due = price(firm.cell) * f64::from(firm.filled_jobs);
-            total += self.ledger.pay_for_water(firm, due);
+            let owed = firm.account.map_or(0, |it| it.debt);
+            let paid = self.ledger.pay_for_water(firm, due);
+            count_bill(&mut self.books, firm, owed, paid);
+            total += paid;
         }
         total
     }
@@ -652,7 +675,10 @@ impl Economy {
         let mut total = 0;
         for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let due = price(firm.cell) * f64::from(firm.filled_jobs);
-            total += self.ledger.pay_for_sewage(firm, due);
+            let owed = firm.account.map_or(0, |it| it.debt);
+            let paid = self.ledger.pay_for_sewage(firm, due);
+            count_bill(&mut self.books, firm, owed, paid);
+            total += paid;
         }
         total
     }
@@ -725,7 +751,12 @@ impl Economy {
         let known = OnceCell::new();
         let workers = || known.get_or_init(|| workers_of(input, around));
         if is_shift {
-            self.firms.iter_mut().for_each(Firm::spoil);
+            for firm in self.firms.iter_mut() {
+                let lost = firm.spoil();
+                if lost > 0.0 {
+                    self.books.of(firm.sector()).lost[Commodity::ConsumerGoods as usize] += lost;
+                }
+            }
         }
         self.find_gateways(around.network, around.road_revision);
         self.move_trucks(tick, around, junctions, unload);
@@ -753,6 +784,7 @@ impl Economy {
             if self.settle_firms(due, tick, input.tax_rate, around) {
                 clusters = None;
             }
+            self.books.close(self.firms.iter());
         }
         if let Some(group) = self.group_due(tick) {
             self.open_firms(input, &workers, around, Some(group));
@@ -864,6 +896,8 @@ impl Economy {
         let sender = shipment.from.firm();
         if let Some(firm) = sender.and_then(|number| self.firms.get_mut(number)) {
             firm.stocks.put(shipment.commodity, shipment.quantity);
+            let flows = self.books.of(firm.sector());
+            flows.came[shipment.commodity as usize] += shipment.quantity;
         }
     }
 
@@ -924,6 +958,7 @@ impl Economy {
                 Partner::Firm(number) => {
                     if let Some(firm) = self.firms.get_mut(number) {
                         firm.stocks.put(commodity, quantity);
+                        self.books.of(firm.sector()).came[commodity as usize] += quantity;
                         firm.book().input_cost += value;
                     }
                 }
@@ -1079,6 +1114,9 @@ impl Economy {
         self.totals.formations += 1;
         if let Some(founder) = self.firms.get_mut(founder) {
             founder.open(sector);
+            let flows = self.books.of(sector);
+            flows.jobs_opened += u64::from(founder.job_capacity);
+            flows.bought += founder.account.map_or(0, |it| it.equipment);
         }
     }
 
@@ -1149,13 +1187,18 @@ impl Economy {
             if values.operating_margin > 0.0 {
                 values.operating_margin *= 1.0 - profit_rate.share_after(settlements);
             }
+            let before = firm.account;
             let verdict = self
                 .ledger
                 .settle(firm, &bought, tax_rate, profit_rate, support);
+            count_settlement(&mut self.books, firm, before);
             firm.judge(&values, tick);
             match verdict {
                 Verdict::Insolvent => firm.close(tick, Trouble::Insolvent),
                 Verdict::Solvent(jobs) if !firm.is_closed() && jobs != firm.job_capacity => {
+                    let flows = self.books.of(firm.sector());
+                    flows.jobs_opened += u64::from(jobs.saturating_sub(firm.job_capacity));
+                    flows.jobs_closed += u64::from(firm.job_capacity.saturating_sub(jobs));
                     firm.job_capacity = jobs;
                     firm.filled_jobs = firm.filled_jobs.min(jobs);
                     firm.vacancies = jobs - firm.filled_jobs;
@@ -1185,9 +1228,6 @@ impl Economy {
 
     /// Ends the business of a closed firm, but for its orders.
     fn wind_up(&mut self, number: FirmNumber, was_open: bool) {
-        if let Some(account) = self.firms.get_mut(number).and_then(|it| it.account.take()) {
-            self.ledger.close(account);
-        }
         let us = Partner::Firm(number);
         let ours = self
             .trucks
@@ -1197,8 +1237,21 @@ impl Economy {
             self.orders.cancel(shipment.order);
         }
         if let Some(firm) = self.firms.get_mut(number) {
+            let flows = self.books.of(firm.sector());
+            for (lost, stock) in flows.lost.iter_mut().zip(firm.stocks.0) {
+                *lost += stock.map_or(0.0, |it| f64::max(0.0, it.on_hand));
+            }
             firm.stocks = Default::default();
             firm.financials = None;
+            if let Some(account) = firm.account.take() {
+                let repaid = account.debt.min(account.cash);
+                flows.repaid += repaid;
+                flows.written_off += account.debt - repaid;
+                flows.paid_out += account.cash - repaid;
+                flows.scrapped += account.equipment;
+                flows.jobs_closed += u64::from(firm.job_capacity);
+                self.ledger.close(account);
+            }
         }
         self.totals.closures += u64::from(was_open);
     }
@@ -1312,6 +1365,7 @@ impl Economy {
             };
             let cluster = clusters::boost(strength) * around.specialties.boost(firm.sector());
             let locality = locality_of(firm.cell, input, around);
+            let had = Commodity::ALL.map(|it| firm.stocks.get(it).on_hand);
             let output = firm.work(&Conditions {
                 utility_ratio: locality.utility_ratio,
                 service_ratio: locality.service_ratio,
@@ -1333,6 +1387,8 @@ impl Economy {
                 industrial: is_manufacturer(firm.kind).then_some(produced),
                 wholesale: firm.trade().produces.map(|_| produced),
                 retail: sales,
+                had,
+                output,
             };
             let sales = sales + output.fees;
             let (filters, emission_tax) = if is_manufacturer(firm.kind) {
@@ -1358,7 +1414,8 @@ impl Economy {
         let made = around.cores.change(&mut open, |_, firm| Some(work(firm)));
         // The order matters for the sums.
         let totals = &mut self.totals;
-        for made in made {
+        for (firm, made) in open.iter().zip(made) {
+            count_shift(self.books.of(firm.sector()), firm, &made.had, &made.output);
             if let Some(units) = made.industrial {
                 totals.industrial_output += units;
             } else if let Some(units) = made.wholesale {
@@ -1746,6 +1803,7 @@ impl Economy {
         let sender = offer.from.firm();
         if let Some(firm) = sender.and_then(|number| self.firms.get_mut(number)) {
             firm.stocks.take(order.commodity, order.quantity);
+            self.books.of(firm.sector()).sent[order.commodity as usize] += order.quantity;
         }
         self.trucks.send(shipment, cells, route.cost, tick);
         self.orders.send(order.number, shipment.number);
@@ -1894,6 +1952,38 @@ struct Made {
     industrial: Option<f64>,
     wholesale: Option<f64>,
     retail: f64,
+    /// What it had of each good before.
+    had: [f64; GOODS],
+    output: Output,
+}
+
+/// Counts a bill that a firm paid between two settlements, with what it owed before.
+fn count_bill(books: &mut SectorBooks, firm: &Firm, owed: i64, paid: i64) {
+    if let Some(account) = firm.account.filter(|_| paid > 0) {
+        let flows = books.of(account.sector);
+        flows.spent += paid;
+        flows.borrowed += account.debt - owed;
+    }
+}
+
+/// Counts what a firm got and paid when it settled, with its account from before.
+fn count_settlement(books: &mut SectorBooks, firm: &Firm, before: Option<Account>) {
+    let (Some(before), Some(after)) = (before, firm.account) else {
+        return;
+    };
+    let lines = &after.last;
+    let flows = books.of(after.sector);
+    let earned = lines.revenue + lines.subsidy;
+    let invested = lines.capex;
+    // Water and sewage were paid and counted before.
+    let paid_before = lines.water + lines.sewage;
+    let spent = earned + lines.stocked - profit(lines) - paid_before;
+    flows.earned += earned;
+    flows.spent += spent + invested;
+    flows.borrowed += i64::max(0, after.debt - before.debt);
+    flows.repaid += i64::max(0, before.debt - after.debt);
+    flows.bought += invested;
+    flows.worn += wear(before.equipment);
 }
 
 fn locality_of(cell: usize, input: &EconomyInput, around: &Surroundings) -> Locality {
@@ -2522,7 +2612,7 @@ mod supplier_index_tests {
         for (n, cell) in [(1, 14), (11, 38)] {
             let firm = firms.get_mut(&FirmNumber::new(n)).unwrap();
             firm.cell = cell;
-            firm.account = Some(Account::open(sector));
+            firm.account = Some(Account::open(sector, firm.job_capacity));
             firm.stocks.put(Commodity::ConsumerGoods, 5.0);
         }
         firms.get_mut(&FirmNumber::new(2)).unwrap().cell = 20;
@@ -2567,6 +2657,7 @@ mod supplier_index_tests {
             definitions: Definitions::stock(),
             employment: Employment::default(),
             markets: Markets::default(),
+            books: SectorBooks::default(),
             ledger: Ledger::default(),
             premises: [14, 20, 38]
                 .into_iter()

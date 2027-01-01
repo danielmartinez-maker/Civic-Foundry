@@ -78,9 +78,9 @@ The next two were part of phase 1. They come here because flows change how much 
 
 ## Phase 7 — SIM-03: Stocks
 
-- [ ] `economy/stocks.rs`: labor, goods, capital and money of each sector with what flowed in and out in the month. An invariant compares them with firms and households.
-- [ ] Wages and prices follow scarcity, slowly and within limits. Compare grown cities for 6,000 ticks; test an interrupted supply and a change of tax.
-- [ ] Panel of sectors with the flows and why they changed.
+- [x] `economy/sector_books.rs`: labor, goods, capital and money of each sector with what flowed in and out between two settlements. Equipment of firms is real and wears out. An invariant compares them with firms and households.
+- [x] Wages and prices follow scarcity, slowly and within limits: they did already, since ECO-08. Compare a grown city for 5,000 ticks; test an interrupted supply and a change of tax.
+- [x] Panel of sectors with the flows and why they changed.
 
 ## Phase 8 — 400,000 people
 

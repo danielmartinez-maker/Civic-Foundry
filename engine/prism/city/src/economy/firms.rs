@@ -220,7 +220,7 @@ impl Firm {
         self.vacancies = self.job_capacity;
         self.stocks.prepare(self.trade());
         self.financials = Some(Financials::default());
-        self.account = Some(Account::open(sector));
+        self.account = Some(Account::open(sector, self.job_capacity));
     }
 
     pub fn is_open(&self) -> bool {

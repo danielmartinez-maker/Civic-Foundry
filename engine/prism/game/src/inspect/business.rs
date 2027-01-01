@@ -1,7 +1,7 @@
 //! The firm in a building.
 
 use prism_city::city::City;
-use prism_city::economy::accounts::{Account, credit_limit, profit};
+use prism_city::economy::accounts::{Account, credit_limit, full_equipment, profit};
 use prism_city::economy::firms::{Firm, is_manufacturer};
 use prism_city::economy::labor::Hiring;
 use prism_city::economy::sectors::{Occupation, Profile};
@@ -139,7 +139,7 @@ fn dollars(cents: i64) -> String {
     format!("${}", fixed(cents as f64 / 100.0, 2))
 }
 
-fn money(firm: &Firm, account: &Account) -> [String; 3] {
+fn money(firm: &Firm, account: &Account) -> [String; 4] {
     let last = &account.last;
     let water = match last.water {
         0 => String::new(),
@@ -159,6 +159,7 @@ fn money(firm: &Firm, account: &Account) -> [String; 3] {
     };
     [
         format!("Sector: {}", sector_name(account.sector)),
+        equipment(firm, account),
         format!(
             "Cash / debt: {} / {} of {} credit",
             dollars(account.cash),
@@ -174,6 +175,21 @@ fn money(firm: &Firm, account: &Account) -> [String; 3] {
             dollars(profit(last))
         ),
     ]
+}
+
+/// What the equipment is worth, and what that does to the work.
+fn equipment(firm: &Firm, account: &Account) -> String {
+    let full = full_equipment(firm.job_capacity, firm.profile());
+    let worth = dollars(account.equipment);
+    if account.equipment >= full {
+        return format!("Equipment: worth {worth}, in good order");
+    }
+    let share = account.equipment as f64 / full as f64;
+    format!(
+        "Equipment: worth {worth}, {}% of what it should be, so {}% of the work gets done. The firm buys new equipment once it has cash",
+        whole(share * 100.0),
+        whole(firm.equipped() * 100.0)
+    )
 }
 
 fn capacity(firm: &Firm) -> String {
