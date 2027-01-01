@@ -3530,7 +3530,7 @@ def check_wages_and_names() -> None:
         expect(page.get_by_test_id("wage-tax")).to_have_value("high")
         expect(page.get_by_test_id("image-campaign")).to_have_value("runs")
         game.step(250)
-        assert game.save()["households"]["books"]["month"]["wageTax"] > 0
+        assert game.save()["residents"]["books"]["month"]["wageTax"] > 0
 
 
 def check_taxis() -> None:
