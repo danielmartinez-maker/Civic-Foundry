@@ -64,7 +64,8 @@ fn household_bankruptcy_has_consequences_without_money_creation() {
     let books = *city.households().books();
     assert_eq!(books.month.bankruptcies, 1);
     assert!(books.month.written_off >= 90_000_000);
-    let lost = books.month.homes - books.month.written_off;
+    // Banks pay savers in the same month.
+    let lost = books.month.homes - books.month.written_off - books.month.interest;
     assert_eq!(books.balance(Party::Banks), banks + lost);
     assert_eq!(books.sum(), 0);
     let wealth = city.households().wealth();

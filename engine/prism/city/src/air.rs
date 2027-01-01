@@ -140,6 +140,11 @@ impl Layer {
     pub fn add(&mut self, cell: usize, amount: f64) {
         self.0[cell] += round(amount * EMITTED * GRAIN as f64) as u64;
     }
+
+    #[cfg(test)]
+    pub fn total(&self) -> u64 {
+        self.0.iter().sum()
+    }
 }
 
 /// All of it as if it came from one kind of source.

@@ -116,7 +116,6 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::air::Dirt;
     use crate::city::CityError;
 
     fn after(months: usize, mut it: ElectricCars) -> ElectricCars {
@@ -166,17 +165,8 @@ mod tests {
             city.traffic.jam(60.0);
             pass(city, 1);
         }
-        let of_traffic = |city: &City| {
-            let cells = 0..city.world.terrain().grid.len();
-            let in_cell = |it| {
-                let parts = city.air().sources(it).into_iter();
-                let traffic = parts.filter(|part| part.0 == Dirt::Traffic);
-                city.air().index(it) * traffic.map(|part| part.1).sum::<f64>()
-            };
-            cells.map(in_cell).sum::<f64>()
-        };
-        assert!(of_traffic(&usual) > 0.0);
-        assert!(of_traffic(&city) < of_traffic(&usual));
+        assert!(usual.traffic_dirt() > 0);
+        assert!(city.traffic_dirt() < usual.traffic_dirt());
         let carbon = |city: &City| {
             serde_json::to_value(city.saved()).unwrap()["carbon"]["traffic"]
                 .as_f64()
