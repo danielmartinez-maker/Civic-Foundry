@@ -6,7 +6,7 @@ use std::sync::Arc;
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, used_lots};
-use crate::coverage::schooling;
+use crate::coverage::{Served, schooling};
 use crate::economy::names::FirmNumber;
 use crate::economy::names::Place;
 use crate::homes::Address;
@@ -336,17 +336,18 @@ impl City {
         let wants: Vec<_> = sites.iter().map(at).collect();
         let to_school = self.school_attendance.way_to_school();
         let kind = ServiceKind::ElementarySchool;
+        let places = Served::of(&self.cores, &self.streets(), &sites);
         let schools = schooling(
             &self.cores,
             self.streets(),
             &self.services,
             kind,
-            &sites,
+            &places,
             &wants,
             to_school,
         );
         let mut runs = schools.runs;
-        runs.extend(self.high_schools(&sites).runs);
+        runs.extend(self.high_schools(&places).runs);
         runs
     }
 

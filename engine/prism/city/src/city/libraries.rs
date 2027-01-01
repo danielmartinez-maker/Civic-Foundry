@@ -25,6 +25,27 @@ pub struct Leisure {
     pub surroundings: Surroundings,
 }
 
+/// The part of `Leisure` that depends on where people live.
+struct Ways {
+    parks: ParkAccess,
+    libraries: LibraryAccess,
+    heritage: HeritageAccess,
+    nearness: Usual,
+}
+
+impl Ways {
+    fn with(self, around: Around, surroundings: Surroundings) -> Leisure {
+        Leisure {
+            parks: self.parks,
+            libraries: self.libraries,
+            heritage: self.heritage,
+            nearness: self.nearness,
+            around,
+            surroundings,
+        }
+    }
+}
+
 impl City {
     pub fn libraries(&self) -> &Libraries {
         &self.libraries
@@ -38,13 +59,25 @@ impl City {
 
     /// Who has which parks, libraries and protected buildings nearby now.
     pub fn leisure(&self) -> Leisure {
-        Leisure {
+        let (surroundings, (around, ways)) = self.cores.both(
+            || self.surroundings(),
+            || (self.around(), self.ways_to_leisure()),
+        );
+        ways.with(around, surroundings)
+    }
+
+    /// The same after people moved, and nothing else changed.
+    pub(super) fn leisure_after_moves(&self, before: Leisure) -> Leisure {
+        let ways = self.ways_to_leisure();
+        ways.with(before.around, before.surroundings)
+    }
+
+    fn ways_to_leisure(&self) -> Ways {
+        Ways {
             parks: self.park_access(),
             libraries: self.library_access(),
             heritage: self.heritage_access(),
             nearness: self.usual_nearness(),
-            around: self.around(),
-            surroundings: self.surroundings(),
         }
     }
 
