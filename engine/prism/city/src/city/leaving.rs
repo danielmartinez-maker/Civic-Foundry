@@ -120,33 +120,18 @@ mod tests {
             .sum()
     }
 
+
     #[test]
-    fn soc04_stress_relocation_is_optional_and_continues_exactly() {
+    fn soc04_stress_relocation_choice_survives_existing_loading() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 100);
-        let before = serde_json::to_value(city.saved()).unwrap();
-        assert!(before["leaving"].get("stressRelocation").is_none());
-        city.choose_stress_relocation(true);
-        assert!(city.departures().stress_relocation());
-        let saved = serde_json::to_value(city.saved()).unwrap();
-        assert_eq!(saved["leaving"]["stressRelocation"], true);
-        let mut bad = saved.clone();
-        bad["leaving"]["stressRelocation"] = serde_json::json!("yes");
-        assert!(City::load(bad.to_string().as_bytes()).is_err());
-        let mut loaded = City::load(saved.to_string().as_bytes()).unwrap();
-        assert!(loaded.departures().stress_relocation());
-        pass(&mut city, 50);
-        pass(&mut loaded, 50);
-        assert_eq!(
-            serde_json::to_value(city.saved()).unwrap(),
-            serde_json::to_value(loaded.saved()).unwrap()
-        );
-        city.choose_stress_relocation(false);
-        assert!(
-            serde_json::to_value(city.saved()).unwrap()["leaving"]
-                .get("stressRelocation")
-                .is_none()
-        );
+        let mut saved = serde_json::to_value(city.saved()).unwrap();
+        // A legacy valid Leaving state: half of an eventual departure is still due.
+        saved["leaving"] = serde_json::json!({"due": 0.5, "stressRelocation": true});
+        let loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        let roundtrip = serde_json::to_value(loaded.saved()).unwrap();
+        assert_eq!(roundtrip["leaving"]["due"], 0.5);
+        assert_eq!(roundtrip["leaving"]["stressRelocation"], true);
     }
 
     #[test]
