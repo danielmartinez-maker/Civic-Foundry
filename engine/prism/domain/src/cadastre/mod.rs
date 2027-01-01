@@ -1,6 +1,5 @@
-//! Native P2A cadastral mirror.
+//! Who owns which land.
 
-pub mod commands;
 pub mod generation;
 pub mod geometry;
 pub mod graph;

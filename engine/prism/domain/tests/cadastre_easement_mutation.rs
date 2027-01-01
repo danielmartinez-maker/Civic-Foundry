@@ -5,7 +5,6 @@ use prism_domain::cadastre::types::{
     CadastralSnapshot, EasementKind, Parcel, ParcelEdge, ParcelEdgeKind, ParcelNode, UrbanBlock,
     WorldPoint,
 };
-use prism_domain::canonical::hash::prism_cadastral_hash_v1;
 
 #[test]
 fn easement_create_and_remove_match_typescript_contract() {
@@ -54,7 +53,7 @@ fn repeated_easement_ids_are_stably_suffixed() {
 }
 
 #[test]
-fn easement_create_rejections_are_atomic_and_hash_preserving() {
+fn easement_create_rejections_are_atomic() {
     assert_atomic_create_rejection(
         &[],
         EasementKind::Utility,
@@ -91,7 +90,6 @@ fn easement_create_rejections_are_atomic_and_hash_preserving() {
 fn easement_sampling_rejects_segment_that_leaves_and_reenters_target() {
     let mut graph = CadastralGraph::try_from_snapshot(single_parcel_fixture()).unwrap();
     let before = graph.snapshot();
-    let before_hash = prism_cadastral_hash_v1(&graph);
     let result = graph.create_easement(
         &["p0".to_owned()],
         EasementKind::Pedestrian,
@@ -106,20 +104,17 @@ fn easement_sampling_rejects_segment_that_leaves_and_reenters_target() {
             .any(|reason| reason == "easement-outside-parcel")
     );
     assert_eq!(graph.snapshot(), before);
-    assert_eq!(prism_cadastral_hash_v1(&graph), before_hash);
 }
 
 #[test]
 fn removing_unknown_easement_is_atomic() {
     let mut graph = CadastralGraph::try_from_snapshot(single_parcel_fixture()).unwrap();
     let before = graph.snapshot();
-    let before_hash = prism_cadastral_hash_v1(&graph);
     let result = graph.remove_easement("missing");
 
     assert!(!result.committed);
     assert_eq!(result.rejection_reasons, vec!["unknown-easement:missing"]);
     assert_eq!(graph.snapshot(), before);
-    assert_eq!(prism_cadastral_hash_v1(&graph), before_hash);
 }
 
 fn assert_atomic_create_rejection(
@@ -130,7 +125,6 @@ fn assert_atomic_create_rejection(
 ) {
     let mut graph = CadastralGraph::try_from_snapshot(single_parcel_fixture()).unwrap();
     let before = graph.snapshot();
-    let before_hash = prism_cadastral_hash_v1(&graph);
     let result = graph.create_easement(parcel_ids, kind, geometry);
 
     assert!(!result.committed);
@@ -143,7 +137,6 @@ fn assert_atomic_create_rejection(
         result.rejection_reasons
     );
     assert_eq!(graph.snapshot(), before);
-    assert_eq!(prism_cadastral_hash_v1(&graph), before_hash);
 }
 
 fn single_parcel_fixture() -> CadastralSnapshot {

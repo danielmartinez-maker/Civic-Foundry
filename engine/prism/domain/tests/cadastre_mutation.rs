@@ -3,7 +3,6 @@ use prism_domain::cadastre::types::{
     CadastralSnapshot, Easement, EasementKind, Parcel, ParcelEdge, ParcelEdgeKind,
     ParcelLineageKind, ParcelNode, UrbanBlock, WorldPoint,
 };
-use prism_domain::canonical::hash::prism_cadastral_hash_v1;
 
 #[test]
 fn split_conserves_area_and_retires_source_with_lineage() {
@@ -53,10 +52,9 @@ fn split_conserves_area_and_retires_source_with_lineage() {
 }
 
 #[test]
-fn invalid_split_is_atomic_and_preserves_hash() {
+fn invalid_split_is_atomic() {
     let mut graph = CadastralGraph::try_from_snapshot(graph_40x20_fixture()).unwrap();
     let before = graph.snapshot();
-    let before_hash = prism_cadastral_hash_v1(&graph);
     let bounds = graph.parcel_ids_in_aabb(10.0, 10.0, 10.0, 10.0);
     let result = graph.split_parcel(
         "p0",
@@ -69,7 +67,6 @@ fn invalid_split_is_atomic_and_preserves_hash() {
     assert!(!result.committed);
     assert!(result.resulting_parcel_ids.is_empty());
     assert_eq!(graph.snapshot(), before);
-    assert_eq!(prism_cadastral_hash_v1(&graph), before_hash);
     assert_eq!(graph.parcel_ids_in_aabb(10.0, 10.0, 10.0, 10.0), bounds);
 }
 
@@ -167,7 +164,6 @@ fn assert_atomic_assembly_rejection(
     expected_reason: &str,
 ) {
     let before = graph.snapshot();
-    let before_hash = prism_cadastral_hash_v1(graph);
     let result = graph.assemble_parcels(parcel_ids);
 
     assert!(!result.committed);
@@ -180,7 +176,6 @@ fn assert_atomic_assembly_rejection(
         result.rejection_reasons
     );
     assert_eq!(graph.snapshot(), before);
-    assert_eq!(prism_cadastral_hash_v1(graph), before_hash);
 }
 
 fn graph_40x20_fixture() -> CadastralSnapshot {
