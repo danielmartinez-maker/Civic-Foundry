@@ -578,13 +578,28 @@ mod tests {
         let base = city.save_file().unwrap();
 
         for (cap, extension, boarded) in [(0, 0, 0.0), (5, 0, 0.0), (10, 8, 7.0)] {
-            let mut city = City::load(&base).unwrap();
-            assert!(city.set_connection_hold(second, cap).is_ok());
+            // Use the existing format-2 loader so this test compiles and runs
+            // even before the new policy API exists. The old engine silently
+            // ignores the proposed field and misses the real connection.
+            let mut configured: serde_json::Value = serde_json::from_slice(&base).unwrap();
+            if cap > 0 {
+                let lines = configured["transit"]["network"]["lines"]
+                    .as_array_mut()
+                    .unwrap();
+                let selected = lines
+                    .iter_mut()
+                    .find(|line| line["id"] == second.to_string())
+                    .unwrap();
+                selected["connectionHoldTicks"] = serde_json::json!(cap);
+            }
+            let mut city = City::load(&serde_json::to_vec(&configured).unwrap()).unwrap();
             city.set_line_service(second, service(6.0, true));
             run(&mut city, 1);
             let schedule = &city.transit().lines()[&second].schedule;
-            assert_eq!(schedule.connection_hold_ticks, extension);
-            assert_eq!(schedule.hold_ticks, extension);
+            assert_eq!(
+                schedule.hold_ticks, extension,
+                "actual hold for selected {cap}-tick cap"
+            );
             let stopped = city
                 .transit()
                 .vehicles()
@@ -605,7 +620,7 @@ mod tests {
             run(&mut restored, 25);
             assert_eq!(city.save_file(), restored.save_file());
             let second_line = &city.transit().lines()[&second];
-            assert_eq!(second_line.schedule.connection_hold_ticks, extension);
+            assert_eq!(second_line.schedule.hold_ticks, extension);
             assert_eq!(second_line.ledger.boardings, boarded);
             assert_eq!(second_line.ledger.fare_revenue, boarded * 3.0);
             assert_eq!(travelers(&city), 7.0, "no riders disappear");
@@ -623,22 +638,30 @@ mod tests {
     }
 
     #[test]
-    fn timed_metro_connection_refuses_invalid_caps_and_surface_modes() {
-        let (mut city, stops) = town(StopKind::SurfaceStop, 2);
-        let bus = line(&mut city, TransitMode::Bus, &stops);
-        let before = city.save_file().unwrap();
-        assert!(city.set_connection_hold(bus, 10).is_err());
-        assert!(city.set_connection_hold(bus, 7).is_err());
-        assert_eq!(city.save_file().unwrap(), before);
-        let (mut city, stops) = town(StopKind::MetroStation, 2);
-        let metro = line(&mut city, TransitMode::Metro, &stops);
-        let before = city.save_file().unwrap();
-        assert!(city.set_connection_hold(metro, 7).is_err());
-        assert_eq!(city.save_file().unwrap(), before);
-        assert!(city.set_connection_hold(metro, 20).is_ok());
-        assert_eq!(city.transit().lines()[&metro].connection_hold_ticks, 20);
-        assert!(city.set_connection_hold(metro, 0).is_ok());
-        assert_eq!(city.save_file().unwrap(), before);
+    fn timed_metro_connection_save_refuses_invalid_caps_and_surface_modes() {
+        for (kind, mode, cap) in [
+            (StopKind::SurfaceStop, TransitMode::Bus, 10),
+            (StopKind::MetroStation, TransitMode::Metro, 7),
+        ] {
+            let (mut city, stops) = town(kind, 2);
+            let number = line(&mut city, mode, &stops);
+            let before = city.save_file().unwrap();
+            let mut configured: serde_json::Value = serde_json::from_slice(&before).unwrap();
+            let lines = configured["transit"]["network"]["lines"]
+                .as_array_mut()
+                .unwrap();
+            let selected = lines
+                .iter_mut()
+                .find(|line| line["id"] == number.to_string())
+                .unwrap();
+            selected["connectionHoldTicks"] = serde_json::json!(cap);
+            assert_eq!(
+                City::load(&serde_json::to_vec(&configured).unwrap()).err(),
+                Some(super::super::CityError::Damaged("transit")),
+                "invalid {mode:?} connection hold {cap} must not be ignored"
+            );
+            assert_eq!(city.save_file().unwrap(), before);
+        }
     }
 
     #[test]
