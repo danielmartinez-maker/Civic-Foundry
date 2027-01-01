@@ -92,6 +92,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+| What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md) |

@@ -256,6 +256,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
+- Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).

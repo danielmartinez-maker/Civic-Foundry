@@ -9,7 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::ecs::Workers;
-use crate::homes::{Address, BANDS, Band, BandProfile, Home, Market, Offer, Tenure};
+use crate::homes::{Address, BANDS, Band, BandProfile, Home, Market, Offer, TASTES, Taste, Tenure};
 use crate::households::Households;
 use crate::people::{Household, MOST_MEMBERS, Place};
 
@@ -40,10 +40,10 @@ struct Vacancies<'a> {
     market: &'a Market,
     /// In the order of the offers.
     free: Vec<f64>,
-    /// By band, wanted tenure and size of a household: no offer that comes before this one
+    /// By taste, band, wanted tenure and size of a household: no offer that comes before this one
     /// in the ranking has room for it. Rounds would have to look at each full home for each
     /// household without this.
-    first: [[[usize; MOST_MEMBERS + 1]; 2]; 3],
+    first: [[[[usize; MOST_MEMBERS + 1]; 2]; 3]; TASTES.len()],
 }
 
 impl<'a> Vacancies<'a> {
@@ -57,7 +57,7 @@ impl<'a> Vacancies<'a> {
         Self {
             market,
             free,
-            first: [[[0; MOST_MEMBERS + 1]; 2]; 3],
+            first: [[[[0; MOST_MEMBERS + 1]; 2]; 3]; TASTES.len()],
         }
     }
 
@@ -65,12 +65,12 @@ impl<'a> Vacancies<'a> {
     /// can get.
     fn best(
         &mut self,
-        (band, wanted, size): (Band, Tenure, usize),
+        (band, wanted, taste, size): (Band, Tenure, Taste, usize),
         is_worth: impl Fn(f64) -> bool,
         can_get: impl Fn(&Offer) -> bool,
     ) -> Option<usize> {
-        let ranked = self.market.ranked(band, wanted);
-        let first = &mut self.first[band as usize][wanted as usize][size];
+        let ranked = self.market.ranked(band, wanted, taste);
+        let first = &mut self.first[taste as usize][band as usize][wanted as usize][size];
         let has_room = |at: usize| self.free[at] >= size as f64;
         while ranked.get(*first).is_some_and(|&(_, at)| !has_room(at)) {
             *first += 1;
@@ -88,14 +88,17 @@ impl<'a> Vacancies<'a> {
 
     fn leave(&mut self, at: usize, people: f64) {
         self.free[at] += people;
-        for (band, by_tenure) in BANDS.into_iter().zip(&mut self.first) {
-            for (wanted, by_size) in [Tenure::Renter, Tenure::Owner].into_iter().zip(by_tenure) {
-                let Some(rank) = self.market.rank_of(at, band, wanted) else {
-                    continue;
-                };
-                for (size, first) in by_size.iter_mut().enumerate() {
-                    if self.free[at] >= size as f64 {
-                        *first = rank.min(*first);
+        for (taste, by_band) in TASTES.into_iter().zip(&mut self.first) {
+            for (band, by_tenure) in BANDS.into_iter().zip(by_band) {
+                for (wanted, by_size) in [Tenure::Renter, Tenure::Owner].into_iter().zip(by_tenure)
+                {
+                    let Some(rank) = self.market.rank_of(at, band, wanted, taste) else {
+                        continue;
+                    };
+                    for (size, first) in by_size.iter_mut().enumerate() {
+                        if self.free[at] >= size as f64 {
+                            *first = rank.min(*first);
+                        }
                     }
                 }
             }
@@ -106,7 +109,7 @@ impl<'a> Vacancies<'a> {
     fn largest(&mut self, band: Band) -> usize {
         let sizes = (1..=MOST_MEMBERS).rev();
         let mut sizes = sizes.skip_while(|&size| {
-            let who = (band, Tenure::Renter, size);
+            let who = (band, Tenure::Renter, Taste::None, size);
             self.best(who, |_| true, |_| true).is_none()
         });
         sizes.next().unwrap_or(0)
@@ -550,7 +553,7 @@ fn leaving(households: &Households, market: &Market) -> Vec<u32> {
                     matches!(it.place, Place::Searching { lost: Some(_) }) as u8,
                     0.0,
                 ),
-                Some(home) => (2, score_of(&home, market)),
+                Some(home) => (2, score_of(&home, it.taste(), market)),
             };
             (has_home, score, Reverse(it.number))
         })
@@ -562,10 +565,15 @@ fn leaving(households: &Households, market: &Market) -> Vec<u32> {
     leaving.into_iter().map(|(.., number)| number.0).collect()
 }
 
+/// What a household looks for, and how many people it has.
+fn wishes(it: &Household) -> (Band, Tenure, Taste, usize) {
+    (it.band, it.tenure, it.taste(), it.members.len())
+}
+
 /// How well people like their home.
-fn score_of(home: &Home, market: &Market) -> f64 {
+fn score_of(home: &Home, taste: Taste, market: &Market) -> f64 {
     let offer = market.offer(home.address, home.tenure);
-    offer.map_or(0.0, |it| it.score(home.band, home.tenure))
+    offer.map_or(0.0, |it| it.score(home.band, home.tenure, taste))
 }
 
 /// Gives households without a home the best that is free. Those who lost theirs choose
@@ -586,7 +594,7 @@ fn place(households: &mut Households, vacancies: &mut Vacancies, round: &mut Rou
         let Some(household) = households.at(at) else {
             continue;
         };
-        let who = (household.band, household.tenure, household.members.len());
+        let who = wishes(household);
         let found = vacancies.best(who, |_| true, |offer| can_get(household, offer));
         let Some(found) = found else {
             round.failed += household.size();
@@ -615,7 +623,7 @@ fn welcome(households: &mut Households, vacancies: &mut Vacancies, tick: u64) {
         let Some(mut household) = households.next_newcomer(room, tick) else {
             return;
         };
-        let who = (household.band, household.tenure, household.members.len());
+        let who = wishes(&household);
         let Some(found) = vacancies.best(who, |_| true, |_| true) else {
             return;
         };
@@ -638,14 +646,15 @@ fn flee_costs(
     let market = vacancies.market;
     let mut moved = vec![false; households.entries()];
     for (at, moved) in moved.iter_mut().enumerate().take(settled) {
-        let Some(home) = households.at(at).and_then(|it| it.home()) else {
+        let household = households.at(at);
+        let Some((home, taste)) = household.and_then(|it| Some((it.home()?, it.taste()))) else {
             continue;
         };
         let Some(offer) = market.offer(home.address, home.tenure) else {
             continue;
         };
         if offer.burden(home.band) > 2.0 * BandProfile::of(home.band).fair_burden {
-            let score = offer.score(home.band, home.tenure);
+            let score = offer.score(home.band, home.tenure, taste);
             *moved = move_to_better(
                 households,
                 at,
@@ -672,7 +681,7 @@ fn move_by_choice(
     let mut unhappy: Vec<_> = households
         .enumerate()
         .filter(|&(at, _)| !moved[at])
-        .filter_map(|(at, it)| Some((score_of(&it.home()?, market), at)))
+        .filter_map(|(at, it)| Some((score_of(&it.home()?, it.taste(), market), at)))
         .collect();
     unhappy.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut budget = budget;
@@ -698,7 +707,7 @@ fn move_to_better(
     let Some(household) = households.at(at) else {
         return false;
     };
-    let who = (household.band, household.tenure, household.members.len());
+    let who = wishes(household);
     let Place::Home(from) = household.place else {
         return false;
     };
@@ -838,6 +847,8 @@ mod tests {
             service_quality: 0.8,
             neighborhood_quality: 0.7,
             utility_ratio: 1.0,
+            schools: None,
+            clinics: None,
         };
         let quotes = homes.iter().map(|&(cell, asking_rent)| {
             let quote = Quote {
@@ -1082,7 +1093,7 @@ mod tests {
                 without += usize::from(got[at].is_none());
                 let score = |home: &Home| {
                     let offer = market.offer(home.address, home.tenure).unwrap();
-                    offer.score(who.band, who.tenure)
+                    offer.score(who.band, who.tenure, who.taste())
                 };
                 let own = got[at].as_ref().map_or(f64::MIN, score);
                 let later = wanted[at..].iter().zip(&got[at..]);
@@ -1096,5 +1107,102 @@ mod tests {
             }
         }
         assert!(without > 50 && compared > 500, "{without} {compared}");
+    }
+
+    /// Two buildings that cost the same. A school reaches only the first, and a clinic only
+    /// the second.
+    fn schools_or_clinics() -> Market {
+        let definition = crate::definitions::Definitions::stock()
+            .building("residential_apartment")
+            .expect("a kind");
+        let homes = [(1, 1.0), (2, 0.0)].map(|(cell, schools)| {
+            let quality = LivingQuality {
+                person_accessibility: 0.5,
+                service_quality: 0.5,
+                neighborhood_quality: 0.5,
+                utility_ratio: 1.0,
+                schools: Some(schools),
+                clinics: Some(1.0 - schools),
+            };
+            let quote = Quote {
+                cell,
+                asking_rent: 300.0,
+                most_rent: None,
+                quality,
+            };
+            (Address::new(cell, 100), definition, quote)
+        });
+        Market::new(0.05, homes.to_vec()).expect("a market")
+    }
+
+    #[test]
+    fn families_move_to_schools_and_old_people_to_clinics() {
+        for (ages, cell) in [(vec![35, 34, 8], 1), (vec![72, 70], 2), (vec![70], 2)] {
+            let market = schools_or_clinics();
+            let mut households = Households::new(9);
+            let number = households.add_household(None, &ages);
+            Residents::default().settle(&mut households, &market, Moves::Forced, 50);
+            let home = households.find(number).unwrap().home().unwrap();
+            assert_eq!(home.address.cell, cell, "{ages:?}");
+        }
+        // Everyone else thinks that both are as good.
+        for offer in schools_or_clinics().offers() {
+            let score = |taste| offer.score(Band::Middle, offer.tenure, taste);
+            let usual = score(Taste::None);
+            assert_eq!(score(Taste::Jobs), usual);
+            let schools = score(Taste::Schools) - usual;
+            assert!((schools + score(Taste::Clinics) - usual).abs() < 1e-12);
+            assert!((schools.abs() - 0.1).abs() < 1e-12);
+        }
+    }
+
+    /// People who have what they want stay, and the others move by choice.
+    #[test]
+    fn a_family_without_a_school_moves_by_choice() {
+        let market = schools_or_clinics();
+        for (cell, ages, moves) in [
+            (2, vec![35, 34, 8], true),
+            (1, vec![35, 34, 8], false),
+            (2, vec![72, 70], false),
+            (2, vec![40], false),
+        ] {
+            let mut households = Households::new(9);
+            let number =
+                households.add_household(Some(home(cell, Band::Lower, Tenure::Renter)), &ages);
+            Residents::default().settle(&mut households, &market, Moves::Free, 50);
+            let home = households.find(number).unwrap().home().unwrap();
+            assert_eq!(home.address.cell != cell, moves, "{cell} {ages:?}");
+        }
+    }
+
+    #[test]
+    fn a_loaded_city_knows_whom_its_homes_suit() {
+        let mut city = crate::city::City::living().ok().unwrap();
+        for _ in 0..300 {
+            city.step().unwrap();
+        }
+        let known = |offer: &Offer| TASTES.map(|taste| offer.liking(taste));
+        let all = |city: &crate::city::City| -> Vec<_> {
+            city.market().offers().iter().map(known).collect()
+        };
+        assert!(
+            all(&city)
+                .iter()
+                .any(|it| it[Taste::Clinics as usize] != 0.5)
+        );
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        let load = |save: &serde_json::Value| {
+            crate::city::City::load(save.to_string().as_bytes())
+                .ok()
+                .unwrap()
+        };
+        assert_eq!(all(&load(&save)), all(&city));
+        // Older saves do not say it, and then all are in the middle until homes are priced.
+        for home in save["homePrices"]["buildings"].as_array_mut().unwrap() {
+            let home = home.as_object_mut().unwrap();
+            assert!(home.remove("schools").is_some() && home.remove("clinics").is_some());
+        }
+        let old = all(&load(&save));
+        assert!(old.iter().all(|it| it[1] == 0.5 && it[2] == 0.5));
     }
 }

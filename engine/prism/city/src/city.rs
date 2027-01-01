@@ -2294,6 +2294,7 @@ impl City {
                 .market_rent_multiplier;
             let address = Address::new(site.cell, width);
             let premium = self.property.home_market.rent_premium(address);
+            let access = self.access.get(&site.cell);
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
@@ -2303,6 +2304,8 @@ impl City {
                     service_quality: lot.service_quality,
                     neighborhood_quality: lot.neighborhood_quality,
                     utility_ratio: lot.utility_ratio,
+                    schools: access.map(|it| it.education),
+                    clinics: access.map(|it| it.healthcare),
                 },
             };
             Some((address, site.definition, quote))
