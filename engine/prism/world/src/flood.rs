@@ -77,6 +77,49 @@ pub(crate) fn run_in_order(
     input: FloodInput<'_>,
     order: &[u32],
 ) -> Result<FloodResult, FloodError> {
+    route_storm(storm, input, order, None)
+}
+
+/// What passes the inlet and outlet over one storm, before any basin drawdown.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct DetentionFlow {
+    pub inflow_m3: f64,
+    pub captured_m3: f64,
+    pub bypass_m3: f64,
+    pub outlet_m3: f64,
+}
+
+struct DetentionRun {
+    cell: usize,
+    outlet: usize,
+    capacity_m3: f64,
+    flow: DetentionFlow,
+}
+
+pub(crate) fn run_detention_in_order(
+    storm: Storm,
+    input: FloodInput<'_>,
+    order: &[u32],
+    cell: usize,
+    outlet: usize,
+    capacity_m3: f64,
+) -> Result<(FloodResult, DetentionFlow), FloodError> {
+    let mut detention = DetentionRun {
+        cell,
+        outlet,
+        capacity_m3,
+        flow: DetentionFlow::default(),
+    };
+    let result = route_storm(storm, input, order, Some(&mut detention))?;
+    Ok((result, detention.flow))
+}
+
+fn route_storm(
+    storm: Storm,
+    input: FloodInput<'_>,
+    order: &[u32],
+    detention: Option<&mut DetentionRun>,
+) -> Result<FloodResult, FloodError> {
     validate_storm(storm)?;
     let count = validate_dimensions(input)?;
     let cell_area = input.meters_per_cell * input.meters_per_cell;
@@ -107,6 +150,7 @@ pub(crate) fn run_in_order(
         &volume,
         &mut depth_meters,
         &mut totals,
+        detention,
     )?;
 
     let accounted = totals.infiltration + totals.retained + totals.overbank + totals.exported;
@@ -179,11 +223,27 @@ fn route(
     local_runoff: &[f64],
     depth_meters: &mut [f64],
     totals: &mut FloodTotals,
+    mut detention: Option<&mut DetentionRun>,
 ) -> Result<(), FloodError> {
     let mut incoming = vec![0.0; local_runoff.len()];
     for &index in order {
         let index = index as usize;
-        let volume = local_runoff[index] + incoming[index];
+        let mut volume = local_runoff[index] + incoming[index];
+        if let Some(site) = detention.as_deref_mut() {
+            if index == site.cell {
+                let captured_m3 = min(volume, site.capacity_m3);
+                site.flow.inflow_m3 = volume;
+                site.flow.captured_m3 = captured_m3;
+                volume -= captured_m3;
+                site.flow.bypass_m3 = volume;
+                if captured_m3 > 0.0 {
+                    totals.retained += captured_m3;
+                }
+            }
+            if index == site.outlet {
+                site.flow.outlet_m3 = volume;
+            }
+        }
         // A NaN volume continues.
         if volume <= 0.0 {
             continue;
@@ -250,6 +310,55 @@ mod tests {
         assert_eq!(result.totals.overbank, 8.0);
         assert_eq!(result.totals.exported, 9.0);
         assert_eq!(result.depth_meters, [0.0, 0.08, 0.0]);
+    }
+
+    #[test]
+    fn detention_captures_upstream_water_and_routes_the_remainder() {
+        let input = strip(&DRAINS_RIGHT, &[f64::NAN; 3]);
+        let order = downstream_order(input.receiver).unwrap();
+        let (result, reading) = run_detention_in_order(STORM, input, &order, 1, 2, 10.0).unwrap();
+        assert_eq!(reading.inflow_m3, 18.0);
+        assert_eq!(reading.captured_m3, 10.0);
+        assert_eq!(reading.bypass_m3, 8.0);
+        assert_eq!(reading.outlet_m3, 17.0);
+        assert_eq!(result.totals.retained, 10.0);
+        assert_eq!(result.totals.exported, 17.0);
+        assert_eq!(result.totals.balance_error, 0.0);
+        assert_eq!(result.totals.infiltration, 0.0);
+    }
+
+    #[test]
+    fn detention_unloads_downstream_channel_without_double_counting() {
+        let input = strip(&DRAINS_RIGHT, &[f64::NAN, f64::NAN, 20.0]);
+        let order = downstream_order(input.receiver).unwrap();
+        let baseline = run(STORM, input).unwrap();
+        let (zero, _) = run_detention_in_order(STORM, input, &order, 1, 2, 0.0).unwrap();
+        assert_eq!(baseline, zero);
+        let (result, reading) = run_detention_in_order(STORM, input, &order, 1, 2, 40.0).unwrap();
+        assert_eq!(reading.captured_m3, 18.0);
+        assert_eq!(reading.bypass_m3, 0.0);
+        assert_eq!(reading.outlet_m3, 9.0);
+        assert_eq!(baseline.totals.overbank, 7.0);
+        assert_eq!(result.totals.overbank, 0.0);
+        assert_eq!(result.totals.retained, 27.0);
+        assert_eq!(result.totals.balance_error, 0.0);
+    }
+
+    #[test]
+    fn detention_at_the_outlet_measures_only_water_past_the_inlet() {
+        let input = strip(&DRAINS_RIGHT, &[f64::NAN; 3]);
+        let order = downstream_order(input.receiver).unwrap();
+        let (result, reading) = run_detention_in_order(STORM, input, &order, 2, 2, 8.0).unwrap();
+        assert_eq!(reading.inflow_m3, 27.0);
+        assert_eq!(reading.outlet_m3, 19.0);
+        assert_eq!(result.totals.exported, 19.0);
+        let dry = Storm {
+            rainfall_mm: 0.0,
+            ..STORM
+        };
+        let (result, reading) = run_detention_in_order(dry, input, &order, 2, 2, 8.0).unwrap();
+        assert_eq!(reading, DetentionFlow::default());
+        assert_eq!(result, run(dry, input).unwrap());
     }
 
     #[test]

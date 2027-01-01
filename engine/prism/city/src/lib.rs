@@ -46,6 +46,7 @@ pub mod family_allowance;
 pub mod features;
 pub mod festivals;
 pub mod field_services;
+mod finder;
 pub mod flood_insurance;
 pub mod floods;
 mod flow;

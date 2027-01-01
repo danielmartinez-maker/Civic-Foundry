@@ -104,6 +104,8 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 
 **Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.
 
+**Construction crew dispatch (BLD-01).** From `engine/prism/`, run `cargo test --locked -p prism-game --test crew_dispatch`. The portable Housing smoke exercises the calendar at two viewport sizes and the real candidate Inspector. The narrower packaged command is `python tests/smoke/rust_crew_dispatch_smoke.py`.
+
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
 
 ## Street directory
@@ -134,6 +136,8 @@ power and storage checks, exact firm/region cents, refusal, journal redo, and
 format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
+
+**Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
 
 ### Municipal rental covenants (REA-05)
 

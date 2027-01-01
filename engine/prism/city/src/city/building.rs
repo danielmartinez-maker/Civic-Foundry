@@ -1,5 +1,6 @@
 //! How developers build in a city.
 
+use std::cell::LazyCell;
 use std::mem;
 use std::sync::Arc;
 
@@ -71,13 +72,14 @@ impl City {
     /// have a permit and a loan.
     pub fn build(&mut self, tick: u64, person_accessibility: f64) -> Result<(), P2AError> {
         self.tick = tick;
-        self.price_homes(person_accessibility);
+        let leisure = self.price_homes(person_accessibility);
         self.settle_residents(Moves::IfNeeded);
+        let leisure = self.leisure_after_moves(leisure);
         let mut drafts = mem::take(&mut self.drafts);
-        let opportunities = self.vacant_places(person_accessibility, &mut drafts);
+        let opportunities = self.vacant_places(person_accessibility, &leisure, &mut drafts);
         self.drafts = drafts;
         let mut opportunities = opportunities?;
-        self.review_homes(person_accessibility);
+        self.review_homes_near(person_accessibility, &leisure);
         let redevelopment = Arc::make_mut(&mut self.outlook.redevelopment);
         let replaced = mem::take(&mut redevelopment.projects).into_iter();
         opportunities.extend(replaced.map(|(cell, place, project)| Opportunity {
@@ -271,35 +273,35 @@ impl City {
     fn vacant_places(
         &self,
         person_accessibility: f64,
+        leisure: &Leisure,
         drafts: &mut Drafts,
     ) -> Result<Vec<Opportunity>, P2AError> {
         let prices = self.land_prices(person_accessibility);
-        let leisure = self.leisure();
-        let mut places = Vec::new();
-        for &position in self.plots.in_order() {
+        let demand = &self.conditions.demand;
+        let projects = self.cores.each(self.plots.in_order(), |&position| {
             let parcel = &self.parcels.list_parcels()[position];
-            let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
-                continue;
-            };
+            let zoning = Zoning::of_parcels(&parcel.zoning_district_id)?;
             let zone = zoning.kind();
             let lots = self.plots.lots_of(position);
-            let Some(lot) = lots.first().filter(|lot| lot.zone == zone) else {
-                continue;
-            };
-            let demand = &self.conditions.demand;
+            let lot = lots.first().filter(|lot| lot.zone == zone)?;
             let is_wanted = zone.pick(demand) > LEAST_DEMAND
                 || lot.has_homes() && demand.residential > LEAST_DEMAND;
             if !is_wanted || lots.iter().any(|lot| self.is_taken(lot.cell)) {
-                continue;
+                return None;
             }
-            let plot = self.plot(lot, &prices, person_accessibility, &leisure);
+            let plot = self.plot(lot, &prices, person_accessibility, leisure);
             let kinds = self
                 .definitions
                 .buildings()
                 .iter()
                 .filter(|kind| lot.takes(kind));
-            let projects: Vec<_> = kinds.map(|kind| plot.on_lot(kind)).collect();
-            let projects: Vec<_> = projects.iter().filter(|project| project.legal).collect();
+            let projects = kinds.map(|kind| plot.on_lot(kind));
+            let projects: Vec<_> = projects.filter(|project| project.legal).collect();
+            Some((position, zoning, lot, plot, projects))
+        });
+        let mut places = Vec::new();
+        for (position, zoning, lot, plot, projects) in projects.into_iter().flatten() {
+            let parcel = &self.parcels.list_parcels()[position];
             let typologies: Vec<_> = projects
                 .iter()
                 .map(|project| project.definition.typology)
@@ -308,7 +310,7 @@ impl City {
                 let like = typologies
                     .iter()
                     .position(|typology| typology.id == candidate.typology_id)
-                    .map(|position| projects[position]);
+                    .map(|position| &projects[position]);
                 places.extend(like.map(|like| Opportunity {
                     cell: lot.cell,
                     place: parcel.id.clone(),
@@ -358,7 +360,9 @@ impl City {
 
     /// Which homes could make way for larger ones, at the prices of `price_homes`.
     pub fn redevelopment(&self, person_accessibility: f64) -> Redevelopment {
-        let affordability = self.residents.affordability(&self.households, &self.market);
+        let affordability =
+            self.residents
+                .affordability(&self.cores, &self.households, &self.market);
         let prices = self.land_prices(person_accessibility);
         self.redevelopment_at(
             &prices,
@@ -410,15 +414,17 @@ impl City {
         });
         let homes: Vec<_> = homes.into_iter().flatten().collect();
 
-        let pairs = self.market.buildings();
-        let offers = pairs.flat_map(|(rental, owned, _)| [owned, rental]);
-        let spare: Vec<_> = offers
-            .filter(|offer| offer.affordability(Band::Lower) > 0.0)
-            .map(|offer| {
+        // Most of the time nobody asks.
+        let spare: LazyCell<Vec<_>, _> = LazyCell::new(|| {
+            let pairs = self.market.buildings();
+            let offers = pairs.flat_map(|(rental, owned, _)| [owned, rental]);
+            let affordable = offers.filter(|offer| offer.affordability(Band::Lower) > 0.0);
+            let spare = affordable.map(|offer| {
                 let taken = self.households.residents_of(offer.address, offer.tenure);
                 (offer.address.cell, f64::max(0.0, offer.capacity - taken))
-            })
-            .collect();
+            });
+            spare.collect()
+        });
         redevelopment::plan(
             &homes,
             &HousingStock {

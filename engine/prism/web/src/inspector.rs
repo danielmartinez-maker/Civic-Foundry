@@ -41,6 +41,7 @@ const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const EQUIPMENT: &str = "[data-firm-equipment]";
 const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
+const CREW_FIT: &str = r#"[data-testid="candidate-crew-fit"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const FLEET: &str = "#fleet-heading";
@@ -213,6 +214,7 @@ impl App {
         }
         if own.is_some() || inspection.kind == "building" {
             html += &closed("development-auction", "Developer competition");
+            html += &closed("candidate-crew-fit", "Construction crew fit");
         }
         html += &station_interior::controls(&self.city, at);
         html += &controls::stop_journey(&self.city, at);
@@ -825,6 +827,9 @@ impl App {
         if details.matches(AUCTION) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(CREW_FIT) == Ok(true) {
+            let own = self.city.parcel_at(at).map(|it| it.id.as_str());
+            refill(details, &property::crew_fit(&self.city, at, own));
         } else if details.matches(SUBDIVISION) == Ok(true) {
             refill(details, &parcel::subdivision(&self.city, at));
         } else if details.matches(LOANS) == Ok(true) {

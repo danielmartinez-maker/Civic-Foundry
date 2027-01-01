@@ -133,7 +133,12 @@ impl Trucks {
     }
 
     pub fn can_send(&self) -> bool {
-        (self.list.len() as u64) < self.capacity
+        self.left() > 0
+    }
+
+    /// How many more can be on their way.
+    pub fn left(&self) -> usize {
+        (self.capacity as usize).saturating_sub(self.list.len())
     }
 
     pub fn send(&mut self, shipment: Shipment, route: Vec<usize>, route_cost: f64, tick: u64) {
