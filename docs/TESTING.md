@@ -22,6 +22,8 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-boundary tests and a two-viewport Chromium smoke comparing the forecast with an actual intake tick after save/load.
 
+For [specialist referrals](HLT01_FAMILY_DOCTORS.md), run `cargo test -p prism-city hlt01` in `engine/prism`. The tests check that the same people arrive, only staffed slots are used, earlier queues keep their place, ordinary routing is the fallback, and old/new saves continue correctly. After building, run `python tests/smoke/rust_specialist_referrals_smoke.py` for the two-viewport policy and reload test.
+
 ## What to test
 
 - **The rule**, with numbers that a reader can check by hand.
@@ -60,6 +62,8 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 `cargo test -p prism-city --lib -- life:: households:: residents:: old_people::` checks a life from school to pension, births, deaths, moving together and apart, that money and people add up, that all counts equal the people behind them, and saves that are refused. `cargo test -p prism-game --test played saves` opens older cities and compares their residents and money before and after. The time that many people take is measured with `cargo test --release -p prism-city --lib people_benchmark -- --ignored --nocapture`.
 
 ## Sewage charges
+
+Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capacity, cargo return and saved policy. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` to verify the Economy control and warehouse Inspector at two viewport sizes.
 
 For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
 

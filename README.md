@@ -223,7 +223,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 
 - Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
-- Health: **family doctors** — they treat many patients themselves, so that clinics have more room. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
+- Health: **family doctors** leave more room in clinics and can refer some walk-ins to free staffed hospital beds. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
 - Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
@@ -257,7 +257,7 @@ Civic facility inspectors distinguish resident employees from regional recruits.
 
 Inspect a parcel to estimate a walking and transit journey to another parcel's road frontage. The estimate shows travel time, fare and transfers and states its accessibility limits. See [Parcel journey estimates](docs/TRN07_PARCEL_JOURNEYS.md).
 
-Inspect a transit stop to see its low-gradient street connections or estimate a journey using only those approaches, the same street-to-stop restriction applied to reduced-mobility travelers. See [Low-gradient transit approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
+Inspect a transit stop to check street slopes and estimate a journey that avoids known step-free barriers. At a metro station, record stairs-only access, buy a lift, or update its service status. Reduced-mobility travelers use those same limits when planning new trips. See [Station interior access](docs/MOB09_STATION_INTERIOR.md) and [low-gradient approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
 
 A design or a plan says what is intended. Only the code and its tests say what is there.
 
@@ -411,6 +411,8 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
+
+**Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 
 ## Street directory
 

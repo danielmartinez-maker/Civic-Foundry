@@ -13,6 +13,7 @@ pub mod sector_books;
 pub mod sectors;
 pub mod stocks;
 pub mod trucks;
+pub mod warehouse;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -23,6 +24,7 @@ use prism_domain::economy::{
     CargoStatus, Commodity, Employment, Financials, FirmKind, FirmStatus, FirmZone, OrderStatus,
     SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
     SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Sector, Stock, Trouble,
+    WarehouseAdmission,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_domain::sectors::SectorBook;
@@ -49,6 +51,7 @@ use crate::economy::sector_books::{SectorBooks, count_shift};
 use crate::economy::sectors::{Profile, SKILLS};
 use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods, Output};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
+use crate::economy::warehouse::is_warehouse;
 use crate::ecs::{Shared, Workers as Cores};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
@@ -567,6 +570,14 @@ impl Economy {
     /// Where goods come and go, and how much each can take in a cycle.
     pub fn gateways(&self) -> impl Iterator<Item = (Place, f64)> {
         self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
+    }
+
+    pub fn warehouse_admission(&self) -> WarehouseAdmission {
+        self.trucks.warehouse_admission
+    }
+
+    pub(crate) fn set_warehouse_admission(&mut self, admission: WarehouseAdmission) {
+        self.trucks.warehouse_admission = admission;
     }
 
     pub fn receiving_window(&self) -> prism_domain::economy::ReceivingWindow {
@@ -1352,6 +1363,7 @@ impl Economy {
             None => self.trades(),
         };
         let goods = self.markets.goods;
+        let holds = self.warehouse_holds();
         let width = self.grid.width;
         let work = |firm: &mut Firm| {
             let place = place_of(firm, firm.sector(), width);
@@ -1366,12 +1378,23 @@ impl Economy {
             let cluster = clusters::boost(strength) * around.specialties.boost(firm.sector());
             let locality = locality_of(firm.cell, input, around);
             let had = Commodity::ALL.map(|it| firm.stocks.get(it).on_hand);
-            let output = firm.work(&Conditions {
+            let conditions = Conditions {
                 utility_ratio: locality.utility_ratio,
                 service_ratio: locality.service_ratio,
                 cluster: cluster * research,
                 ..conditions
-            });
+            };
+            let held = holds
+                .as_ref()
+                .zip(firm.trade().produces)
+                .map_or(0.0, |(holds, made)| {
+                    holds.at(firm.number, made.commodity).held()
+                });
+            let output = if held > 0.0 {
+                firm.work_with_shelf_hold(&conditions, held)
+            } else {
+                firm.work(&conditions)
+            };
             let jobs = f64::from(firm.filled_jobs);
             let sales = match firm.trade().produces {
                 None => {
@@ -1457,13 +1480,19 @@ impl Economy {
 
     fn order_supplies(&mut self, tick: u64) {
         let inbound = self.orders.inbound();
+        let limits = self.warehouse_admission().is_limited();
         for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let trade = firm.trade();
             firm.stocks.prepare(trade);
             let commodity = trade.consumes.commodity;
             let stock = firm.stocks.get(commodity);
             let coming = inbound.get(&(firm.number, commodity));
-            let missing = stock.target_stock - stock.on_hand - coming.copied().unwrap_or(0.0);
+            let target = if limits && is_warehouse(firm) {
+                stock.target_stock.min(stock.storage_capacity)
+            } else {
+                stock.target_stock
+            };
+            let missing = target - stock.on_hand - coming.copied().unwrap_or(0.0);
             if missing > SMALLEST_ORDER {
                 let us = Partner::Firm(firm.number);
                 self.orders.add(commodity, missing, us, None, tick);
@@ -1566,6 +1595,7 @@ impl Economy {
         suppliers: &mut SupplierIndex,
     ) {
         let network = around.network;
+        let mut holds = self.warehouse_holds();
         // A partner's frontage cannot change during this dispatch round.
         let mut frontages = HashMap::new();
         let doors: Vec<_> = waiting
@@ -1595,6 +1625,16 @@ impl Economy {
                 break;
             }
             if doors.is_empty() {
+                continue;
+            }
+            if let Some(holds) = &holds
+                && let Some(firm) = order
+                    .destination
+                    .firm()
+                    .and_then(|number| self.firms.get(number))
+                && is_warehouse(firm)
+                && !holds.fits(firm, order.commodity, order.quantity)
+            {
                 continue;
             }
             let offers = self.offers(order, &limits, around.surcharges, suppliers);
@@ -1686,6 +1726,13 @@ impl Economy {
                     continue;
                 };
                 self.send(order, &offer, &route, way.time, network, tick);
+                if let Some(holds) = &mut holds
+                    && let Some(truck) = self.trucks.list().last()
+                {
+                    holds.add(&truck.shipment, |number| {
+                        self.firms.get(number).is_some_and(is_warehouse)
+                    });
+                }
                 if let Some(seller) = offer.from.firm() {
                     suppliers.refresh(&self.firms[seller], order.commodity);
                 }
@@ -2646,6 +2693,7 @@ mod supplier_index_tests {
                     next_vehicle_id: 1,
                     dispatch_capacity: 5,
                     receiving_window: Default::default(),
+                    warehouse_admission: Default::default(),
                     vehicles: vec![],
                 },
                 &grid,
@@ -2722,6 +2770,216 @@ mod supplier_index_tests {
                 0.0
             );
         });
+    }
+
+    fn warehouse_fixture(economy: &mut Economy, network: &Network, limit: f64) -> FirmNumber {
+        let number = FirmNumber::new(2);
+        let cell = economy.firms[number].cell;
+        let mut warehouse = Firm::forming(number, cell, FirmKind::WholesaleLogistics, 0);
+        warehouse.status = FirmStatus::Operating;
+        let trade = warehouse.trade();
+        warehouse.stocks.prepare(trade);
+        warehouse.stocks.put(Commodity::ConsumerGoods, 5.0);
+        warehouse.stocks.0[Commodity::ConsumerGoods as usize]
+            .as_mut()
+            .unwrap()
+            .storage_capacity = limit;
+        *economy.firms.get_mut(number).unwrap() = warehouse;
+        // Use the production format-2 reader; the old engine ignores this field.
+        let mut saved = serde_json::to_value(economy.trucks.saved(network)).unwrap();
+        saved["warehouseAdmission"] = serde_json::json!("shelfSpace");
+        economy.trucks = Trucks::load(
+            serde_json::from_value(saved).unwrap(),
+            &economy.grid,
+            network,
+        )
+        .unwrap();
+        number
+    }
+
+    #[test]
+    fn warehouse_admission_does_not_double_book_the_last_five_units() {
+        with_freight_fixture(|mut economy, around| {
+            let buyer = warehouse_fixture(&mut economy, around.network, 10.0);
+            let good = Commodity::ConsumerGoods;
+            let original = economy.goods_accounted();
+            economy.send_trucks(12, around);
+            assert_eq!(
+                economy.trucks.list().len(),
+                1,
+                "only one load fits on the remaining shelf"
+            );
+            assert_eq!(economy.orders.waiting().count(), 2);
+            assert_eq!(economy.firms[buyer].stocks.get(good).on_hand, 5.0);
+            assert_eq!(economy.goods_accounted(), original);
+            assert_eq!(economy.totals.deliveries, 0);
+            let mut junctions = Junctions::default();
+            for tick in 13..113 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert_eq!(economy.firms[buyer].stocks.get(good).on_hand, 10.0);
+            assert_eq!(economy.goods_accounted(), original);
+            assert_eq!(economy.totals.deliveries, 1);
+            economy.send_trucks(112, around);
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.orders.waiting().count(), 2);
+        });
+    }
+
+    #[test]
+    fn warehouse_admission_retains_return_space_until_the_outbound_order_settles() {
+        with_freight_fixture(|mut economy, around| {
+            let warehouse = warehouse_fixture(&mut economy, around.network, 5.0);
+            let (seller, outlet) = (FirmNumber::new(1), FirmNumber::new(11));
+            let good = Commodity::ConsumerGoods;
+            economy.orders.cancel_if(|_| true);
+            for empty in [seller, outlet] {
+                economy.firms.get_mut(empty).unwrap().stocks.take(good, 5.0);
+            }
+            economy
+                .orders
+                .add(good, 5.0, Partner::Firm(outlet), None, 12);
+            economy.send_trucks(12, around);
+            let cargo = &economy.trucks.list()[0].shipment;
+            assert_eq!(cargo.from, Partner::Firm(warehouse));
+
+            economy.firms.get_mut(seller).unwrap().stocks.put(good, 5.0);
+            economy
+                .orders
+                .add(good, 5.0, Partner::Firm(warehouse), None, 13);
+            let all_goods = economy.goods_accounted();
+            economy.send_trucks(13, around);
+            assert_eq!(
+                economy.trucks.list().len(),
+                1,
+                "the outbound load might still come back"
+            );
+            assert_eq!(economy.orders.waiting().count(), 1);
+            assert_eq!(economy.firms[warehouse].stocks.get(good).on_hand, 0.0);
+
+            let mut cancelled = economy.clone();
+            cancelled.forget_building(38, 14);
+            assert!(cancelled.trucks.list().is_empty());
+            assert_eq!(cancelled.goods_accounted(), all_goods);
+            assert_eq!(cancelled.firms[warehouse].stocks.get(good).on_hand, 5.0);
+            assert_eq!(cancelled.totals.deliveries, 0);
+            assert!(cancelled.are_shipments_right());
+
+            let saved = economy.trucks.saved(around.network);
+            let mut replay = economy.clone();
+            replay.trucks = Trucks::load(saved, &economy.grid, around.network).unwrap();
+            for city in [&mut economy, &mut replay] {
+                let mut junctions = Junctions::default();
+                for tick in 14..100 {
+                    city.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+                }
+                assert_eq!(city.totals.deliveries, 1);
+                city.send_trucks(112, around);
+                assert_eq!(city.trucks.list().len(), 1);
+                let new_load = &city.trucks.list()[0].shipment;
+                assert_eq!(new_load.to, Partner::Firm(warehouse));
+                assert_eq!(city.goods_accounted(), all_goods);
+                assert!(city.are_shipments_right());
+            }
+            assert_eq!(economy.saved(around.network), replay.saved(around.network));
+        });
+    }
+
+    #[test]
+    fn warehouse_admission_protects_a_truck_return_during_processing() {
+        with_freight_fixture(|mut economy, around| {
+            let warehouse = warehouse_fixture(&mut economy, around.network, 5.0);
+            let (seller, outlet) = (FirmNumber::new(1), FirmNumber::new(11));
+            let input = Commodity::ManufacturedGoods;
+            let good = Commodity::ConsumerGoods;
+            economy.orders.cancel_if(|_| true);
+            for empty in [seller, outlet] {
+                economy.firms.get_mut(empty).unwrap().stocks.take(good, 5.0);
+            }
+            economy
+                .orders
+                .add(good, 5.0, Partner::Firm(outlet), None, 12);
+            economy.send_trucks(12, around);
+            let firm = economy.firms.get_mut(warehouse).unwrap();
+            firm.filled_jobs = firm.job_capacity;
+            firm.stocks.put(input, 10.0);
+            let sector = firm.sector();
+            // Begin the sector books after the fixture's manually seeded stocks.
+            economy.books.close(economy.firms.iter());
+            let conditions = EconomyInput {
+                utility_ratio: 1.0,
+                service_ratio: 1.0,
+                attendance: 1.0,
+                person_accessibility: 1.0,
+                tax_rate: 0.0,
+                emissions: Default::default(),
+                incomes: Default::default(),
+            };
+
+            let mut baseline = economy.clone();
+            baseline.set_warehouse_admission(WarehouseAdmission::Unrestricted);
+            baseline.work(&conditions, around, None);
+            let actual_output = baseline.firms[warehouse].stocks.get(good).on_hand;
+            assert!(actual_output > 0.0);
+            let ordinary_books = baseline.books.with(baseline.firms.iter());
+            let ordinary = &ordinary_books[&sector];
+            assert!(crate::economy::sector_books::adds_up(ordinary));
+            assert_eq!(ordinary.flows.made[good as usize], actual_output);
+
+            economy.work(&conditions, around, None);
+            let firm = &economy.firms[warehouse];
+            assert_eq!(firm.stocks.get(good).on_hand, 0.0);
+            assert_eq!(firm.stocks.get(input).on_hand, 10.0);
+            let shelves = economy.warehouse_shelves(firm).unwrap();
+            let held = shelves
+                .iter()
+                .find(|shelf| shelf.commodity == good)
+                .unwrap();
+            assert_eq!(held.return_hold, 5.0);
+            assert_eq!(held.free(), 0.0);
+            assert_eq!(economy.totals.wholesale_throughput, 0.0);
+            let limited_books = economy.books.with(economy.firms.iter());
+            let limited = &limited_books[&sector];
+            assert!(crate::economy::sector_books::adds_up(limited));
+            assert_eq!(limited.flows.made[good as usize], 0.0);
+            assert_eq!(limited.flows.used[input as usize], 0.0);
+        });
+    }
+
+    #[test]
+    fn warehouse_admission_is_journaled_optional_and_validated() {
+        use crate::city::City;
+        let mut original = City::living().ok().unwrap();
+        let baseline = original.save_file().unwrap();
+        let mut replay = City::load(&baseline).unwrap();
+        assert_eq!(
+            replay.economy().warehouse_admission(),
+            WarehouseAdmission::Unrestricted
+        );
+        assert!(!String::from_utf8_lossy(&baseline).contains("warehouseAdmission"));
+        original.set_warehouse_admission(WarehouseAdmission::ShelfSpace);
+        let saved = original.save_file().unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        assert_eq!(
+            loaded.economy().warehouse_admission(),
+            WarehouseAdmission::ShelfSpace
+        );
+        assert!(replay.redo(&original.journal().entries().last().unwrap().edit));
+        for _ in 0..8 {
+            original.step().unwrap();
+            loaded.step().unwrap();
+            replay.step().unwrap();
+        }
+        assert_eq!(original.save_file(), loaded.save_file());
+        assert_eq!(replay.save_file(), loaded.save_file());
+        let mut damaged: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        damaged["economyDomain"]["freightVehicles"]["warehouseAdmission"] =
+            serde_json::json!("bounded");
+        assert!(City::load(&serde_json::to_vec(&damaged).unwrap()).is_err());
+        loaded.set_warehouse_admission(WarehouseAdmission::Unrestricted);
+        assert!(
+            !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("warehouseAdmission")
+        );
     }
 
     #[test]

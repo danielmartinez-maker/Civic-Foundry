@@ -2386,7 +2386,9 @@ impl City {
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
         if Services::brings_walk_ins(tick) {
             let patients = self.future_patients();
-            self.services.receive_walk_ins(tick, patients);
+            let specialist_fraction = self.family_doctors().referral_fraction();
+            self.services
+                .receive_walk_ins(tick, patients, specialist_fraction);
         }
         self.services.advance_patients(tick);
         is_shift
@@ -2636,6 +2638,13 @@ impl City {
         window: prism_domain::economy::ReceivingWindow,
     ) {
         self.economy.set_receiving_window(window);
+    }
+
+    pub(super) fn do_set_warehouse_admission(
+        &mut self,
+        admission: prism_domain::economy::WarehouseAdmission,
+    ) {
+        self.economy.set_warehouse_admission(admission);
     }
 
     pub fn economy(&self) -> &Economy {
