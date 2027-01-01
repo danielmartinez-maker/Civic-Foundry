@@ -2611,6 +2611,9 @@ def check_bonds(game) -> None:
     listed.get_by_role("button", name="Lower the rate of bond 2").click()
     expect(page.locator("#notification")).to_contain_text("Bond 2 costs")
     assert game.save()["bonds"][0]["rate"] < rate
+    listed.get_by_role("button", name="Give bond 2 more time").click()
+    expect(page.locator("#notification")).to_contain_text("Bond 2 runs for 10 years")
+    assert game.save()["bonds"][0]["monthsLeft"] == 120
     listed.get_by_role("button", name="Repay").click()
     expect(status).to_contain_text("No debt.")
     assert "bonds" not in game.save()

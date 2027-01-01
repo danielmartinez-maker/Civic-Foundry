@@ -148,7 +148,7 @@ Browser or Electron
 What is there now, besides land, zones, streets, transit, services, utilities and freight:
 
 - Municipal finance: **bonds** — the city borrows for 2, 5 or 10 years at a rate that follows its finances, and pays back each month or early. See [Municipal bonds](docs/GOV02_BONDS.md).
-- Municipal finance: **lower rates for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee. See [Lower rates for old bonds](docs/GOV02_REFINANCING.md).
+- Municipal finance: **lower rates and more time for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee, or pay it back over more years. See [Lower rates and more time](docs/GOV02_REFINANCING.md).
 - Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
 - Regional money: **grants** — the region offers money for what the city lacks, or the mayor can apply for a specific project. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
 - Public space: **first parks** — pocket parks, playgrounds and sports courts with upkeep, a walking distance and limited room, which make homes nearby worth more. See [Parks](docs/PUB01_PARKS.md).

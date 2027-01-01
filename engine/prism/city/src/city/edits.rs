@@ -49,7 +49,9 @@ use super::{
 };
 use crate::areas::{AreaRefusal, AreaRules};
 use crate::batteries::BatteryRefusal;
-use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
+use crate::bonds::{
+    BondRefusal, Extension, ExtensionRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal,
+};
 use crate::breakdowns::CareRefusal;
 use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
@@ -301,6 +303,7 @@ edits! {
     PutUpFloodBarriers put_up_flood_barriers do_put_up_flood_barriers(on_call: bool) -> ();
     Recruit recruit do_recruit(recruits: bool) -> ();
     PayToStay pay_to_stay do_pay_to_stay(are_paid: bool) -> ();
+    ExtendBond extend_bond do_extend_bond(number: u32) -> Result<Extension, ExtensionRefusal>;
     Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
     RenewPark renew_park do_renew_park(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;

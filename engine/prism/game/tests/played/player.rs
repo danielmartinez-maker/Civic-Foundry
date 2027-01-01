@@ -597,10 +597,13 @@ fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     Ok(())
 }
 
-/// Asks for a lower rate for one of the bonds.
+/// Asks for a lower rate for one of the bonds, or for more time.
 fn refinance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
     let number = pick(random, &numbers).ok_or("no bond")?;
+    if random.next_below(3) == 0 {
+        return city.extend_bond(number).map(|_| ()).map_err(refusal);
+    }
     city.refinance(number).map(|_| ()).map_err(refusal)
 }
 
