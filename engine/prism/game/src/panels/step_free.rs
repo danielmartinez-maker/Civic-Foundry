@@ -35,15 +35,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(is_built: bool) -> &'static str {
-    if is_built {
-        "The city builds ramps and lifts."
-    } else {
-        "The city no longer builds or repairs ramps and lifts."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +56,5 @@ mod tests {
         city.build_step_free(false);
         let text = status(&city);
         assert!(text.contains("nobody repairs them"), "{text}");
-        assert_ne!(chosen(true), chosen(false));
     }
 }

@@ -50,15 +50,6 @@ pub fn status(city: &City) -> String {
     )
 }
 
-/// What the player reads after a choice.
-pub fn chosen(are_held: bool) -> &'static str {
-    if are_held {
-        "The city asks the neighbors before anyone builds."
-    } else {
-        "The city no longer asks the neighbors."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

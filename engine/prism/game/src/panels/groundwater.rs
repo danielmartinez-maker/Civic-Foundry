@@ -37,15 +37,6 @@ pub fn status(city: &City) -> String {
     }
 }
 
-/// What the player reads after a choice.
-pub fn chosen(has_wells: bool) -> &'static str {
-    if has_wells {
-        "Water plants pump ground water."
-    } else {
-        "Water plants leave the ground water alone."
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +55,5 @@ mod tests {
             text.contains(" bring ") && !text.contains("would"),
             "{text}"
         );
-        assert_ne!(chosen(true), chosen(false));
     }
 }

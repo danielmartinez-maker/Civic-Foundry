@@ -10,25 +10,6 @@ use crate::numbers::{dollars, whole};
 /// What the text takes as an example if there are no subsidies.
 const EXAMPLE: f64 = 0.2;
 
-/// The names of the choices, in the order in which players read them.
-pub const TRADES: [(Trade, &str); 4] = [
-    (Trade::All, "all"),
-    (Trade::Shops, "shops"),
-    (Trade::Warehouses, "warehouses"),
-    (Trade::Factories, "factories"),
-];
-
-pub fn choice(trade: Trade) -> &'static str {
-    TRADES
-        .iter()
-        .find(|it| it.0 == trade)
-        .map_or("all", |it| it.1)
-}
-
-pub fn of_choice(name: &str) -> Option<Trade> {
-    TRADES.iter().find(|it| it.1 == name).map(|it| it.0)
-}
-
 /// Those who get money, in a sentence.
 pub fn who(trade: Trade) -> &'static str {
     match trade {
@@ -86,6 +67,19 @@ pub fn status(city: &City) -> String {
     text
 }
 
+/// What players read after they chose.
+pub fn chosen(city: &City) -> String {
+    let support = city.subsidies().support();
+    if support.share() == 0.0 {
+        return "The city pays nothing to firms.".to_owned();
+    }
+    let who = who(support.trade());
+    format!(
+        "The city pays {} of the wages of {who}.",
+        percent(support.share())
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,14 +101,5 @@ mod tests {
             city.step().ok().unwrap();
         }
         assert!(status(&city).contains(" Paid so far: $"));
-    }
-
-    #[test]
-    fn choices_have_names() {
-        for (trade, name) in TRADES {
-            assert_eq!(choice(trade), name);
-            assert_eq!(of_choice(name), Some(trade));
-        }
-        assert_eq!(of_choice("banks"), None);
     }
 }

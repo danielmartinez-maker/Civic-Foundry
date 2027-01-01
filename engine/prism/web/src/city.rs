@@ -287,29 +287,11 @@ impl App {
         let city = &self.city;
         page::write("[data-carbon]", &carbon::footprint(city));
         page::write("[data-batteries]", &carbon::batteries(city));
-        page::set_value("[data-clean-power]", &plain(city.carbon().clean_share()));
         page::write("[data-clean-power-status]", &carbon::clean_power(city));
         page::write("[data-climate-agreement]", &carbon::agreement(city));
         let is_in = city.carbon().is_in_agreement();
         page::set_hidden(JOIN_AGREEMENT, is_in);
         page::set_hidden(LEAVE_AGREEMENT, !is_in);
-    }
-
-    pub fn set_clean_power(&mut self, field: &Element) {
-        let Ok(share) = page::value_of(field).parse::<f64>() else {
-            return;
-        };
-        let result = match self.city.set_clean_power(share) {
-            Err(_) => Err("Share of clean power rejected"),
-            Ok(()) if share == 0.0 => Ok("The city buys no clean power.".to_owned()),
-            Ok(()) => Ok(format!(
-                "{}% of the power is clean now.",
-                plain(share * 100.0)
-            )),
-        };
-        self.edited();
-        self.show_mood();
-        self.tell(result);
     }
 
     fn change_agreement(&mut self, joins: bool) {

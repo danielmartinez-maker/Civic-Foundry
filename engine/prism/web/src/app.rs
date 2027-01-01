@@ -510,10 +510,6 @@ impl App {
             Some("transit") => self.show_service(),
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
-                page::set_value(
-                    "[data-receiving-window]",
-                    self.city.economy().receiving_window().code(),
-                );
                 self.show_receiving_status();
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 page::write("[data-firm-trust]", &appeals::trust(&self.city));
