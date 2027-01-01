@@ -15,6 +15,9 @@ pub struct SavedHomePrices {
     pub raise: f64,
     /// What families get each month for each child.
     pub for_child: f64,
+    /// Whether only families with low incomes get it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_poor: bool,
     /// How much more work of each skill brings than usual, from the simplest.
     pub wages: Vec<f64>,
     pub buildings: Vec<SavedHomePrice>,

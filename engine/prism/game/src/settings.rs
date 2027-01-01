@@ -16,7 +16,7 @@ use prism_domain::community::Support;
 use prism_domain::culture::Funding;
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
-use prism_domain::family_allowance::Allowance;
+use prism_domain::family_allowance::{Allowance, Families};
 use prism_domain::flu::Distance;
 use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
@@ -327,6 +327,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("families", "Family allowance", |city| city.family_allowance().allowance(), City::support_families,
         "none" = Allowance::None; "small" = Allowance::Small; "large" = Allowance::Large;
         says family_allowance::status),
+    setting!("supported-families", "Who gets it", |city| city.family_allowance().families(), City::support_only,
+        "all" = Families::All, "All families can get money for their children.";
+        "poor" = Families::Poor, "Only families with low incomes can get money for their children.";),
     setting!("minimum-wage", "Minimum wage", City::minimum_wage, City::set_minimum_wage,
         "none" = None; "ten" = Some(MinimumWage::TenPercent);
         "twenty" = Some(MinimumWage::TwentyPercent); "thirty" = Some(MinimumWage::ThirtyPercent);

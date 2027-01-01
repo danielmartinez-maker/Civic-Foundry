@@ -9,7 +9,7 @@ use prism_city::culture::FUNDINGS;
 use prism_city::definitions::{EXAMPLE, read};
 use prism_city::economy::names::LineNumber;
 use prism_city::evictions::Rule;
-use prism_city::family_allowance::ALLOWANCES;
+use prism_city::family_allowance::{ALLOWANCES, Families};
 use prism_city::festivals::{PRICES, days};
 use prism_city::goals::Reward;
 use prism_city::grants::Ask;
@@ -585,6 +585,10 @@ fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
 fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let allowance = pick(random, &ALLOWANCES).ok_or("no allowance")?;
     city.support_families(allowance);
+    if random.next_below(3) == 0 {
+        let families = pick(random, &[Families::All, Families::Poor]);
+        city.support_only(families.unwrap_or_default());
+    }
     Ok(())
 }
 

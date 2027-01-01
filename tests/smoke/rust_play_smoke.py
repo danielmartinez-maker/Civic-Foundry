@@ -2802,6 +2802,11 @@ def check_families(game) -> None:
     assert save["familyAllowance"] == {"allowance": "large"}, save["familyAllowance"]
     game.load(save)
     expect(families).to_have_value("large")
+    who = page.get_by_test_id("supported-families")
+    who.select_option("poor")
+    expect(status).to_contain_text("Families with low incomes get $120 a month")
+    assert game.save()["familyAllowance"] == {"allowance": "large", "families": "poor"}
+    who.select_option("all")
     families.select_option("none")
     assert "familyAllowance" not in game.save()
     page.get_by_test_id("tab-housing").click()

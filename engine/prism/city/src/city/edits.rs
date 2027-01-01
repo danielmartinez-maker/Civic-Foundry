@@ -18,7 +18,7 @@ use prism_domain::economy::{DispatchOrdering, ReceivingWindow, WarehouseAdmissio
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::evictions::Rule;
-use prism_domain::family_allowance::Allowance;
+use prism_domain::family_allowance::{Allowance, Families};
 use prism_domain::flood_insurance::Cover;
 use prism_domain::flu::Distance;
 use prism_domain::grants::Ask;
@@ -362,6 +362,7 @@ edits! {
     AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
     SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
+    SupportOnly support_only do_support_only(families: Families) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();
     SupportGroups support_groups do_support_groups(support: Support) -> ();
     TalkWithProtesters talk_with_protesters do_talk_with_protesters() -> Result<March, ProtestRefusal>;

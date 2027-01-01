@@ -279,6 +279,8 @@ pub struct Incomes {
     raise: f64,
     /// What families get each month for each child, in dollars.
     for_child: f64,
+    /// Whether only families with low incomes get it.
+    only_poor: bool,
     /// How much more work of each skill brings than usual, from the simplest.
     wages: [f64; SKILLS],
 }
@@ -297,9 +299,10 @@ impl Incomes {
         }
     }
 
-    pub(crate) fn and_for_each_child(self, dollars: f64) -> Self {
+    pub(crate) fn and_for_each_child(self, dollars: f64, only_poor: bool) -> Self {
         Self {
             for_child: dollars,
+            only_poor: only_poor && dollars > 0.0,
             ..self
         }
     }
@@ -312,8 +315,11 @@ impl Incomes {
         }
     }
 
-    /// What families get for so many children in a month.
-    pub(crate) fn for_children(&self, count: f64) -> f64 {
+    /// What families of a band get for so many children in a month.
+    pub(crate) fn for_children(&self, band: Band, count: f64) -> f64 {
+        if self.only_poor && band != Band::Lower {
+            return 0.0;
+        }
         self.for_child * count
     }
 
@@ -625,12 +631,14 @@ impl Market {
         let incomes = Incomes {
             raise: saved.raise,
             for_child: saved.for_child,
+            only_poor: saved.only_poor,
             wages: wages.map_err(|_| Invalid("home prices"))?,
         };
         // Work always costs something.
         let is_paid = |wage: &f64| wage.is_finite() && *wage > -1.0;
         if !is_price(incomes.raise)
             || !is_price(incomes.for_child)
+            || (incomes.only_poor && incomes.for_child == 0.0)
             || !incomes.wages.iter().all(is_paid)
         {
             return Err(Invalid("home prices"));
@@ -687,6 +695,7 @@ impl Market {
             help: self.help,
             raise: self.incomes.raise,
             for_child: self.incomes.for_child,
+            only_poor: self.incomes.only_poor,
             wages: self.incomes.wages.to_vec(),
             buildings: buildings.collect(),
         }
