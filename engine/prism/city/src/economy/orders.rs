@@ -1,5 +1,6 @@
 //! Who wants which goods, and what they cost at the door.
 
+use crate::Invalid;
 use std::collections::{BTreeSet, HashMap};
 
 use prism_domain::economy::{Commodity, OrderStatus, PartnerKind, SavedOrder, SavedOrders};
@@ -46,11 +47,6 @@ impl Order {
     }
 }
 
-/// Saved orders that share a name, have one that is still to be given, or name a
-/// place that is not there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidOrders;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Orders {
     all: Lookup<OrderNumber, Order>,
@@ -59,10 +55,10 @@ pub struct Orders {
 }
 
 impl Orders {
-    pub fn load(saved: SavedOrders, grid: &Grid) -> Result<Self, InvalidOrders> {
+    pub fn load(saved: SavedOrders, grid: &Grid) -> Result<Self, Invalid> {
         let next = saved.next_order_id;
         if !(1..=MAX_SAFE_INTEGER as u64).contains(&next) {
-            return Err(InvalidOrders);
+            return Err(Invalid("orders"));
         }
         let mut orders = Self {
             all: Lookup::default(),
@@ -70,10 +66,10 @@ impl Orders {
             next,
         };
         for saved in saved.orders {
-            let order = load_order(&saved, grid).ok_or(InvalidOrders)?;
+            let order = load_order(&saved, grid).ok_or(Invalid("orders"))?;
             let is_new = orders.all.insert(order.number, order).is_none();
             if !is_new || order.number.get() >= next {
-                return Err(InvalidOrders);
+                return Err(Invalid("orders"));
             }
             if order.is_active() {
                 orders.active.insert(order.number);

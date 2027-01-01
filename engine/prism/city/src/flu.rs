@@ -2,6 +2,7 @@
 //! Whether and when it comes follows from the seed of the map and the year. Who is ill or
 //! immune is saved.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -64,10 +65,6 @@ const ELSEWHERE_DISTANT: f64 = 0.6;
 const PUPILS_PER_PARENT: f64 = 4.0;
 /// The share of the work that nobody can do from home.
 const WORK_LOST: f64 = 0.15;
-
-/// Saved flu that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFlu;
 
 /// Shares of those who live in a building. The others can still fall ill.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -146,22 +143,22 @@ pub fn is_season(tick: u64) -> bool {
 }
 
 impl Flu {
-    pub(crate) fn load(saved: Option<SavedFlu>, world: &World) -> Result<Self, InvalidFlu> {
+    pub(crate) fn load(saved: Option<SavedFlu>, world: &World) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
         if !saved.owed.is_finite() || saved.owed < 0.0 {
-            return Err(InvalidFlu);
+            return Err(Invalid("flu"));
         }
         let mut buildings = BTreeMap::new();
         for SavedOutbreak { x, y, sick, immune } in saved.buildings {
             let is_share = |value: f64| (0.0..=1.0).contains(&value);
             if !is_share(sick) || !is_share(immune) || sick + immune > 1.0 + 1e-9 {
-                return Err(InvalidFlu);
+                return Err(Invalid("flu"));
             }
-            let cell = world.buildable_cell(x, y).ok_or(InvalidFlu)?;
+            let cell = world.buildable_cell(x, y).ok_or(Invalid("flu"))?;
             if buildings.insert(cell, Outbreak { sick, immune }).is_some() {
-                return Err(InvalidFlu);
+                return Err(Invalid("flu"));
             }
         }
         Ok(Self {
@@ -616,7 +613,7 @@ mod tests {
             City::load(save.to_string().as_bytes()).map(|_| ())
         };
         assert_eq!(load(1.0, vec![&good]), Ok(()));
-        let refused = Err(CityError::Flu);
+        let refused = Err(CityError::Damaged("flu"));
         assert_eq!(load(-1.0, vec![&good]), refused);
         assert_eq!(load(0.0, vec![&good, &good]), refused);
         for (key, value) in [("sick", 0.8), ("immune", -0.1), ("x", 1e6)] {

@@ -3,6 +3,7 @@
 //! They get it for each child. The city pays a small part of it, and the country, which is
 //! not modeled, pays the rest.
 
+use crate::Invalid;
 pub use prism_domain::family_allowance::Allowance;
 use prism_domain::family_allowance::SavedFamilyAllowance;
 
@@ -20,25 +21,19 @@ pub fn each(allowance: Allowance) -> f64 {
     }
 }
 
-/// Saved money that cannot be, or a field that says nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidFamilyAllowance;
-
 /// What the city promised, and what it owes for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FamilyAllowance(SavedFamilyAllowance);
 
 impl FamilyAllowance {
-    pub(crate) fn load(
-        saved: Option<SavedFamilyAllowance>,
-    ) -> Result<Self, InvalidFamilyAllowance> {
+    pub(crate) fn load(saved: Option<SavedFamilyAllowance>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
         let is_valid = saved.owed.is_finite() && saved.owed >= 0.0 && saved != Default::default();
         is_valid
             .then_some(Self(saved))
-            .ok_or(InvalidFamilyAllowance)
+            .ok_or(Invalid("family allowance"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedFamilyAllowance> {
@@ -78,7 +73,10 @@ mod tests {
         let allowance = Allowance::None;
         for owed in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             let saved = Some(SavedFamilyAllowance { allowance, owed });
-            assert_eq!(FamilyAllowance::load(saved), Err(InvalidFamilyAllowance));
+            assert_eq!(
+                FamilyAllowance::load(saved),
+                Err(Invalid("family allowance"))
+            );
         }
     }
 }

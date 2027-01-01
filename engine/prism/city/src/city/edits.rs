@@ -5,6 +5,7 @@
 //! played again from where its journal starts. Whatever changes a city between two ticks must
 //! be one of them.
 
+use crate::Invalid;
 use prism_domain::advertising::Reach;
 use prism_domain::appeals::SavedAppeal as Appeal;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
@@ -71,7 +72,6 @@ use crate::oversight::NothingToSay;
 use crate::parking::{CurbRefusal, InvalidMeterRate};
 use crate::parks::ParkKind;
 use crate::petitions::{NothingToAnswer, Petition};
-use crate::policy::InvalidPolicy;
 use crate::profit_tax::ProfitRate;
 use crate::promises::{Promise, PromiseRefusal};
 use crate::property::mortgages::{LoanOffer, LoanRefusal};
@@ -81,7 +81,6 @@ use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
 use crate::research::NoCollege;
-use crate::reserve_fund::InvalidReserveFund;
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, FleetRefusal, ServiceKind};
@@ -220,7 +219,7 @@ edits! {
     BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();
     CallReferendum call_referendum do_call_referendum(question: Question) -> Result<f64, ReferendumRefusal>;
     VoteOnBonds vote_on_bonds do_vote_on_bonds() -> Result<crate::elections::CouncilTally, crate::elections::CouncilRefusal>;
-    ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
+    ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), Invalid>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
     ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;
     ChooseSpecialistReferrals choose_specialist_referrals do_choose_specialist_referrals(offered: bool) -> ();
@@ -327,7 +326,7 @@ edits! {
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
-    SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
+    SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;
     SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;

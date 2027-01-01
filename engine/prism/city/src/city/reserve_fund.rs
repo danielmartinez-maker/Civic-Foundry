@@ -1,9 +1,10 @@
 //! What the city sets aside, and when it takes that back.
 
 use super::City;
+use crate::Invalid;
 use crate::budget::Bill;
 use crate::credit_history::Terms;
-use crate::reserve_fund::{FROM_FUND, INTO_FUND, InvalidReserveFund, ReserveFund, costs};
+use crate::reserve_fund::{FROM_FUND, INTO_FUND, ReserveFund, costs};
 
 impl City {
     pub fn reserve_fund(&self) -> &ReserveFund {
@@ -17,7 +18,7 @@ impl City {
 
     /// Changes how many months of costs the fund is meant to hold, or changes nothing.
     /// Returns how much money came back.
-    pub(super) fn do_set_reserve_fund(&mut self, months: u32) -> Result<f64, InvalidReserveFund> {
+    pub(super) fn do_set_reserve_fund(&mut self, months: u32) -> Result<f64, Invalid> {
         let freed = self.reserve_fund.resize(months, self.monthly_costs())?;
         if freed > 0.0 {
             self.treasury.credit(freed, FROM_FUND.into());
@@ -145,6 +146,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["reserveFund"]["months"] = 5.into();
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::ReserveFund));
+        assert_eq!(refused.err(), Some(CityError::Damaged("reserve fund")));
     }
 }

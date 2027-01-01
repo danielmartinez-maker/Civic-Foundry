@@ -104,6 +104,6 @@ mod tests {
         let mut bad = serde_json::to_value(city.saved()).unwrap();
         bad["reconstruction"]["strictSince"] = serde_json::json!(city.tick + 1);
         let refused = City::load(bad.to_string().as_bytes());
-        assert_eq!(refused.err(), Some(CityError::Reconstruction));
+        assert_eq!(refused.err(), Some(CityError::Damaged("reconstruction")));
     }
 }

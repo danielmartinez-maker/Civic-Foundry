@@ -56,7 +56,8 @@ impl City {
         }
         let college = match self.college_partnership() {
             Some(CollegePartnership::Active(learning)) => Some(learning),
-            _ => None,
+            Some(CollegePartnership::ResearchStarting | CollegePartnership::NoStaffedCluster)
+            | None => None,
         };
         self.specialties.pass_month(&jobs, college);
         self.specialties.price()

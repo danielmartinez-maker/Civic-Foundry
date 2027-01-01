@@ -1,5 +1,6 @@
 //! Advertising for the city, so that more people want to visit it.
 
+use crate::Invalid;
 pub use prism_domain::advertising::Reach;
 use prism_domain::advertising::SavedAdvertising;
 use prism_world::js_math::clamp01;
@@ -14,10 +15,6 @@ const UNKNOWN: f64 = 0.2;
 const HEARD: f64 = 0.08;
 /// Fewer than this are nobody.
 const LEAST: f64 = 0.001;
-
-/// Saved advertising that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidAdvertising;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Advertising {
@@ -51,14 +48,16 @@ pub fn gain(heard: f64, fame: f64) -> f64 {
 }
 
 impl Advertising {
-    pub(crate) fn load(saved: Option<SavedAdvertising>) -> Result<Self, InvalidAdvertising> {
+    pub(crate) fn load(saved: Option<SavedAdvertising>) -> Result<Self, Invalid> {
         let Some(SavedAdvertising { reach, heard }) = saved else {
             return Ok(Self::default());
         };
         let advertising = Self { reach, heard };
         let is_valid =
             (heard == 0.0 || (LEAST..=1.0).contains(&heard)) && advertising != Self::default();
-        is_valid.then_some(advertising).ok_or(InvalidAdvertising)
+        is_valid
+            .then_some(advertising)
+            .ok_or(Invalid("advertising"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedAdvertising> {
@@ -133,7 +132,11 @@ mod tests {
         assert_eq!(Advertising::load(None), Ok(Advertising::default()));
         assert_eq!(Advertising::default().saved(), None);
         for heard in [0.0, -0.1, 1.1, 1e-5, f64::NAN] {
-            assert_eq!(load(Reach::None, heard), Err(InvalidAdvertising), "{heard}");
+            assert_eq!(
+                load(Reach::None, heard),
+                Err(Invalid("advertising")),
+                "{heard}"
+            );
         }
     }
 }

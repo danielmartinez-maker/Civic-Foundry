@@ -1,5 +1,6 @@
 //! People who leave the city because most in their building are under stress for long.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 pub use prism_domain::leaving::{SavedLeaving, SavedLeft as Left, SavedStrained, Strain};
@@ -14,10 +15,6 @@ pub const LEAVE: f64 = 0.02;
 const TICKS_PER_MONTH: u64 = 50;
 /// For how long the city counts those who left.
 const YEAR: u64 = 12 * TICKS_PER_MONTH;
-
-/// Saved numbers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidLeaving;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Leaving {
@@ -34,7 +31,7 @@ impl Leaving {
         saved: Option<SavedLeaving>,
         now: u64,
         cells: usize,
-    ) -> Result<Self, InvalidLeaving> {
+    ) -> Result<Self, Invalid> {
         let Some(SavedLeaving {
             buildings,
             due,
@@ -54,7 +51,7 @@ impl Leaving {
         });
         let is_empty = buildings.is_empty() && left.is_empty() && due == 0.0;
         if !is_sorted || !are_buildings || !have_left || !(0.0..1.0).contains(&due) || is_empty {
-            return Err(InvalidLeaving);
+            return Err(Invalid("leaving"));
         }
         Ok(Self {
             buildings: buildings.iter().map(|it| (it.cell, it.months)).collect(),
@@ -204,7 +201,7 @@ mod tests {
         for (index, change) in changes.into_iter().enumerate() {
             let mut bad = good.clone();
             change(&mut bad);
-            assert_eq!(load(bad), Err(InvalidLeaving), "{index}");
+            assert_eq!(load(bad), Err(Invalid("leaving")), "{index}");
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Vehicles that answer calls.
 
+use crate::Invalid;
 use std::collections::HashSet;
 
 use prism_domain::cadastre::id_order::compare_ids;
@@ -9,7 +10,7 @@ use prism_domain::js_math::round;
 use crate::calls::{Call, Calls};
 use crate::coverage::Streets;
 use crate::ecs::Workers;
-use crate::field_services::{InvalidFieldServices, Places};
+use crate::field_services::Places;
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
@@ -265,16 +266,13 @@ fn has_junction(network: &Network, cell: Option<usize>) -> bool {
 pub struct Responders(Vec<Responder>);
 
 impl Responders {
-    pub(crate) fn load(
-        saved: Vec<SavedResponder>,
-        places: &Places,
-    ) -> Result<Self, InvalidFieldServices> {
+    pub(crate) fn load(saved: Vec<SavedResponder>, places: &Places) -> Result<Self, Invalid> {
         let mut list = Vec::with_capacity(saved.len());
         let mut found = HashSet::new();
         for saved in saved {
             let vehicle = load_responder(saved, places)?;
             if !found.insert(vehicle.name.clone()) {
-                return Err(InvalidFieldServices);
+                return Err(Invalid("field services"));
             }
             list.push(vehicle);
         }
@@ -529,7 +527,7 @@ impl Responders {
                         events.extend(vehicle.finish_way(services, calls));
                     }
                 }
-                _ => {}
+                SavedDuty::Idle | SavedDuty::Unavailable => {}
             }
         }
         events
@@ -703,27 +701,27 @@ fn kind_of(department: Department) -> Option<SavedResponderKind> {
     }
 }
 
-fn load_responder(
-    saved: SavedResponder,
-    places: &Places,
-) -> Result<Responder, InvalidFieldServices> {
+fn load_responder(saved: SavedResponder, places: &Places) -> Result<Responder, Invalid> {
     let facility = places
         .facility(&saved.facility_id)
-        .ok_or(InvalidFieldServices)?;
+        .ok_or(Invalid("field services"))?;
     let numbers = 1..=places.services.list()[facility].vehicles;
     let mut vehicle = numbers
         .map(|number| Responder::new(places.services, facility, number))
         .find(|vehicle| vehicle.name == saved.id)
-        .ok_or(InvalidFieldServices)?;
+        .ok_or(Invalid("field services"))?;
     let node = |name: Option<String>| match name {
         None => Ok(None),
-        Some(name) => places.node(&name).map(Some).ok_or(InvalidFieldServices),
+        Some(name) => places
+            .node(&name)
+            .map(Some)
+            .ok_or(Invalid("field services")),
     };
     let way = |edges: &[String]| {
         places
             .network
             .route_cells(edges)
-            .ok_or(InvalidFieldServices)
+            .ok_or(Invalid("field services"))
     };
     vehicle.duty = saved.state;
     vehicle.call = saved.current_job_id;
@@ -753,7 +751,7 @@ fn load_responder(
     if is_valid {
         Ok(vehicle)
     } else {
-        Err(InvalidFieldServices)
+        Err(Invalid("field services"))
     }
 }
 

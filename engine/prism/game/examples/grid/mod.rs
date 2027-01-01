@@ -26,7 +26,7 @@ pub fn build(blocks: usize) -> City {
 
 /// Nearly the same, but with all streets and zones of a kind in one edit. Each edit surveys the
 /// whole land, so that a large city would take hours otherwise.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "not every user of this file builds at once")]
 pub fn build_at_once(blocks: usize) -> City {
     lay_out(blocks, true)
 }

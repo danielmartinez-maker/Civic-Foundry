@@ -1,5 +1,8 @@
 //! The game on a page: what players see and do there, ported from `src/app/`.
 
+// A player or a save must not stop the game.
+#![deny(clippy::unwrap_used)]
+
 mod app;
 mod bindings;
 mod budget;

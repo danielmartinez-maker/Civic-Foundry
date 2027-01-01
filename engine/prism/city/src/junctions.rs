@@ -3,6 +3,7 @@
 //! What is kept here belongs to cells of the map, so it lasts for as long as the streets
 //! do, however often the network is built again.
 
+use crate::Invalid;
 use std::cmp::Ordering;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -18,7 +19,7 @@ use crate::congestion::Congestion;
 use crate::ecs::{Lookup, QuickMap, Workers};
 use crate::network::{Network, Turn, TurnCells};
 use crate::roads::RoadKind;
-use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
+use crate::signals::{Control, Light, SignalTiming};
 
 pub(crate) const TICKS_PER_MINUTE: f64 = 600.0;
 /// How much of a lane's traffic gets through where everybody stops.
@@ -73,9 +74,9 @@ impl Queued {
 }
 
 impl TryFrom<SavedQueued> for Queued {
-    type Error = InvalidVehicle;
+    type Error = Invalid;
 
-    fn try_from(saved: SavedQueued) -> Result<Self, InvalidVehicle> {
+    fn try_from(saved: SavedQueued) -> Result<Self, Invalid> {
         let is_valid = !saved.vehicle_id.is_empty()
             && saved.traveler_weight.is_finite()
             && saved.traveler_weight > 0.0
@@ -87,7 +88,7 @@ impl TryFrom<SavedQueued> for Queued {
                 since: saved.queued_tick,
                 is_emergency: saved.priority == SavedPriority::Emergency,
             })
-            .ok_or(InvalidVehicle)
+            .ok_or(Invalid("vehicle at a junction"))
     }
 }
 
@@ -98,32 +99,12 @@ struct Released {
     turn: TurnCells,
 }
 
-/// Something saved names no junction or turn, or does not fit together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidJunctions;
-
-impl From<InvalidVehicle> for InvalidJunctions {
-    fn from(_: InvalidVehicle) -> Self {
-        Self
-    }
-}
-
-impl From<InvalidTiming> for InvalidJunctions {
-    fn from(_: InvalidTiming) -> Self {
-        Self
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlRefusal {
     NoJunction,
     TooFewStreets,
     InsufficientFunds,
 }
-
-/// The vehicle has no name or no weight, or came at no real time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidVehicle;
 
 /// The turn from a street onto an edge. Without a street on that edge, the only turn there is.
 fn turn_onto(network: &Network, [from, at]: [usize; 2], next: Option<&str>) -> Option<TurnCells> {
@@ -162,7 +143,7 @@ pub struct Junctions {
 }
 
 impl Junctions {
-    pub fn load(saved: SavedJunctions, network: &Network) -> Result<Self, InvalidJunctions> {
+    pub fn load(saved: SavedJunctions, network: &Network) -> Result<Self, Invalid> {
         let mut junctions = Self::default();
         let cells = network.cells_by_name();
         // Only busy cities need the names of all turns.
@@ -174,8 +155,8 @@ impl Junctions {
         } else {
             network.turns_by_name()
         };
-        let cell = |name: &str| cells.get(name).copied().ok_or(InvalidJunctions);
-        let turn = |name: &str| turns.get(name).copied().ok_or(InvalidJunctions);
+        let cell = |name: &str| cells.get(name).copied().ok_or(Invalid("junctions"));
+        let turn = |name: &str| turns.get(name).copied().ok_or(Invalid("junctions"));
 
         for control in saved.controls {
             let cell = cell(&control.junction_id)?;
@@ -184,14 +165,14 @@ impl Junctions {
         for name in saved.roundabouts.into_iter().flatten() {
             let old = junctions.controls.insert(cell(&name)?, Control::Roundabout);
             if old.is_some() {
-                return Err(InvalidJunctions);
+                return Err(Invalid("junctions"));
             }
         }
         for saved in saved.signal_timings.into_iter().flatten() {
             let timing = saved.timing.try_into()?;
             let old = junctions.timings.insert(cell(&saved.junction_id)?, timing);
             if old.is_some() {
-                return Err(InvalidJunctions);
+                return Err(Invalid("junctions"));
             }
         }
         for queue in saved.queues {
@@ -207,7 +188,7 @@ impl Junctions {
                 let turn = turn(&release.movement_id)?;
                 let vehicle = release.vehicle_id;
                 if turn[1] != cell || junctions.vehicles.insert(vehicle.clone(), turn).is_some() {
-                    return Err(InvalidJunctions);
+                    return Err(Invalid("junctions"));
                 }
                 released.push(Released { vehicle, turn });
             }
@@ -216,12 +197,12 @@ impl Junctions {
             }
             released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
             if junctions.released.insert(cell, released).is_some() {
-                return Err(InvalidJunctions);
+                return Err(Invalid("junctions"));
             }
         }
         for credit in saved.service_credits {
             if credit.credit < 0.0 {
-                return Err(InvalidJunctions);
+                return Err(Invalid("junctions"));
             }
             let turn = turn(&credit.movement_id)?;
             junctions.credits.insert(turn, credit.credit);
@@ -242,18 +223,20 @@ impl Junctions {
         saved: &BTreeMap<String, Vec<OldApproach>>,
         network: &Network,
         next: impl Fn(&str) -> Option<Option<&'a str>>,
-    ) -> Result<(), InvalidJunctions> {
+    ) -> Result<(), Invalid> {
         for (node, approaches) in saved {
-            let at = network.node_cell(node).ok_or(InvalidJunctions)?;
+            let at = network.node_cell(node).ok_or(Invalid("junctions"))?;
             for approach in approaches {
                 let edge = network.edge_cells(&approach.incoming_edge_id);
-                let from = edge.filter(|edge| edge[1] == at).ok_or(InvalidJunctions)?[0];
+                let from = edge
+                    .filter(|edge| edge[1] == at)
+                    .ok_or(Invalid("junctions"))?[0];
                 for entry in &approach.entries {
-                    let next = next(&entry.vehicle_id).ok_or(InvalidJunctions)?;
-                    let turn = turn_onto(network, [from, at], next).ok_or(InvalidJunctions)?;
+                    let next = next(&entry.vehicle_id).ok_or(Invalid("junctions"))?;
+                    let turn = turn_onto(network, [from, at], next).ok_or(Invalid("junctions"))?;
                     let vehicle = entry.vehicle_id.clone();
                     if self.vehicles.contains_key(&vehicle) {
-                        return Err(InvalidJunctions);
+                        return Err(Invalid("junctions"));
                     }
                     if entry.released {
                         self.vehicles.insert(vehicle.clone(), turn);
@@ -811,9 +794,9 @@ fn save_queued(queued: &Queued) -> SavedQueued {
     }
 }
 
-fn safe(tick: u64) -> Result<u64, InvalidJunctions> {
+fn safe(tick: u64) -> Result<u64, Invalid> {
     if tick > MAX_SAFE_INTEGER as u64 {
-        return Err(InvalidJunctions);
+        return Err(Invalid("junctions"));
     }
     Ok(tick)
 }
@@ -1010,7 +993,7 @@ mod tests {
             control_type: SavedControl::Signal,
         });
         for wrong in [with(vec![name.clone(), name]), with(vec!["x".into()]), both] {
-            assert_eq!(Junctions::load(wrong, &network), Err(InvalidJunctions));
+            assert_eq!(Junctions::load(wrong, &network), Err(Invalid("junctions")));
         }
     }
 

@@ -2,14 +2,12 @@
 
 use prism_domain::compat::city_save::ImportedCity;
 
-use super::{City, CityError};
+use super::City;
+use crate::Invalid;
 use crate::features::Feature;
 
 /// Where a feature gets what it has to know.
 pub(super) trait InCity: Feature {
-    /// For a save in which it cannot be.
-    const REFUSED: CityError;
-
     fn read(&self, city: &City) -> Self::Reads;
 }
 
@@ -31,10 +29,10 @@ macro_rules! features {
 
         impl Features {
             /// Takes what a save has of them.
-            pub(super) fn load(saved: &mut ImportedCity, now: u64) -> Result<Self, CityError> {
+            pub(super) fn load(saved: &mut ImportedCity, now: u64) -> Result<Self, Invalid> {
                 Ok(Self {
                     $($name: <$kind>::load(saved.$name.take(), now)
-                        .map_err(|_| <$kind>::REFUSED)?,)+
+                        .ok_or(Invalid(stringify!($name)))?,)+
                 })
             }
 

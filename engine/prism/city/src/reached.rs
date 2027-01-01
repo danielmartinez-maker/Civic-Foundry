@@ -3,6 +3,7 @@
 //! The map is divided into the same blocks as for nearness. Each journey counts where it began
 //! and where it was to end. Older ones count less and less.
 
+use crate::Invalid;
 use prism_domain::reached::SavedReached;
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
@@ -16,10 +17,6 @@ const KEPT: f64 = 0.7;
 const PEOPLE_TO_TRUST: f64 = 20.0;
 /// More cannot travel.
 const MOST_PEOPLE: f64 = 1e9;
-
-/// Saved numbers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidReached;
 
 /// How many people, and how many of them got there.
 type Count = [f64; 2];
@@ -41,7 +38,7 @@ impl Reached {
         }
     }
 
-    pub(crate) fn load(grid: Grid, saved: Option<SavedReached>) -> Result<Self, InvalidReached> {
+    pub(crate) fn load(grid: Grid, saved: Option<SavedReached>) -> Result<Self, Invalid> {
         let Some(SavedReached { from, to }) = saved else {
             return Ok(Self::new(grid));
         };
@@ -53,7 +50,7 @@ impl Reached {
         let is_valid = is_valid(&from) && is_valid(&to);
         is_valid
             .then_some(Self { grid, from, to })
-            .ok_or(InvalidReached)
+            .ok_or(Invalid("reached"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedReached> {
@@ -148,10 +145,10 @@ mod tests {
         ] {
             let mut saved = saved.clone();
             saved.to[1] = bad;
-            assert_eq!(Reached::load(GRID, Some(saved)), Err(InvalidReached));
+            assert_eq!(Reached::load(GRID, Some(saved)), Err(Invalid("reached")));
         }
         let mut short = saved;
         short.from.pop();
-        assert_eq!(Reached::load(GRID, Some(short)), Err(InvalidReached));
+        assert_eq!(Reached::load(GRID, Some(short)), Err(Invalid("reached")));
     }
 }

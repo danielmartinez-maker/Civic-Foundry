@@ -4,6 +4,7 @@
 //! always zero, and what households have here is what they have at home. Firms and landlords
 //! count in units of their own, see `economy::accounts` and `property::ledger`.
 
+use crate::Invalid;
 use prism_domain::js_math::round;
 use prism_domain::people::{Month, SavedBooks};
 
@@ -40,10 +41,6 @@ pub struct Books {
     pub month: Month,
 }
 
-/// Saved books that do not add up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidBooks;
-
 impl Books {
     /// The books of people who already have so much, less what they owe.
     pub(crate) fn open(wealth: i64) -> Self {
@@ -53,7 +50,7 @@ impl Books {
     }
 
     /// `wealth` is what all households have, less what they owe.
-    pub(crate) fn load(saved: Option<&SavedBooks>, wealth: i64) -> Result<Self, InvalidBooks> {
+    pub(crate) fn load(saved: Option<&SavedBooks>, wealth: i64) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::open(wealth));
         };
@@ -74,7 +71,7 @@ impl Books {
         let is_valid = is_valid && amounts.iter().all(|it| (0..=MOST_IN_A_MONTH).contains(it));
         is_valid
             .then_some(Self { balances, month })
-            .ok_or(InvalidBooks)
+            .ok_or(Invalid("books"))
     }
 
     /// `None` if the books just say what loading works out by itself.
@@ -159,14 +156,14 @@ mod tests {
             month: Month::default(),
         };
         assert!(Books::load(Some(&saved), 600).is_ok());
-        assert_eq!(Books::load(Some(&saved), 601), Err(InvalidBooks));
+        assert_eq!(Books::load(Some(&saved), 601), Err(Invalid("books")));
         saved.month.rent = -1;
-        assert_eq!(Books::load(Some(&saved), 600), Err(InvalidBooks));
+        assert_eq!(Books::load(Some(&saved), 600), Err(Invalid("books")));
         saved.month.rent = 0;
         saved.balances[1] = 5;
-        assert_eq!(Books::load(Some(&saved), 600), Err(InvalidBooks));
+        assert_eq!(Books::load(Some(&saved), 600), Err(Invalid("books")));
         saved.balances[1] = i64::MAX;
         saved.balances[2] = i64::MAX;
-        assert_eq!(Books::load(Some(&saved), 600), Err(InvalidBooks));
+        assert_eq!(Books::load(Some(&saved), 600), Err(Invalid("books")));
     }
 }

@@ -3,6 +3,7 @@
 //! Stations emit with the power that they supply, and vehicles with the time that they
 //! are on the road, also in jams.
 
+use crate::Invalid;
 use prism_domain::carbon::{SavedCarbon, SavedFootprint};
 
 /// Tonnes for each unit of power that is not clean, in a month.
@@ -27,10 +28,6 @@ pub const LEAST_STAY: u64 = 600;
 /// Not a number, below zero or above one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidShare;
-
-/// Saved numbers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCarbon;
 
 /// Why a city cannot join the agreement or leave it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +81,7 @@ pub fn clean_power_cost(units: f64, share: f64) -> f64 {
 }
 
 impl Carbon {
-    pub(crate) fn load(saved: Option<SavedCarbon>, now: u64) -> Result<Self, InvalidCarbon> {
+    pub(crate) fn load(saved: Option<SavedCarbon>, now: u64) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
@@ -113,7 +110,7 @@ impl Carbon {
                     },
                 ),
             })
-            .ok_or(InvalidCarbon)
+            .ok_or(Invalid("carbon"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedCarbon> {
@@ -333,7 +330,7 @@ mod tests {
         let is_bad = |change: fn(&mut SavedCarbon)| {
             let mut saved = good;
             change(&mut saved);
-            Carbon::load(Some(saved), 10) == Err(InvalidCarbon)
+            Carbon::load(Some(saved), 10) == Err(Invalid("carbon"))
         };
         assert!(is_bad(|it| it.traffic = -1.0));
         assert!(is_bad(|it| it.traffic = f64::NAN));

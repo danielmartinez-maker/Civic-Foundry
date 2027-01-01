@@ -186,7 +186,10 @@ mod tests {
         let mut wrong = city.saved();
         wrong.city.areas[0].cells = vec![usize::MAX];
         let refusal = City::load(&serde_json::to_vec(&wrong).unwrap()).err();
-        assert!(matches!(refusal, Some(crate::city::CityError::Areas)));
+        assert!(matches!(
+            refusal,
+            Some(crate::city::CityError::Damaged("areas"))
+        ));
     }
 
     #[test]

@@ -351,7 +351,7 @@ fn school_district_reserves_both_school_kinds_and_restores_open_enrollment_on_re
     save["areas"][0]["localSchools"] = true.into();
     assert_eq!(
         City::load(&serde_json::to_vec(&save).unwrap()).err(),
-        Some(super::CityError::SchoolRuns),
+        Some(super::CityError::Damaged("school runs")),
         "a save cannot pair a restricted district with a cross-boundary school trip"
     );
     save.as_object_mut().unwrap().remove("schoolRuns");

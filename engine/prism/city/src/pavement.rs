@@ -1,5 +1,6 @@
 //! How traffic wears streets down.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::js_math::round;
@@ -15,10 +16,6 @@ const TICKS_PER_WEAR: u64 = 50;
 const WHOLE: f64 = 10_000.0;
 const MOST_WEAR: u32 = 6_000;
 const MOST_WEAR_AT_ONCE: f64 = 120.0;
-
-/// Saved wear of a street that is not there, listed twice, or impossible.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidPavement;
 
 /// What it would take to make the streets at a cell as new.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -37,14 +34,14 @@ pub struct Resurfacing {
 pub struct Pavement(BTreeMap<[usize; 2], u32>);
 
 impl Pavement {
-    pub fn load(saved: &[SavedWear], network: &Network) -> Result<Self, InvalidPavement> {
+    pub fn load(saved: &[SavedWear], network: &Network) -> Result<Self, Invalid> {
         let mut wear = BTreeMap::new();
         for row in saved {
             let way = network.segment_way(&row.segment_id);
-            let street = street(network, way.ok_or(InvalidPavement)?);
+            let street = street(network, way.ok_or(Invalid("obstructions"))?);
             let is_possible = (1..=MOST_WEAR).contains(&row.wear_basis_points);
             if !is_possible || wear.insert(street, row.wear_basis_points).is_some() {
-                return Err(InvalidPavement);
+                return Err(Invalid("obstructions"));
             }
         }
         Ok(Self(wear))

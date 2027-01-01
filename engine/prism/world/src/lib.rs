@@ -3,6 +3,11 @@
 //! The order of floating-point operations decides the last digits of maps. Changing it
 //! changes the maps that players know.
 
+// A new kind of something must be considered in every rule.
+#![deny(clippy::wildcard_enum_match_arm)]
+// A player or a save must not stop the game.
+#![deny(clippy::unwrap_used)]
+
 pub mod climate;
 pub mod detention;
 pub mod drainage;

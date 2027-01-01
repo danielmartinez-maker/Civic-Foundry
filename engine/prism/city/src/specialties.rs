@@ -1,6 +1,7 @@
 //! What a city is known for. The trades that many people work in become better there over
 //! the years, and what a city has learned stays for a long time after firms have closed.
 
+use crate::Invalid;
 use std::collections::BTreeMap;
 
 use prism_domain::economy::Sector;
@@ -64,10 +65,6 @@ pub enum CollegePartnership {
     Active(CollegeLearning),
 }
 
-/// Saved specialties that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidSpecialties;
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Specialties(SavedSpecialties);
 
@@ -81,12 +78,14 @@ fn goal(jobs: f64, all: f64) -> f64 {
 }
 
 impl Specialties {
-    pub(crate) fn load(saved: Option<SavedSpecialties>) -> Result<Self, InvalidSpecialties> {
+    pub(crate) fn load(saved: Option<SavedSpecialties>) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_known =
             |(&sector, &it): (&Sector, &f64)| can_cluster(sector) && it > 0.0 && it <= 1.0;
         let is_valid = saved.known.iter().all(is_known) && saved.promoted.is_none_or(can_cluster);
-        is_valid.then_some(Self(saved)).ok_or(InvalidSpecialties)
+        is_valid
+            .then_some(Self(saved))
+            .ok_or(Invalid("specialties"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedSpecialties> {

@@ -3,6 +3,7 @@
 //! Firms get it when their books are settled, into their own accounts. It keeps weak ones
 //! open, and more people start one.
 
+use crate::Invalid;
 use prism_domain::economy::{FirmKind, Statement};
 use prism_domain::js_math::round;
 use prism_domain::subsidies::{SavedSubsidies, Trade};
@@ -12,10 +13,6 @@ pub const MOST_SHARE: f64 = 0.3;
 /// Not a number, below zero or too high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidSupport;
-
-/// Saved subsidies that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidSubsidies;
 
 /// Who gets money, and how much.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -91,15 +88,15 @@ pub struct Outlook {
 }
 
 impl Subsidies {
-    pub(crate) fn load(saved: Option<SavedSubsidies>) -> Result<Self, InvalidSubsidies> {
+    pub(crate) fn load(saved: Option<SavedSubsidies>) -> Result<Self, Invalid> {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
-        let support = Support::new(saved.share, saved.trade).map_err(|_| InvalidSubsidies)?;
+        let support = Support::new(saved.share, saved.trade).map_err(|_| Invalid("subsidies"))?;
         let owed = saved.owed;
         (owed.is_finite() && owed >= 0.0)
             .then_some(Self { support, owed })
-            .ok_or(InvalidSubsidies)
+            .ok_or(Invalid("subsidies"))
     }
 
     pub(crate) fn saved(&self) -> Option<SavedSubsidies> {
@@ -176,7 +173,7 @@ mod tests {
                 owed,
                 ..good
             };
-            assert_eq!(Subsidies::load(Some(saved)), Err(InvalidSubsidies));
+            assert_eq!(Subsidies::load(Some(saved)), Err(Invalid("subsidies")));
         }
     }
 }
