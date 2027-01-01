@@ -85,6 +85,8 @@ struct Positions {
     of_cells: OnceLock<Arc<BTreeMap<usize, usize>>>,
     /// Those that could touch each cell.
     near_cells: OnceLock<Arc<HashMap<usize, Vec<usize>>>>,
+    /// When the next building on a lot is finished, if none is removed before.
+    next_opening: OnceLock<Option<u64>>,
 }
 
 impl PartialEq for Positions {
@@ -371,6 +373,7 @@ impl Buildings {
         self.assessments.remove(&cell);
         self.is_unsettled = true;
         self.positions.of_cells = OnceLock::new();
+        self.positions.next_opening = OnceLock::new();
         // Replacing a building demolishes the old identity first, so the
         // new building can never inherit a stale reference.
         let (ids, identity) = (&mut self.id_at_cell, &mut self.identity);
@@ -384,6 +387,15 @@ impl Buildings {
 
     /// Opens buildings that are finished.
     pub fn open(&mut self, tick: u64) {
+        let next = *self.positions.next_opening.get_or_init(|| {
+            let sites = self.on_lots.values();
+            let sites = sites.filter(|it| it.status == LotBuildingStatus::Construction);
+            sites.map(|it| it.completion_tick).min()
+        });
+        if next.is_none_or(|next| tick < next) {
+            return;
+        }
+        self.positions.next_opening = OnceLock::new();
         let is_built = |it: &LotBuilding| {
             it.status == LotBuildingStatus::Construction && tick >= it.completion_tick
         };
@@ -794,6 +806,35 @@ mod tests {
             "stale reference must not bind"
         );
         assert!(buildings.by_id(second).is_some());
+    }
+
+    #[test]
+    fn each_building_opens_when_it_is_finished() {
+        let site = |completion_tick| LotBuilding {
+            status: LotBuildingStatus::Construction,
+            completion_tick,
+            ..home()
+        };
+        let mut buildings = Buildings::default();
+        buildings.put(1, site(5));
+        buildings.put(2, site(9));
+        let mut opened = Vec::new();
+        for tick in 0..20 {
+            match tick {
+                // The next one to open goes away, and two others begin.
+                7 => drop(buildings.remove(2)),
+                8 => drop(buildings.put(3, site(12))),
+                10 => drop(buildings.put(4, site(11))),
+                _ => {}
+            }
+            let in_use = |it: &Buildings| (1..5).filter(|&cell| it.in_use(cell)).count();
+            let before = in_use(&buildings);
+            buildings.open(tick);
+            if in_use(&buildings) > before {
+                opened.push(tick);
+            }
+        }
+        assert_eq!(opened, [5, 11, 12]);
     }
 
     fn open(

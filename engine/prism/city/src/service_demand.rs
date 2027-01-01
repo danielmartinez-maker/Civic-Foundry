@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::air::ILLNESS;
 use crate::building_types::Definition;
 use crate::coverage::Access;
+use crate::ecs::Workers;
 use crate::services::Department;
 use crate::zones::ZoneKind;
 
@@ -144,10 +145,11 @@ const FLU_CARE: f64 = 0.1;
 /// What each site needs. `at` tells what happens there, and `access` how well
 /// services reached it before.
 pub fn needs<'a>(
+    cores: &Workers,
     sites: &[Site],
     people: &People,
-    at: impl Fn(usize) -> Situation,
-    access: impl Fn(usize) -> Option<&'a Access>,
+    at: impl Fn(usize) -> Situation + Sync,
+    access: impl Fn(usize) -> Option<&'a Access> + Sync,
 ) -> Vec<Needs> {
     let unemployment = if people.workforce <= 0.0 {
         0.0
@@ -202,7 +204,7 @@ pub fn needs<'a>(
             garbage: site.definition.garbage_generation,
         }
     };
-    sites.iter().map(needs).collect()
+    cores.each(sites, needs)
 }
 
 /// Ticks in a year of the calendar that people age by.
@@ -329,7 +331,7 @@ mod tests {
             water: 1.0,
             ..Situation::default()
         };
-        needs(&[site], &people, at, |_| None)[0]
+        needs(&Workers::default(), &[site], &people, at, |_| None)[0]
     }
 
     #[test]

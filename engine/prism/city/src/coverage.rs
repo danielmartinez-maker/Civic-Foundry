@@ -242,12 +242,27 @@ struct Doors {
     sites: Vec<usize>,
 }
 
-impl Doors {
-    fn of(streets: &Streets, sites: &[Site]) -> Self {
-        let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
-        Self::new(streets.network, &doors)
+/// The places that services are for.
+pub struct Served<'a> {
+    sites: &'a [Site],
+    doors: Doors,
+}
+
+impl<'a> Served<'a> {
+    pub fn of(workers: &Workers, streets: &Streets, sites: &'a [Site]) -> Self {
+        let doors = workers.each(sites, |site| streets.doors(site.cell));
+        Self {
+            sites,
+            doors: Doors::new(streets.network, &doors),
+        }
     }
 
+    pub fn sites(&self) -> &[Site] {
+        self.sites
+    }
+}
+
+impl Doors {
     /// `doors` has the junctions beside each site.
     fn new(network: &Network, doors: &[Vec<usize>]) -> Self {
         let mut begins = vec![0; network.junctions().len() + 1];
@@ -420,13 +435,12 @@ pub fn access(
     workers: &Workers,
     streets: Streets,
     services: &Services,
-    sites: &[Site],
+    Served { sites, doors }: &Served,
     needs: &[Needs],
     busy: &[f64],
     schools: &[f64],
 ) -> Reach {
     let mut work = HashMap::new();
-    let doors = Doors::of(&streets, sites);
     let mut all = vec![Access::default(); sites.len()];
     for (access, &education) in all.iter_mut().zip(schools) {
         access.education = education;
@@ -722,7 +736,7 @@ pub(crate) fn schooling(
     streets: Streets,
     services: &Services,
     kind: ServiceKind,
-    sites: &[Site],
+    Served { sites, doors }: &Served,
     wants: &[f64],
     policy: SchoolAccess<'_>,
 ) -> Enrollment {
@@ -738,7 +752,6 @@ pub(crate) fn schooling(
     };
     let schools = services.of_kind(kind);
     let seats: Vec<_> = schools.iter().map(|school| room(school, 0.0)).collect();
-    let doors = Doors::of(&streets, sites);
     let schools_at = SchoolDoors {
         junctions: schools.iter().map(|it| streets.doors(it.cell)).collect(),
         districts: policy
@@ -758,7 +771,7 @@ pub(crate) fn schooling(
     let Seating { near, shares, free } = seat_all(
         workers,
         &streets,
-        &doors,
+        doors,
         &schools_at,
         wants,
         &seats,
@@ -885,7 +898,7 @@ mod tests {
         Near::new(sites, &lists, preparation)
     }
 
-    /// Places on a line, by how far along they are.
+    /// Served on a line, by how far along they are.
     fn shares(facilities: &[(f64, f64)], sites: &[(f64, f64)]) -> (Vec<Vec<Share>>, Vec<f64>) {
         let wants: Vec<_> = sites.iter().map(|it| it.1).collect();
         let mut room: Vec<_> = facilities.iter().map(|it| it.1).collect();

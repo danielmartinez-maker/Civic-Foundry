@@ -14,6 +14,7 @@ pub mod column;
 pub mod kept;
 pub mod lookup;
 pub mod numbered;
+pub mod quick;
 pub mod shared;
 pub mod workers;
 
@@ -22,5 +23,6 @@ pub use column::Column;
 pub use kept::{Groups, Keep, Kept, Shown};
 pub use lookup::Lookup;
 pub use numbered::Numbered;
+pub use quick::{Quick, QuickMap};
 pub use shared::Shared;
 pub use workers::{Crew, Workers};
