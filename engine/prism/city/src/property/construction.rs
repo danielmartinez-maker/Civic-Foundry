@@ -80,7 +80,8 @@ const CONTRACTORS: [Contractor; 3] = [
 ];
 
 pub const ALL_CREWS: i64 = 18;
-const MOST_CREWS: f64 = 8.0;
+/// Largest crew booking made by an individual project.
+pub const MOST_CREWS: i64 = 8;
 /// What a crew builds, in whole currency.
 const CREW_VALUE: f64 = 100_000.0;
 /// When more than this share of the crews is busy, building gets slower and costs more.
@@ -133,6 +134,12 @@ struct Financing {
     escalation: f64,
     terms: Terms,
     posted: Posted,
+}
+
+impl Financing {
+    fn holds_crews(&self, tick: i64) -> bool {
+        self.completion_tick > tick
+    }
 }
 
 /// Who pays for a building and who builds it.
@@ -337,6 +344,31 @@ impl ConstructionLoans {
         })
     }
 
+    /// Availability and scheduled releases from the same reservations that admission checks.
+    /// This is a frozen-book projection; it does not book crews or forecast new awards.
+    pub fn crew_calendar(&self, tick: i64) -> CrewCalendar {
+        let mut ends: [BTreeMap<i64, i64>; 3] = std::array::from_fn(|_| BTreeMap::new());
+        for project in self.projects.values().filter(|it| it.holds_crews(tick)) {
+            *ends[project.contractor]
+                .entry(project.completion_tick)
+                .or_default() += project.crews;
+        }
+        let contractors = std::array::from_fn(|at| {
+            let contractor = &CONTRACTORS[at];
+            let releases = ends[at]
+                .iter()
+                .map(|(&tick, &crews)| CrewRelease { tick, crews })
+                .collect();
+            CrewSchedule {
+                id: contractor.id,
+                capacity: contractor.crews,
+                free: contractor.crews - ends[at].values().sum::<i64>(),
+                releases,
+            }
+        });
+        CrewCalendar { tick, contractors }
+    }
+
     fn lent_by(&self, lender: usize) -> f64 {
         let loans = self.projects.values().filter(|it| it.lender == lender);
         loans.fold(0.0, |sum, project| sum + project.terms.loan)
@@ -346,7 +378,7 @@ impl ConstructionLoans {
     fn busy(&self, contractor: usize, tick: i64) -> i64 {
         let projects = self.projects.values();
         projects
-            .filter(|it| it.contractor == contractor && it.completion_tick > tick)
+            .filter(|it| it.contractor == contractor && it.holds_crews(tick))
             .map(|it| it.crews)
             .sum()
     }
@@ -356,7 +388,7 @@ impl ConstructionLoans {
         let award = request.award;
         let tick = request.tick;
         let busy = [0, 1, 2].map(|contractor| self.busy(contractor, tick));
-        let crews = crews_for(request.project.hard_construction_cost);
+        let crews = crew_demand(request.project);
         let used = (busy.iter().sum::<i64>() + crews) as f64 / ALL_CREWS as f64;
         let escalation = escalation(used);
         let delay = LONGEST_DELAY * pressure(used);
@@ -456,6 +488,84 @@ pub struct Usage<T> {
     pub most: T,
 }
 
+/// Crews that become available together when existing appointments end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrewRelease {
+    pub tick: i64,
+    pub crews: i64,
+}
+
+/// One contractor's independent crew pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrewSchedule {
+    pub id: &'static str,
+    pub capacity: i64,
+    pub free: i64,
+    pub releases: Vec<CrewRelease>,
+}
+
+impl CrewSchedule {
+    fn first_fit(&self, crews: i64, now: i64) -> Option<i64> {
+        if crews <= self.free {
+            return Some(now);
+        }
+        if crews > self.capacity {
+            return None;
+        }
+        let mut free = self.free;
+        self.releases.iter().find_map(|release| {
+            free += release.crews;
+            (free >= crews).then_some(release.tick)
+        })
+    }
+}
+
+/// First time one contractor can supply the whole booking, from today's known commitments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrewFit {
+    pub contractor: &'static str,
+    pub tick: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrewCalendar {
+    pub tick: i64,
+    /// The same preference order used by construction finance.
+    pub contractors: [CrewSchedule; 3],
+}
+
+impl CrewCalendar {
+    pub fn free_crews(&self) -> i64 {
+        self.contractors.iter().map(|it| it.free).sum()
+    }
+
+    pub fn largest_available(&self) -> i64 {
+        self.contractors.iter().map(|it| it.free).max().unwrap_or(0)
+    }
+
+    /// Each job uses one contractor. Equal dates prefer the first contractor the book checks.
+    pub fn first_fit(&self, crews: i64) -> Option<CrewFit> {
+        if !(1..=MOST_CREWS).contains(&crews) {
+            return None;
+        }
+        self.contractors
+            .iter()
+            .filter_map(|it| {
+                Some(CrewFit {
+                    contractor: it.id,
+                    tick: it.first_fit(crews, self.tick)?,
+                })
+            })
+            .min_by_key(|it| it.tick)
+    }
+
+    pub fn is_fragmented_for(&self, crews: i64) -> bool {
+        (1..=MOST_CREWS).contains(&crews)
+            && self.free_crews() >= crews
+            && self.largest_available() < crews
+    }
+}
+
 /// How short crews are, from 0 to 1, when this share of them is busy.
 fn pressure(used: f64) -> f64 {
     clamp01((used - BUSY) / (1.0 - BUSY))
@@ -466,8 +576,10 @@ pub fn escalation(used: f64) -> f64 {
     LARGEST_ESCALATION * pressure(used) * pressure(used)
 }
 
-fn crews_for(hard_cost: f64) -> i64 {
-    (hard_cost / CREW_VALUE).ceil().clamp(1.0, MOST_CREWS) as i64
+pub(crate) fn crew_demand(project: &Project) -> i64 {
+    (project.hard_construction_cost / CREW_VALUE)
+        .ceil()
+        .clamp(1.0, MOST_CREWS as f64) as i64
 }
 
 /// `delay` is the share of the usual time that construction takes longer. `leverage` is

@@ -6,6 +6,7 @@
 // A new kind of something must be considered in every rule.
 #![deny(clippy::wildcard_enum_match_arm)]
 pub mod climate;
+pub mod detention;
 pub mod drainage;
 pub mod earthworks;
 pub mod flood;
