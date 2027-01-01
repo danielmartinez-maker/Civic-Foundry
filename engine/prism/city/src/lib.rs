@@ -54,6 +54,7 @@ pub mod family_allowance;
 pub mod features;
 pub mod festivals;
 pub mod field_services;
+pub mod fields;
 mod finder;
 pub mod flood_insurance;
 pub mod floods;
@@ -180,6 +181,7 @@ pub mod water_charges;
 pub mod wealth;
 pub mod wear;
 pub mod weather;
+pub mod woods;
 pub mod zones;
 pub mod zoning_rules;
 

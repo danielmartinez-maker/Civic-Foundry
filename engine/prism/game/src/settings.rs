@@ -21,6 +21,7 @@ use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::family_allowance::{Allowance, Families};
+use prism_domain::fields::Crops;
 use prism_domain::flu::Distance;
 use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
@@ -28,6 +29,7 @@ use prism_domain::nightlife::OpeningHours;
 use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
 use prism_domain::wage_tax::WageRate;
+use prism_domain::woods::Cutting;
 
 use crate::panels::{
     counselors, crowds, culture, debt_rule, difficulty, family_allowance, flood_insurance, justice,
@@ -511,6 +513,17 @@ pub const SETTINGS: &[Setting] = &[
     setting!("debt-advice", "Plans for debts", |city| city.debt_advice().is_offered(), City::offer_debt_advice,
         "none" = false, "Households pay their debts back alone.";
         "plans" = true, "The city adds to what households pay back of their debts.";),
+    setting!("fields", "Leased fields", |city| city.fields().crops(), City::lease_fields,
+        "none" = Crops::None, "Farmers lease no land of the city.";
+        "grain" = Crops::Grain, "Farmers grow grain on the empty land of the city.";
+        "rotation" = Crops::Rotation, "Farmers grow something else every year on the empty land of the city.";),
+    setting!("field-water", "Water for fields", |city| city.fields().are_watered(), City::water_fields,
+        "none" = false, "Fields get no water in droughts.";
+        "spare" = true, "Fields get water in droughts if people do not need it.";),
+    setting!("woods", "Timber", |city| city.woods().cutting(), City::cut_woods,
+        "none" = Cutting::None, "Nobody cuts wood in the forests of the city.";
+        "careful" = Cutting::Careful, "The city has some trees cut, so that as many grow back.";
+        "heavy" = Cutting::Heavy, "The city has many trees cut.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

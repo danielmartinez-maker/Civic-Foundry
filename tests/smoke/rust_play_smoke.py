@@ -3504,6 +3504,34 @@ def check_loan_guarantees() -> None:
         expect(loans).to_have_value("yes")
 
 
+def check_land_use() -> None:
+    """Farmers lease land, wood is cut, and the money is in the books."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        before = game.save()
+        for name, value, said in [
+            ("fields", "grain", "Farmers grow grain"),
+            ("field-water", "spare", "Fields get water in droughts"),
+            ("woods", "heavy", "The city has many trees cut."),
+        ]:
+            page.get_by_test_id(name).select_option(value)
+            expect(message).to_contain_text(said)
+        expect(page.get_by_test_id("fields-status")).to_contain_text("The soil gives 100%")
+        expect(page.get_by_test_id("woods-status")).to_contain_text("forest")
+        game.step(200)
+        after = game.save()
+        assert after["fields"]["fertility"] < 1 and after["fields"]["areWatered"], after["fields"]
+        reasons = {it["reason"] for it in after["treasury"]["transactions"]}
+        assert "Leased fields" in reasons, reasons
+        game.load(before)
+        expect(page.get_by_test_id("fields")).to_have_value("none")
+        game.load(after)
+        expect(page.get_by_test_id("fields")).to_have_value("grain")
+
+
 def check_wages_and_names() -> None:
     """A tax on wages, wages of apprentices, a campaign and a rule on debt, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4220,6 +4248,7 @@ def main() -> None:
     check_internet()
     check_taxis()
     check_wages_and_names()
+    check_land_use()
     check_fire_aid()
     check_loan_guarantees()
     check_warnings_programs_and_radio()

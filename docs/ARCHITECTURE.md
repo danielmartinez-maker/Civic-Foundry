@@ -154,6 +154,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Fast internet, and who works at home | `Internet` | [Fast internet](UTL02_INTERNET.md) |
 | Licenses and rides of taxis | `Taxis`; `Travel` decides who takes one | [Taxis](MOB01_TAXIS.md) |
+| Leased fields, soil that wears out, trees that stand | `Fields`, `Woods` | [Leased fields and timber](RES01_FIELDS.md) |
 | Plans for debts of households | `DebtAdvice`; `Households` has the debts | [Plans to pay debts back](REA02_DEBT_PLANS.md) |
 | The rule on debt | `DebtRule`; `Bonds` has the debt | [A rule on debt](GOV04_DEBT_RULE.md) |
 | What the ground costs for tunnels | `Ground` works it out from `Terrain` and keeps nothing | [Tunnels and stations](SUB02_TUNNELS.md) |

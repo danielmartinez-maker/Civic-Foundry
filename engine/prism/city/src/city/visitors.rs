@@ -87,6 +87,7 @@ impl City {
                     .least(),
             ) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
+            woods: self.woods().appeal(),
             advertised: self.advertised(self.advertising.heard_by(Audience::Visitors)),
             season: self.visitor_season_factor(season_at(self.tick), self.winter_market),
         }

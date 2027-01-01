@@ -169,6 +169,7 @@ impl City {
         AfterMonth "moves" => |city, tick| city.run_moves(tick, city.person_accessibility());
         EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         EarlyMonth "wear of parks" => |city, _| city.wear_parks();
+        EarlyMonth "fields and forests" => |city, _| city.work_the_land();
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandValues "values of land" => |city, tick| city.appraise_land(tick, city.person_accessibility());
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());

@@ -19,11 +19,11 @@ use prism_game::panels::{
     air, appeals, apprentice_wages, attendance, budget, campaign, car_tax, carbon, chronicle,
     city_radio, climate, community, council, counselors, culture, deadlines, debt_advice,
     debt_rule, difficulty, drought, earthquakes, elections, electric_cars, emission_tax, escape,
-    family_doctors, fire_aid, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
-    image_campaign, inspections, internet, justice, loan_guarantees, long_illness, medicines, mods,
-    nightlife, opinion, oversight, park_lights, park_programs, petitions, promises, protests,
-    reconstruction, referendum, reputation, reversals, step_free, storms, street_trees, taxis,
-    unmatched, wage_tax, warnings, weather,
+    family_doctors, fields, fire_aid, flood_insurance, floods, flu, goals, grants, groundwater,
+    hearings, image_campaign, inspections, internet, justice, loan_guarantees, long_illness,
+    medicines, mods, nightlife, opinion, oversight, park_lights, park_programs, petitions,
+    promises, protests, reconstruction, referendum, reputation, reversals, step_free, storms,
+    street_trees, taxis, unmatched, wage_tax, warnings, weather, woods,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -274,6 +274,8 @@ impl App {
             "[data-debt-advice-status]",
             &debt_advice::status(&self.city),
         );
+        page::write("[data-fields-status]", &fields::status(&self.city));
+        page::write("[data-woods-status]", &woods::status(&self.city));
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));

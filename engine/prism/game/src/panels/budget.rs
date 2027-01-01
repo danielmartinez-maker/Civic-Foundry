@@ -12,6 +12,7 @@ use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
 use prism_city::emission_tax::EMISSION_TAX;
 use prism_city::festivals::{FESTIVAL, TICKETS};
+use prism_city::fields::LEASES;
 use prism_city::funerals;
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::heating;
@@ -33,6 +34,7 @@ use prism_city::transit::modes;
 use prism_city::treasury::{CashAudit, Posting};
 use prism_city::utilities::UtilityKind;
 use prism_city::wage_tax::WAGE_TAX;
+use prism_city::woods::TIMBER;
 use prism_domain::compat::city_save::{ByZone, SavedRevenue};
 use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
@@ -196,6 +198,8 @@ impl Category {
             | POWER_SALES
             | CAR_TAX
             | WAGE_TAX
+            | LEASES
+            | TIMBER
             | RETURNED
             | public_homes::RENTS
             | TICKETS

@@ -232,6 +232,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Plans for debts.** `debtAdvice` has `isOffered` and what the city still `owed` for them, in dollars, which is never below zero. The month of the household books has `debtHelp` in cents; it is absent if it was nothing. See [Plans to pay debts back](REA02_DEBT_PLANS.md).
 
+<a id="fields-and-woods"></a>
+
+**Leased fields and timber.** `fields` has the `crops`, `none`, `grain` or `rotation`, the `fertility` from 0.4 to 1, `areWatered` if it is true, and what the city `earned` in the last month. `woods` has the `cutting`, `none`, `careful` or `heavy`, the `stock` of trees from 0.05 to 1, and the same. A city without either leaves them out. See [Leased fields and timber](RES01_FIELDS.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).

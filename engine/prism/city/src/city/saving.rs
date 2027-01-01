@@ -261,6 +261,8 @@ impl City {
             family_doctors: self.features.family_doctors.saved(),
             internet: self.features.internet.saved(),
             taxis: self.features.taxis.saved(),
+            woods: self.features.woods.saved(),
+            fields: self.features.fields.saved(),
             debt_advice: self.features.debt_advice.saved(),
             debt_rule: self.features.debt_rule.saved(),
             image_campaign: self.features.image_campaign.saved(),

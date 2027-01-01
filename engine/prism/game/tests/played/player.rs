@@ -38,11 +38,13 @@ use prism_city::zones::Zoning;
 use prism_domain::car_tax::CarRate;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::emission_tax::EmissionRate;
+use prism_domain::fields::Crops;
 use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
 use prism_domain::subsidies::{MovingHelp, Trade};
 use prism_domain::transit::{StopKind, TransitMode};
 use prism_domain::wage_tax::WageRate;
+use prism_domain::woods::Cutting;
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
 use prism_game::preview;
@@ -699,6 +701,17 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.lease_fields(if are_planted {
+        Crops::Grain
+    } else {
+        Crops::Rotation
+    });
+    city.water_fields(are_planted);
+    city.cut_woods(if are_planted {
+        Cutting::Careful
+    } else {
+        Cutting::None
+    });
     city.offer_debt_advice(are_planted);
     // Refused if it owes too much.
     let _ = city.keep_debt_rule(are_planted);

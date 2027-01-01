@@ -37,6 +37,7 @@ use crate::evictions::SavedEvictions;
 use crate::family_allowance::SavedFamilyAllowance;
 use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
+use crate::fields::SavedFields;
 use crate::fire_aid::SavedFireAid;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
@@ -116,6 +117,7 @@ use crate::wage_tax::SavedWageTax;
 use crate::warnings::SavedWarnings;
 use crate::water_charges::SavedWaterCharges;
 use crate::wealth::SavedWealthYear;
+use crate::woods::SavedWoods;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -419,6 +421,12 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if nobody cuts wood and all has grown back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub woods: Option<SavedWoods>,
+    /// Absent if farmers lease no land and the soil is as good as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<SavedFields>,
     /// Absent if the city does not help with debts and owes nothing for that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt_advice: Option<SavedDebtAdvice>,
@@ -1926,6 +1934,8 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub woods: Option<SavedWoods>,
+    pub fields: Option<SavedFields>,
     pub debt_advice: Option<SavedDebtAdvice>,
     pub debt_rule: Option<SavedDebtRule>,
     pub image_campaign: Option<SavedImageCampaign>,
@@ -2351,6 +2361,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        woods: save.woods,
+        fields: save.fields,
         debt_advice: save.debt_advice,
         debt_rule: save.debt_rule,
         image_campaign: save.image_campaign,

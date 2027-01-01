@@ -22,6 +22,7 @@ use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::evictions::Rule;
 use prism_domain::family_allowance::{Allowance, Families};
+use prism_domain::fields::Crops;
 use prism_domain::flood_insurance::Cover;
 use prism_domain::flu::Distance;
 use prism_domain::grants::Ask;
@@ -39,6 +40,7 @@ use prism_domain::rent_limit::Rise;
 use prism_domain::research::Effort;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 use prism_domain::wage_tax::WageRate;
+use prism_domain::woods::Cutting;
 use prism_world::earthworks::{Earthworks, Operation, Quote};
 use serde::{Deserialize, Serialize};
 
@@ -240,6 +242,9 @@ edits! {
     RunImageCampaign run_image_campaign do_run_image_campaign(is_run: bool) -> ();
     KeepDebtRule keep_debt_rule do_keep_debt_rule(is_kept: bool) -> Result<(), crate::debt_rule::OwesTooMuch>;
     OfferDebtAdvice offer_debt_advice do_offer_debt_advice(is_offered: bool) -> ();
+    LeaseFields lease_fields do_lease_fields(crops: Crops) -> ();
+    WaterFields water_fields do_water_fields(are_watered: bool) -> ();
+    CutWoods cut_woods do_cut_woods(cutting: Cutting) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

@@ -573,6 +573,18 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "households owe rent arrears pay back advice",
     ),
     (
+        "Leased fields",
+        "city",
+        Some("fields"),
+        "farms farmers agriculture crops soil fertility irrigation land",
+    ),
+    (
+        "Timber",
+        "city",
+        Some("woods"),
+        "forest trees wood cut forestry logging",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

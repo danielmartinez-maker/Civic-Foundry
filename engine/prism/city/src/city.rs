@@ -232,6 +232,7 @@ pub mod insight;
 mod inspections;
 pub mod internet;
 mod justice;
+mod land_use;
 mod leaving;
 mod levels;
 mod libraries;

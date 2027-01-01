@@ -40,6 +40,7 @@ pub mod emission_tax;
 pub mod evictions;
 pub mod family_allowance;
 pub mod family_doctors;
+pub mod fields;
 pub mod finance;
 pub mod fire_aid;
 pub mod flood_insurance;
@@ -111,6 +112,7 @@ pub mod warnings;
 pub mod water;
 pub mod wealth;
 pub mod weather;
+pub mod woods;
 
 /// Text that shows as it is within HTML.
 pub fn escape(text: &str) -> String {
