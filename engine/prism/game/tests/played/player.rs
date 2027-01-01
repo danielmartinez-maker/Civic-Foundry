@@ -37,7 +37,7 @@ use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
-use prism_domain::subsidies::Trade;
+use prism_domain::subsidies::{MovingHelp, Trade};
 use prism_domain::transit::{StopKind, TransitMode};
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
@@ -481,6 +481,8 @@ fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let support = prism_city::subsidies::Support::new(share, trade);
     support.map_or(Err("no such share".to_owned()), |support| {
         city.support_firms(support);
+        let helps = [MovingHelp::None, MovingHelp::Half, MovingHelp::All];
+        city.help_to_move(helps[trade as usize % helps.len()]);
         Ok(())
     })
 }

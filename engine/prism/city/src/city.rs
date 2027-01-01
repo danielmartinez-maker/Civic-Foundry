@@ -1327,7 +1327,9 @@ impl City {
     /// other work.
     fn remove_firm(&mut self, cell: usize) {
         let sites = self.sites_for_firms();
-        self.economy.leave_building(cell, self.tick, &sites);
+        let help = self.subsidies.moving();
+        let paid = self.economy.leave_building(cell, self.tick, &sites, help);
+        self.subsidies.owe(paid as f64 / 100.0);
         let economy = &self.economy;
         self.households
             .dismiss(self.tick, |firm| !economy.is_open(firm));

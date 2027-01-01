@@ -12,7 +12,7 @@ use prism_city::public_homes::{self, PublicRent};
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
-use prism_city::subsidies::Support as Subsidy;
+use prism_city::subsidies::{MovingHelp, Support as Subsidy};
 use prism_domain::advertising::{Audience, Reach};
 use prism_domain::community::Support;
 use prism_domain::culture::Funding;
@@ -243,6 +243,10 @@ pub const SETTINGS: &[Setting] = &[
         |city, trade| support_firms(city, city.subsidies().support().share(), trade),
         "all" = Trade::All; "shops" = Trade::Shops; "warehouses" = Trade::Warehouses; "factories" = Trade::Factories;
         says subsidies::chosen),
+    setting!("moving-help", "Help to move for firms", |city| city.subsidies().moving(), City::help_to_move,
+        "none" = MovingHelp::None, "Firms pay for their moves.";
+        "half" = MovingHelp::Half, "The city pays half of a move if a firm loses its building.";
+        "all" = MovingHelp::All, "The city pays for the move if a firm loses its building.";),
     setting!("profit-tax", "Tax on profits", |city| city.profit_tax().rate().share(),
         |city, share| tax_profits(city, share, city.profit_tax().rate().spares_new()),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.15" = 0.15; "0.2" = 0.2; "0.25" = 0.25; "0.3" = 0.3;

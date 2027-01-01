@@ -3688,6 +3688,11 @@ def check_subsidies(game) -> None:
     expect(trade).to_have_value("shops")
     trade.select_option("all")
     share.select_option("0")
+    moving = page.get_by_test_id("moving-help")
+    moving.select_option("half")
+    expect(page.locator("#notification")).to_contain_text("The city pays half of a move")
+    assert game.save()["subsidies"]["moving"] == "half"
+    moving.select_option("none")
     assert "subsidies" not in game.save()
     page.get_by_test_id("tab-budget").click()
 

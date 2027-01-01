@@ -333,7 +333,7 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 <a id="subsidies"></a>
 
-**Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. It is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).
+**Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. `moving` is `half` or `all` if the city pays that of the moves of firms that lose their building. The field is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).
 
 <a id="attendance"></a>
 
