@@ -499,6 +499,148 @@ mod tests {
         assert!(!city.transit().has_tunnels(metro));
     }
 
+    /// The feeder begins a 20-tick tunnel trip immediately before the receiving
+    /// line is enabled. Ordinary metro dwell is twelve ticks, so eight additional
+    /// ticks are needed to meet the arriving transfer.
+    #[test]
+    fn timed_metro_connection_earns_real_boarding_and_is_bounded() {
+        use crate::roads::RoadKind;
+        use crate::transit::{Cohort, Duty, Leg};
+        use prism_domain::transit::Direction;
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        let world = World::generate(41167, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 300_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 9.0, 13.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        let [a, b, c] = [stops[0], stops[1], stops[2]];
+        let first = line(&mut city, TransitMode::Metro, &[a, b]);
+        let second = line(&mut city, TransitMode::Metro, &[b, c]);
+        for route in [first, second] {
+            city.dig_tunnels(route).unwrap();
+        }
+        let service = |fare, enabled| LineService {
+            headway: 100.0,
+            fare,
+            fleet: 1.0,
+            is_enabled: enabled,
+        };
+        city.set_line_service(first, service(4.0, true));
+        city.set_line_service(second, service(6.0, false));
+        city.set_integrated_fares(true);
+        let leg = |line, boarding, alighting| Leg {
+            line,
+            boarding,
+            alighting,
+            direction: Direction::Forward,
+        };
+        let target = city.transit().stops()[&c].cell;
+        let end = city
+            .world
+            .terrain()
+            .grid
+            .sides(target)
+            .find(|&cell| city.network().junction_at(cell).is_some())
+            .unwrap();
+        assert!(city.transit_mut().queue(Cohort {
+            name: "held-connection".into(),
+            trip: "held-connection".into(),
+            weight: 7.0,
+            leg: leg(first, a, b),
+            transfers: vec![leg(second, b, c)],
+            destination: end,
+            waiting_since: 0,
+            paid: None,
+            transfer_since: None,
+        }));
+        for _ in 0..30 {
+            city.step().unwrap();
+            if city
+                .transit()
+                .vehicles()
+                .values()
+                .any(|v| v.line == first && v.duty == Duty::Tunnel(20) && v.onboard.len() == 1)
+            {
+                break;
+            }
+        }
+        assert!(
+            city.transit()
+                .vehicles()
+                .values()
+                .any(|v| { v.line == first && v.duty == Duty::Tunnel(20) && v.onboard.len() == 1 })
+        );
+        assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 28.0);
+        let base = city.save_file().unwrap();
+
+        for (cap, extension, boarded) in [(0, 0, 0.0), (5, 0, 0.0), (10, 8, 7.0)] {
+            let mut city = City::load(&base).unwrap();
+            assert!(city.set_connection_hold(second, cap).is_ok());
+            city.set_line_service(second, service(6.0, true));
+            run(&mut city, 1);
+            let schedule = &city.transit().lines()[&second].schedule;
+            assert_eq!(schedule.connection_hold_ticks, extension);
+            assert_eq!(schedule.hold_ticks, extension);
+            let stopped = city
+                .transit()
+                .vehicles()
+                .values()
+                .find(|v| v.line == second)
+                .unwrap();
+            assert_eq!(
+                stopped.duty,
+                Duty::Stopped {
+                    is_serviced: true,
+                    wait: 11 + extension
+                }
+            );
+            let saved = city.save_file().unwrap();
+            let mut restored = City::load(&saved).unwrap();
+            assert_eq!(restored.save_file().unwrap(), saved);
+            run(&mut city, 25);
+            run(&mut restored, 25);
+            assert_eq!(city.save_file(), restored.save_file());
+            let second_line = &city.transit().lines()[&second];
+            assert_eq!(second_line.schedule.connection_hold_ticks, extension);
+            assert_eq!(second_line.ledger.boardings, boarded);
+            assert_eq!(second_line.ledger.fare_revenue, boarded * 3.0);
+            assert_eq!(travelers(&city), 7.0, "no riders disappear");
+            if extension > 0 {
+                run(&mut city, 40);
+                assert_eq!(
+                    city.transit().lines()[&second]
+                        .ledger
+                        .completed_passenger_weight,
+                    7.0
+                );
+                assert_eq!(travelers(&city), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn timed_metro_connection_refuses_invalid_caps_and_surface_modes() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 2);
+        let bus = line(&mut city, TransitMode::Bus, &stops);
+        let before = city.save_file().unwrap();
+        assert!(city.set_connection_hold(bus, 10).is_err());
+        assert!(city.set_connection_hold(bus, 7).is_err());
+        assert_eq!(city.save_file().unwrap(), before);
+        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        let before = city.save_file().unwrap();
+        assert!(city.set_connection_hold(metro, 7).is_err());
+        assert_eq!(city.save_file().unwrap(), before);
+        assert!(city.set_connection_hold(metro, 20).is_ok());
+        assert_eq!(city.transit().lines()[&metro].connection_hold_ticks, 20);
+        assert!(city.set_connection_hold(metro, 0).is_ok());
+        assert_eq!(city.save_file().unwrap(), before);
+    }
+
     #[test]
     fn integrated_fares_connects_real_rides_and_preserves_saved_entitlement() {
         use crate::roads::RoadKind;
