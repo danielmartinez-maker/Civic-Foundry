@@ -505,6 +505,7 @@ impl App {
         self.show_panel();
         self.follow_equipment();
         self.follow_rental_covenant();
+        self.follow_assessment();
         self.follow_patents();
     }
 

@@ -330,6 +330,7 @@ edits! {
     SetSocialTariff set_social_tariff do_set_social_tariff(tariff: SocialTariff) -> ();
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
     ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
+    ReviewAssessmentMultiple review_assessment_multiple do_review_assessment_multiple(cell: usize, identity: u64, discount_percent: u8, bill_tick: u64, bills: u8) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, Invalid>;
     SetRoadAppropriation set_road_appropriation do_set_road_appropriation(limit_cents: Option<u64>) -> Result<(), crate::treasury::AppropriationRefusal>;
