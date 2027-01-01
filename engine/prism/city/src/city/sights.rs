@@ -4,6 +4,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::parking::CurbRule;
 use prism_domain::world::types::Biome;
 use prism_world::climate::{LocalHeat, Weather};
+use prism_world::detention::{DetentionPreview, DetentionRefusal, DetentionTest};
 use prism_world::flood::{FloodTotals, Storm};
 use prism_world::green::{Barrier, GreenCorridor};
 use prism_world::soil::SoilClass;
@@ -219,6 +220,18 @@ impl City {
         let building = building.filter(|it| it.status == LotBuildingStatus::Occupied)?;
         let definition = building.definition;
         (definition.zone != ZoneKind::Industrial).then(|| cooling_demand(definition, celsius))
+    }
+
+    /// Preview the same storm with current sealing, with and without one dry basin.
+    pub fn compare_detention(
+        &self,
+        x: f64,
+        y: f64,
+        test: DetentionTest,
+    ) -> Result<DetentionPreview, DetentionRefusal> {
+        self.world.preview_detention(x, y, test, |cell| {
+            self.roads.cells()[cell].is_some() || self.is_built_on(cell)
+        })
     }
 
     /// The same storm on the city as it is, and with a cell sealed as proposed.

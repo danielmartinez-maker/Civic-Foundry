@@ -62,8 +62,17 @@ pub fn service_reach(city: &City, department: Department) -> String {
     let mut sites = String::new();
     for site in &audit.worst {
         let (x, y) = (site.cell % width, site.cell / width);
+        let location = city.buildings().id_at(site.cell).map_or_else(
+            || format!("Site ({x}, {y}) unavailable"),
+            |id| {
+                let packed = id.packed();
+                format!(
+                    r#"<button type="button" data-x="{x}" data-y="{y}" data-reach-building="{packed}">Inspect ({x}, {y})</button>"#
+                )
+            },
+        );
         sites.push_str(&format!(
-            r#"<li><button type="button" data-x="{x}" data-y="{y}">Inspect ({x}, {y})</button>: {} residents, {} coverage.</li>"#,
+            "<li>{location}: {} residents, {} coverage.</li>",
             number(site.residents),
             percent(site.access),
         ));

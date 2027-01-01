@@ -73,9 +73,32 @@ def main() -> None:
             first = result.locator("button").first
             expect(first).to_be_visible()
             target = {axis: int(first.get_attribute(f"data-{axis}")) for axis in ("x", "y")}
+            identity = first.get_attribute("data-reach-building")
+            assert identity and identity.isdigit()
             first.click()
             assert game.state()["selected"] == target
             assert game.save() == baseline
+
+            # Remove the real building without refreshing the sampled report.
+            # A stale link must refuse; it cannot select another building at
+            # that location, change the tool, or modify the city.
+            game.use("bulldoze", (target["x"], target["y"]))
+            after_removal = game.save()
+            assert after_removal != baseline
+            assert all(str(item.get("kernelId")) != identity
+                       for item in after_removal["buildings"]["items"])
+            if not first.is_visible():
+                page.get_by_test_id("tab-city").click()
+            assert first.get_attribute("data-reach-building") == identity
+            before_stale = game.state()
+            first.click()
+            expect(page.locator("#notification")).to_contain_text(
+                "That sampled building no longer exists. Sample again."
+            )
+            for key in ("tool", "selected"):
+                assert game.state()[key] == before_stale[key]
+            assert game.save() == after_removal
+
             game.load(baseline)
             expect(result).to_contain_text("No snapshot sampled yet.")
             if not sample.is_visible():

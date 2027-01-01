@@ -206,6 +206,8 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
             if !std::mem::take(&mut app.has_opened_taxes) {
                 app.taxes_opened();
             }
+        } else if details.has_attribute("data-crew-dispatch") {
+            app.show_crew_dispatch();
         } else {
             app.inspector_opened(&details);
         }
@@ -311,16 +313,38 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.set_speed(speed.parse().unwrap_or(0.0));
     } else if let Some(kind) = get("data-find") {
         app.find_traveler(&kind);
-    } else if button.has_attribute("data-use-selection") {
-        app.use_selection();
+    } else if let Some(comparison) = get("data-use-selection") {
+        app.use_selection(&comparison);
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
-    } else if page::closest::<Element>(
-        button,
-        "[data-road-access-audit], [data-service-reach-audit]",
-    )
-    .is_some()
-    {
+    } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {
+        let cell = [get("data-x"), get("data-y")].map(|it| it?.parse::<usize>().ok());
+        let sampled = get("data-reach-building").and_then(|it| it.parse::<u64>().ok());
+        let current = if let [Some(x), Some(y)] = cell {
+            let grid = &app.city.world.terrain().grid;
+            (x < grid.width && y < grid.height)
+                .then(|| y * grid.width + x)
+                .and_then(|at| app.city.buildings().id_at(at))
+                .map(|id| id.packed())
+        } else {
+            None
+        };
+        if let [Some(x), Some(y)] = cell
+            && sampled.is_some()
+            && sampled == current
+        {
+            let cell = (x, y);
+            app.pick_tool("inspect");
+            app.selected = Some(cell);
+            app.look_at(cell, true);
+            app.show_inspector();
+        } else {
+            app.say(
+                "That sampled building no longer exists. Sample again.",
+                Mood::Bad,
+            );
+        }
+    } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
             app.look_at((x, y), true);
