@@ -261,6 +261,19 @@
             </select>
           </label>
           <p class="legend" data-step-free-status data-testid="step-free-status"></p>
+          <h4>Service reach audit</h4>
+          <label class="field-row">
+            <span>Service to review</span>
+            <select data-service-reach-department data-testid="service-reach-department">
+              <option value="1">Fire</option>
+              <option value="2">Police</option>
+              <option value="3" selected>Healthcare</option>
+              <option value="4">Education</option>
+              <option value="5">Garbage</option>
+            </select>
+          </label>
+          <button type="button" class="panel-btn" data-action="sample-service-reach" data-testid="sample-service-reach">Sample selected service</button>
+          <div data-service-reach-audit data-testid="service-reach-audit" aria-live="polite">No snapshot sampled yet.</div>
         </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Mods"><h3>Mods</h3><div data-mods data-testid="mods"></div><input id="mod-file" type="file" accept=".json,application/json" aria-label="File of a mod" hidden></section>
@@ -877,6 +890,8 @@
             <button class="action-btn" type="button" data-action="promise-appeal">Promise it</button>
             <button class="action-btn" type="button" data-action="decline-appeal">Decline</button>
           </div>
+          <p class="legend" data-appeal-continuance-status data-testid="appeal-continuance-status" role="status"></p>
+          <button class="action-btn" type="button" data-action="continue-appeal" data-testid="appeal-continuance">Request one-month continuance</button>
           <p class="legend" data-firm-trust data-testid="firm-trust"></p></section>
         <section class="economy-summary" aria-label="What the city is known for"><h3>What the city is known for</h3><div data-specialties data-testid="specialties"></div>
         <label class="field-row">

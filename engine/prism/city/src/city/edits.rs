@@ -229,6 +229,7 @@ edits! {
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
     CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<LineNumber>;
     DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
+    ContinueAppeal continue_appeal do_continue_appeal() -> Result<Appeal, crate::appeals::ContinuanceRefusal>;
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
     DeleteLine delete_line do_delete_line(line: LineNumber) -> Option<f64>;
