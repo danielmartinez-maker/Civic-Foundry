@@ -119,6 +119,8 @@ struct Round {
     displaced: f64,
     rehoused: f64,
     failed: f64,
+    /// Those of them whom owners refused.
+    refused: f64,
     moved_in: BTreeMap<Address, f64>,
     moved_out: BTreeMap<Address, f64>,
     displaced_from: BTreeMap<Address, f64>,
@@ -371,6 +373,7 @@ impl Residents {
             displaced_residents_this_cycle: round.displaced,
             rehoused_displaced_residents_this_cycle: round.rehoused,
             failed_search_residents_this_cycle: round.failed,
+            refused_residents_this_cycle: round.refused,
             cost_burdened_residents: by_band
                 .iter()
                 .fold(0.0, |sum, band| sum + band.cost_burdened_residents),
@@ -578,6 +581,10 @@ fn place(households: &mut Households, vacancies: &mut Vacancies, round: &mut Rou
         let found = vacancies.best(who, |_| true, |offer| can_get(household, offer));
         let Some(found) = found else {
             round.failed += household.size();
+            // Somebody else could have had a home.
+            if vacancies.best(who, |_| true, |_| true).is_some() {
+                round.refused += household.size();
+            }
             continue;
         };
         let offer = vacancies.market.offers()[found];
@@ -734,6 +741,8 @@ pub struct HousingReport {
     pub displaced_residents_this_cycle: f64,
     pub rehoused_displaced_residents_this_cycle: f64,
     pub failed_search_residents_this_cycle: f64,
+    /// Those of them whom owners refused, while no other home has room for the rest.
+    pub refused_residents_this_cycle: f64,
     pub cost_burdened_residents: f64,
     pub totals: Relocations,
     pub by_band: Vec<BandReport>,
@@ -1026,5 +1035,57 @@ mod tests {
         assert_eq!(residents.report().housed_residents, 10.0);
         assert_eq!(residents.report().cost_burdened_residents, 0.0);
         assert!(residents.report().by_building.is_empty());
+    }
+
+    #[test]
+    fn nobody_is_passed_over_by_those_who_choose_later() {
+        use prism_world::random::SeededRandom;
+
+        let mut random = SeededRandom::new(5);
+        let (mut without, mut compared) = (0, 0);
+        for _ in 0..60 {
+            let homes = (1..=1 + random.next_below(4)).map(|cell| {
+                let rent = 600.0 + 1_500.0 * random.next_f64();
+                (cell, rent)
+            });
+            let market = market(&homes.collect::<Vec<_>>());
+            let mut households = Households::new(9);
+            let numbers: Vec<_> = (0..40)
+                .map(|_| {
+                    let ages = vec![30; 1 + random.next_below(4)];
+                    households.add_household(None, &ages)
+                })
+                .collect();
+            let all = households.people();
+            // What they want may change with the home that they get.
+            let wanted: Vec<_> = numbers
+                .iter()
+                .map(|&it| *households.find(it).unwrap())
+                .collect();
+            Residents::default().settle(&mut households, &market, Moves::Forced, 50);
+            check(&households, &market);
+            assert_eq!(households.people(), all, "nobody gets lost");
+            let got: Vec<_> = numbers
+                .iter()
+                .map(|&it| households.find(it).unwrap().home())
+                .collect();
+            for (at, who) in wanted.iter().enumerate() {
+                without += usize::from(got[at].is_none());
+                let score = |home: &Home| {
+                    let offer = market.offer(home.address, home.tenure).unwrap();
+                    offer.score(who.band, who.tenure)
+                };
+                let own = got[at].as_ref().map_or(f64::MIN, score);
+                let later = wanted[at..].iter().zip(&got[at..]);
+                // They would have fit where larger households are.
+                for (_, home) in later.filter(|it| it.0.members.len() >= who.members.len()) {
+                    if let Some(home) = home {
+                        compared += 1;
+                        assert!(score(home) <= own + ALIKE);
+                    }
+                }
+            }
+        }
+        assert!(without > 50 && compared > 500, "{without} {compared}");
     }
 }

@@ -176,6 +176,7 @@ impl City {
             treasury: SavedTreasury {
                 balance: self.treasury.balance(),
                 transactions: self.saved_postings(),
+                road_appropriation: self.treasury.saved_road_appropriation(),
             },
             roads: self.saved_roads(),
             private_car_left_turn_bans: Some(self.network.bans()),
@@ -245,6 +246,7 @@ impl City {
             utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
+            air: self.air.saved(),
             soil: self.soil.saved(self.world.terrain().grid),
             street_trees: self.features.street_trees.saved(),
             promise: self.promise,
@@ -686,5 +688,80 @@ fn legacy_terrain(terrain: &TerrainFieldSnapshot) -> LegacyTerrainSnapshot {
         width: terrain.width,
         height: terrain.height,
         cells: terrain.samples.iter().map(cell).collect(),
+    }
+}
+
+#[cfg(test)]
+mod road_appropriation_save_tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn road_construction_spend_and_cap_edit_replay_at_the_same_tick() {
+        let mut city = City::living().ok().unwrap();
+        let terrain = city.world.terrain();
+        let cell = (0..terrain.grid.len())
+            .find(|&cell| {
+                terrain.buildable[cell] != 0
+                    && city.roads.cells()[cell].is_none()
+                    && !city.is_occupied(cell)
+            })
+            .unwrap();
+        let position = (
+            (cell % terrain.grid.width) as f64,
+            (cell / terrain.grid.width) as f64,
+        );
+
+        assert_eq!(city.set_road_appropriation(Some(0)), Ok(()));
+        let initial = city.save_file().unwrap();
+        assert!(matches!(
+            city.build_road(&[position], crate::roads::RoadKind::Local),
+            Err(super::super::BuildRoadRefusal::Road(
+                crate::roads::RoadRefusal::AppropriationExceeded { .. }
+            ))
+        ));
+        assert_eq!(city.save_file().unwrap(), initial);
+        assert_eq!(city.journal().entries().len(), 1);
+        assert_eq!(city.set_road_appropriation(Some(25_000)), Ok(()));
+        let cost = city
+            .build_road(&[position], crate::roads::RoadKind::Local)
+            .unwrap();
+        let cap = city.road_appropriation().unwrap();
+        assert_eq!(cap.spent_cents, (cost * 100.0).round() as u64);
+        assert_eq!(city.journal().entries().len(), 3);
+        let mut replay = City::load(city.journal().first_save().unwrap())
+            .ok()
+            .unwrap();
+        for entry in city.journal().entries() {
+            assert_eq!(replay.tick, entry.tick);
+            assert!(replay.redo(&entry.edit));
+        }
+        assert_eq!(replay.save_file(), city.save_file());
+        let loaded = City::load(&city.save_file().unwrap()).ok().unwrap();
+        assert_eq!(loaded.road_appropriation(), Some(cap));
+    }
+
+    #[test]
+    fn saved_cap_survives_and_invalid_fields_are_rejected() {
+        let city = City::living().ok().unwrap();
+        let mut save: Value = serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+        assert!(save["treasury"].get("roadAppropriation").is_none());
+        let cap = json!({"limitCents": 50000, "spentCents": 1200, "period": 0});
+        save["treasury"]["roadAppropriation"] = cap.clone();
+        let load = |save: &Value| City::load(&serde_json::to_vec(save).unwrap());
+        let city = load(&save).ok().unwrap();
+        let after: Value = serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+        assert_eq!(after["treasury"]["roadAppropriation"], cap);
+
+        for invalid in [
+            Value::Null,
+            json!({"limitCents": 50000, "spentCents": 50001, "period": 0}),
+            json!({"limitCents": 10000000001_u64, "spentCents": 0, "period": 0}),
+            json!({"limitCents": 50000, "spentCents": 0, "period": 1_000_000}),
+            json!({"limitCents": 1.5, "spentCents": 0, "period": 0}),
+        ] {
+            save["treasury"]["roadAppropriation"] = invalid;
+            assert!(load(&save).is_err());
+        }
     }
 }

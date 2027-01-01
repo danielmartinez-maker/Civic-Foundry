@@ -118,6 +118,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         Some("opinion"),
         "approval mayor election vote satisfied opponent candidate council",
     ),
+    (
+        "Who finds nothing",
+        "city",
+        Some("unmatched"),
+        "jobs unemployed homeless homes shortage reach full schools services why",
+    ),
     ("Goals", "city", Some("goals"), "aims achievements"),
     (
         "Grants",
@@ -588,7 +594,7 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 53] = [
+const LAYERS: [(&str, Layer, &str, &str); 54] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -636,6 +642,12 @@ const LAYERS: [(&str, Layer, &str, &str); 53] = [
         Layer::Service,
         "air",
         "pollution smog wind factories",
+    ),
+    (
+        "Noise",
+        Layer::Service,
+        "noise",
+        "loud streets traffic quiet",
     ),
     (
         "Power lines",

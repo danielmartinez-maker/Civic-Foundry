@@ -427,6 +427,9 @@ pub fn build_road(city: &mut City, kind: RoadKind, cells: &[usize]) -> Result<()
             RoadRefusal::Unbuildable => "unbuildable terrain",
             RoadRefusal::AlreadyThere => "road already exists",
             RoadRefusal::InsufficientFunds { .. } => "insufficient funds",
+            RoadRefusal::AppropriationExceeded { .. } => {
+                "monthly road appropriation exceeded (see Budget)"
+            }
         }),
     }
 }

@@ -98,6 +98,12 @@ fn noise(city: &City, cell: usize) -> Vec<String> {
         "Relative road noise: {} / 100 (simulation estimate, not dB)",
         fixed(noise.index, 1)
     )];
+    if noise.in_the_open - noise.index >= 1.0 {
+        lines.push(format!(
+            "Without the walls and trees around, it would be {}",
+            fixed(noise.in_the_open, 1)
+        ));
+    }
     if let Some([from, to]) = noise.loudest {
         lines.push(format!(
             "Strongest nearby road segment: {} to {}",

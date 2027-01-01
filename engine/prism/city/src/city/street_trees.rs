@@ -93,7 +93,7 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 150);
         let (home, _) = city.residents_by_cell()[0];
-        let air = |city: &City| city.breathing(&city.air()).mean;
+        let air = |city: &City| city.air_with_trees(city.street_trees().grown());
         let heat = |city: &City| city.heat(home).local.air_temperature;
         let (dirty, hot) = (air(&city), heat(&city));
         assert_eq!(city.pass_month_of::<StreetTrees>(), 0.0);
@@ -105,7 +105,7 @@ mod tests {
             city.pass_month_of::<StreetTrees>();
         }
         assert!(air(&city) < dirty);
-        assert!((city.breathing(&city.air_with_trees(0.0)).mean - dirty).abs() < 1e-12);
+        assert!((city.air_with_trees(0.0) - dirty).abs() < 1e-12);
         let cooler = hot - heat(&city);
         assert!(cooler > 0.1 && cooler <= SHADE, "{cooler}");
         let mean = city.shade_at_home(1.0);

@@ -19,7 +19,7 @@ use prism_game::panels::{
     family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
     inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
     park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
-    step_free, storms, street_trees, weather,
+    step_free, storms, street_trees, unmatched, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -150,6 +150,7 @@ impl App {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
+        page::write_html("[data-unmatched]", &unmatched::html(&self.city));
         page::write("[data-term-charter]", elections::charter(&self.city));
         page::set_disabled(
             r#"[data-action="adopt-term-limits"]"#,

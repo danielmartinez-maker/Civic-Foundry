@@ -9,6 +9,8 @@ New saves carry two markers:
 
 The rest is the city data that Save V34 held, with new optional fields, and with `residents` instead of five older fields. Players never see the format number.
 
+**Road construction budget.** In format 2 only, optional `treasury.roadAppropriation` contains `limitCents` (0 to 10,000,000,000 inclusive), `spentCents` (0 to the limit) and a zero-based accounting `period` (no later than `clock.tick / 50`, rounded down). All three are integers; null is invalid. A previous period's spending is ignored for the current allowance. Absent means no cap; the ordinary cash journal and starting balance are unchanged. See [Road construction budget](GOV01_ROAD_APPROPRIATION.md).
+
 | File                                                      | Result                                                                                                                                          |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `saveFormat: 2`                                           | Loads.                                                                                                                                          |
@@ -225,6 +227,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 **Prices and household books.** The optional `economy.markets` has prices and wages compared to usual, and the optional `residents.books` the accounts of households and those they deal with. See [Prices, wages and the money of households](ECO08_PRICES.md).
 
 **Offices.** Firms can have the kind `office` and the trade `professional_services`. See [Offices, customers and jobs that are missing](ECO08_OFFICES.md).
+
+<a id="air"></a>
+
+**Dirty air.** `air` has what is in the air from `factories`, `stations`, `traffic` and `waste`. Each is a list of dirty cells next to each other in a row, row by row, with the `x` and `y` of the first one and `dirt` for each of them, in parts of 1/262,144 of a unit and above 0. A list is absent if it is empty. `went` has what came and where dirt went in the last round, in the same parts: `came`, `fell`, `washed`, `taken` and `left`. All of `air` is absent if the air is clean. Saves from before have none, so their air starts clean and fills up within two months. Cells off the map, out of order or named twice, and amounts that cannot be make a save invalid. See [Air pollution](ENV02_AIR.md).
 
 <a id="soil"></a>
 
