@@ -184,8 +184,7 @@ fn old_saves_stay_default_and_contradictory_equipment_is_refused() {
 fn equipment_refuses_capex_overflow_without_charging_a_firm() {
     let (city, cell, quote) = fixture();
     let cash = funded(&city, &quote, quote.price_cents + quote.reserve_cents);
-    let mut save: prism_domain::compat::city_save::SaveFile =
-        serde_json::from_slice(&cash).unwrap();
+    let mut save = City::load(&cash).unwrap().saved();
     save.city.firm_accounts.as_mut().unwrap().flows.capex =
         prism_domain::js_math::MAX_SAFE_INTEGER as i64;
     let mut city = City::load(&serde_json::to_vec(&save).unwrap()).unwrap();
