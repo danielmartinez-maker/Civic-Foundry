@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use prism_city::city::City;
-use prism_city::property::construction::{ALL_CREWS, BUSY, Usage, escalation};
+use prism_city::property::construction::{
+    ALL_CREWS, BUSY, CrewCalendar, MOST_CREWS, Usage, escalation,
+};
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::property::{
     BandCounts, OwnerKind, SavedConstructionFinance, SavedFinancing, SavedHomeMarket,
@@ -335,8 +337,80 @@ fn construction_rows(city: &City, book: &SavedConstructionFinance) -> Vec<Row> {
 
 /// From a name like `lender:regional_bank`.
 fn company_name<T>(company: &Usage<T>) -> String {
-    let (_, name) = company.id.split_once(':').unwrap_or(("", company.id));
+    company_label(company.id)
+}
+
+pub(crate) fn company_label(id: &str) -> String {
+    let (_, name) = id.split_once(':').unwrap_or(("", id));
     capitalized(&name.replace('_', " "))
+}
+
+pub(crate) fn crew_fit_label(calendar: &CrewCalendar, crews: i64) -> String {
+    let Some(fit) = calendar.first_fit(crews) else {
+        return "No contractor of this size".to_owned();
+    };
+    let date = if fit.tick == calendar.tick {
+        "Now".to_owned()
+    } else {
+        format!("Tick {}", fit.tick)
+    };
+    let reason = if calendar.is_fragmented_for(crews) {
+        " · Free crews split across contractors"
+    } else if calendar.free_crews() < crews {
+        " · Too few free crews now"
+    } else {
+        ""
+    };
+    format!("{date} · {}{reason}", company_label(fit.contractor))
+}
+
+/// Content of the Housing contractor calendar. The surrounding disclosure stays open while
+/// the city updates this reading.
+pub fn crew_dispatch_html(city: &City) -> String {
+    use std::fmt::Write;
+
+    let calendar = city.property().construction.crew_calendar(city.tick as i64);
+    let mut html = format!(
+        r#"<p>{} free crews citywide; {} at the largest available contractor.</p><p>At tick {}. Each project needs its whole crew from one contractor. Existing loan bookings determine releases, which can precede physical openings. This is a crew forecast only: new bookings, the next auction, permits and funding can change when work starts.</p><h4 class="dashboard-heading">Scheduled crew releases</h4><div class="economy-grid">"#,
+        calendar.free_crews(),
+        calendar.largest_available(),
+        calendar.tick,
+    );
+    for contractor in &calendar.contractors {
+        let id = contractor.id.trim_start_matches("contractor:");
+        let releases = contractor
+            .releases
+            .iter()
+            .map(|release| {
+                let crew = if release.crews == 1 { "crew" } else { "crews" };
+                format!("{} {crew} at tick {}", release.crews, release.tick)
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let releases = if releases.is_empty() {
+            "No future releases booked"
+        } else {
+            &releases
+        };
+        let _ = write!(
+            html,
+            r#"<div class="economy-row" data-testid="crew-release-{}"><span>{}</span><strong>{}/{} free · {releases}</strong></div>"#,
+            escape(id),
+            escape(&company_label(contractor.id)),
+            contractor.free,
+            contractor.capacity
+        );
+    }
+    html += r#"</div><h4 class="dashboard-heading">First feasible crew booking</h4><div class="economy-grid">"#;
+    for crews in 1..=MOST_CREWS {
+        let crew = if crews == 1 { "crew" } else { "crews" };
+        let _ = write!(
+            html,
+            r#"<div class="economy-row" data-testid="crew-fit-{crews}"><span>{crews} {crew}</span><strong>{}</strong></div>"#,
+            escape(&crew_fit_label(&calendar, crews)),
+        );
+    }
+    html + "</div>"
 }
 
 fn mortgage_rows(book: &MortgageBook) -> [Row; 4] {

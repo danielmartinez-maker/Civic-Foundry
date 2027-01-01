@@ -228,7 +228,11 @@ impl World {
         storm: Storm,
         impervious: Option<&[f64]>,
     ) -> Result<FloodResult, FloodError> {
-        let input = FloodInput {
+        flood::run_in_order(storm, self.flood_input(impervious), &self.hydrology.order)
+    }
+
+    pub(crate) fn flood_input<'a>(&'a self, impervious: Option<&'a [f64]>) -> FloodInput<'a> {
+        FloodInput {
             width: self.terrain.grid.width,
             height: self.terrain.grid.height,
             meters_per_cell: self.terrain.meters_per_cell,
@@ -237,8 +241,7 @@ impl World {
             receiver: &self.hydrology.receiver,
             channel_capacity: &self.hydrology.channel_capacity,
             impervious,
-        };
-        flood::run_in_order(storm, input, &self.hydrology.order)
+        }
     }
 }
 

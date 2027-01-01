@@ -6,6 +6,7 @@ import re
 
 from playwright.sync_api import expect
 
+from rust_crew_dispatch_smoke import check as check_crew_dispatch
 from rust_game import open_game
 from rust_subdivision_smoke import check_subdivision
 
@@ -244,6 +245,12 @@ def check_projects(game) -> None:
     for text in ("Last auction: tick", "Tentative winner:", "Admission: cleared", "Live commitment:"):
         expect(auction).to_contain_text(text)
 
+    fit = page.get_by_test_id("candidate-crew-fit")
+    fit.locator("summary").press("Enter")
+    expect(fit).to_contain_text("Tentative winner needs")
+    expect(fit).to_contain_text("The winning project was admitted")
+    expect(fit).not_to_contain_text("Earliest crew fit")
+
     def status() -> str:
         items = game.save()["buildings"]["items"]
         return next(it["status"] for it in items if (it["x"], it["y"]) == (x, y))
@@ -274,6 +281,8 @@ def main() -> None:
         check_eviction(game)
         check_projects(game)
         check_subdivision(game)
+    for size in [(1600, 1000), (1024, 650)]:
+        check_crew_dispatch(*size)
     print("RUST_HOUSING_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 
 
