@@ -1,8 +1,8 @@
-//! Advertising for the city, so that more people want to visit it.
+//! Advertising for the city, so that more people want to visit it or to live there.
 
 use crate::Invalid;
-pub use prism_domain::advertising::Reach;
 use prism_domain::advertising::SavedAdvertising;
+pub use prism_domain::advertising::{Audience, Reach};
 use prism_world::js_math::clamp01;
 
 pub const REACHES: [Reach; 3] = [Reach::None, Reach::Region, Reach::Country];
@@ -21,6 +21,7 @@ pub struct Advertising {
     reach: Reach,
     /// From 0 to 1.
     heard: f64,
+    audience: Audience,
 }
 
 /// Each month.
@@ -49,10 +50,19 @@ pub fn gain(heard: f64, fame: f64) -> f64 {
 
 impl Advertising {
     pub(crate) fn load(saved: Option<SavedAdvertising>) -> Result<Self, Invalid> {
-        let Some(SavedAdvertising { reach, heard }) = saved else {
+        let Some(SavedAdvertising {
+            reach,
+            heard,
+            audience,
+        }) = saved
+        else {
             return Ok(Self::default());
         };
-        let advertising = Self { reach, heard };
+        let advertising = Self {
+            reach,
+            heard,
+            audience,
+        };
         let is_valid =
             (heard == 0.0 || (LEAST..=1.0).contains(&heard)) && advertising != Self::default();
         is_valid
@@ -61,8 +71,16 @@ impl Advertising {
     }
 
     pub(crate) fn saved(&self) -> Option<SavedAdvertising> {
-        let Self { reach, heard } = *self;
-        (*self != Self::default()).then_some(SavedAdvertising { reach, heard })
+        let Self {
+            reach,
+            heard,
+            audience,
+        } = *self;
+        (*self != Self::default()).then_some(SavedAdvertising {
+            reach,
+            heard,
+            audience,
+        })
     }
 
     pub fn reach(&self) -> Reach {
@@ -72,6 +90,27 @@ impl Advertising {
     /// The share of people outside who have heard of the city.
     pub fn heard(&self) -> f64 {
         self.heard
+    }
+
+    pub fn audience(&self) -> Audience {
+        self.audience
+    }
+
+    /// Talks to others from now on. They have heard nothing yet.
+    pub(crate) fn address(&mut self, audience: Audience) {
+        if self.audience != audience {
+            self.audience = audience;
+            self.heard = 0.0;
+        }
+    }
+
+    /// The share of an audience that has heard of the city.
+    pub(crate) fn heard_by(&self, audience: Audience) -> f64 {
+        if self.audience == audience {
+            self.heard
+        } else {
+            0.0
+        }
     }
 
     pub(crate) fn advertise(&mut self, reach: Reach) {
@@ -98,7 +137,10 @@ mod tests {
     }
 
     fn with(reach: Reach) -> Advertising {
-        Advertising { reach, heard: 0.0 }
+        Advertising {
+            reach,
+            ..Advertising::default()
+        }
     }
 
     #[test]
@@ -116,6 +158,22 @@ mod tests {
     }
 
     #[test]
+    fn a_new_audience_has_heard_nothing() {
+        let mut it = after(12, with(Reach::Country));
+        let heard = it.heard();
+        it.address(Audience::Visitors);
+        assert_eq!(it.heard(), heard);
+        assert_eq!(it.heard_by(Audience::Visitors), heard);
+        assert_eq!(it.heard_by(Audience::Residents), 0.0);
+        it.address(Audience::Residents);
+        assert_eq!(it.heard(), 0.0);
+        let it = after(12, it);
+        assert_eq!(it.heard_by(Audience::Residents), heard);
+        assert_eq!(it.heard_by(Audience::Visitors), 0.0);
+        assert_eq!(Advertising::load(it.saved()), Ok(it));
+    }
+
+    #[test]
     fn it_does_more_for_a_famous_city() {
         assert_eq!(gain(0.0, 1.0), 0.0);
         assert!((gain(1.0, 1.0) - 0.3).abs() < 1e-12);
@@ -125,7 +183,13 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load = |reach, heard| Advertising::load(Some(SavedAdvertising { reach, heard }));
+        let load = |reach, heard| {
+            Advertising::load(Some(SavedAdvertising {
+                reach,
+                heard,
+                audience: Audience::Visitors,
+            }))
+        };
         for good in [with(Reach::Region), after(3, with(Reach::Country))] {
             assert_eq!(Advertising::load(good.saved()), Ok(good));
         }

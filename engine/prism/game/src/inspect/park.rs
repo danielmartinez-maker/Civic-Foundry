@@ -19,16 +19,17 @@ pub fn park(city: &City, cell: usize) -> Inspection {
     } else if is_crowded {
         "Crowded, so it is worth less to each visitor. Build another park nearby."
     } else {
-        "There is room for more residents."
+        "There is room for more people."
     };
     Inspection {
         kind: "park",
         title: definition.label.to_owned(),
         lines: vec![
             format!(
-                "Visitors: {} of {} residents it has room for",
+                "Visitors: {} of {} people it has room for{}",
                 whole(park.visitors),
-                plain(definition.capacity)
+                plain(definition.capacity),
+                from_hotels(park.guests)
             ),
             format!(
                 "Walking distance: up to {} m along streets",
@@ -53,6 +54,15 @@ pub fn park(city: &City, cell: usize) -> Inspection {
             ),
             state.to_owned(),
         ],
+    }
+}
+
+/// Those who do not live here.
+fn from_hotels(guests: f64) -> String {
+    if guests >= 0.5 {
+        format!(", {} from hotels", whole(guests))
+    } else {
+        String::new()
     }
 }
 
@@ -127,6 +137,12 @@ mod tests {
         });
         let free = free.expect("room for a park");
         (city, free)
+    }
+
+    #[test]
+    fn players_see_who_comes_from_hotels() {
+        assert_eq!(super::from_hotels(0.0), "");
+        assert_eq!(super::from_hotels(41.6), ", 42 from hotels");
     }
 
     #[test]

@@ -16,6 +16,8 @@ Power stations burn gas at first. In the Inspector, players can rebuild one for 
 
 In the test with six parks in the sample town and no gas, power was short in 17 of 240 rounds with batteries and in 70 without.
 
+**Power for the region.** In **City → Carbon footprint**, players can sell power from wind and sun that nobody needs and no battery stores. The region pays $0.50 for each unit in a round of 10 ticks, so $2.50 a month for a unit that is always left. The money comes with the monthly settlement. Gas stations never run for the region. Batteries fill first, as power in calm weather is worth more to the city than what the region pays.
+
 **What players see.** The form in the Inspector compares the sources before the player pays. A park says what it can give in the weather of today, and in winter and summer. The panel for the carbon footprint says how much of the power is from the city's wind and sun, how full the batteries are, and how much power is lost because nobody needs or stores it. Wind parks and solar parks have two looks each.
 
 **Rules for rebuilding.** The city needs the money, and a broken station has to be repaired first. A rebuilt station is as good as new and keeps its place, its name and its feeder setting. Like any other, it wears down, needs maintenance and can break.
@@ -26,4 +28,4 @@ In the test with six parks in the sample town and no gas, power was short in 17 
 
 **Saves.** Two optional fields, without a new format. See [the save format](SAVE_FORMAT.md#energy-source).
 
-**Not there yet.** Batteries at homes or without a park, power that is sold to the region, models for batteries, blades that turn, and wind that differs from place to place.
+**Not there yet.** Batteries at homes or without a park, models for batteries, blades that turn, and wind that differs from place to place.

@@ -351,6 +351,8 @@ pub struct Interest {
     pub heritage: f64,
     /// The same for traditions.
     pub culture: f64,
+    /// The same for the trades that the city is known for.
+    pub trades: f64,
     /// How well streets and utilities work, from 0 to 1.
     pub comfort: f64,
     /// The tax on each guest, in dollars.
@@ -371,7 +373,8 @@ impl Interest {
             + self.festival
             + self.matches
             + self.heritage
-            + self.culture;
+            + self.culture
+            + self.trades;
         let visitors = PER_SIGHT * sights * clamp01(self.comfort) * willingness(self.room_tax);
         (visitors * (1.0 + self.advertised) * self.season).floor() as u32
     }
@@ -483,6 +486,7 @@ mod tests {
             matches: 0.0,
             heritage: 0.0,
             culture: 0.0,
+            trades: 0.0,
             advertised: 0.0,
             comfort: 0.5,
             room_tax: USUAL_TAX,

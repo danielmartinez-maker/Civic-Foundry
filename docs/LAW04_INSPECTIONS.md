@@ -22,6 +22,7 @@ In the City panel, under Inspections, players choose how many inspectors there a
 
 - Owners whose tenants pay for half of the building or more repair it. Then no part of it is worse than 10 points above what the rules ask for.
 - All others have no money for that. They pay a fine of 50 cents for each square meter that tenants pay for, and get another two months. Empty buildings bring no fines, as their owners earn nothing.
+- If players want it, the city pays for these repairs instead, and nobody pays a fine. That costs $1 for each square meter of floor and each point of the condition that comes back, as [rebuilding](RSK04_RECONSTRUCTION.md) does, and comes with the bill of the inspectors. A city that did not pay all its bills of last month helps nobody.
 - If a building is good enough by then, as its owner renovated it or the rules changed, the order ends.
 
 **What it is good for.** Buildings in good condition are worth more. They lose less in [earthquakes](RSK01_EARTHQUAKES.md), and fewer people in them are hurt.
@@ -34,4 +35,4 @@ In the City panel, under Inspections, players choose how many inspectors there a
 
 **Who owns it.** `Inspections` in `engine/prism/city/src/inspections.rs` owns the plan, the orders and the fines that the treasury has not got yet. `city/src/city/inspections.rs` runs it at the end of each month, after buildings aged. `Lifecycle` stays the only owner of the condition of a building. See [the save format](SAVE_FORMAT.md#inspections).
 
-**Not there yet.** Rules about anything but the condition, higher rents after repairs, closing dangerous buildings, taking owners to court, and money for owners who cannot pay.
+**Not there yet.** Rules about anything but the condition, higher rents after repairs, closing dangerous buildings, and taking owners to court.

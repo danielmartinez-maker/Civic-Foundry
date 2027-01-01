@@ -28,4 +28,6 @@ Many small worries together weigh on a household. The game measures them for eve
 
 **Saves.** The optional field [`leaving`](SAVE_FORMAT.md#leaving). In an older city, all months start to count anew.
 
-**Not there yet.** People do not move within the city because of stress.
+**Voluntary stress relocation.** In Housing, opt in to priority for households already in buildings with more than half their households under measured stress for six consecutive months. At the next ordinary voluntary moving round, they compete first for the existing 2% allowance, not added capacity. The same market ranking, whole-household vacancy, affordability and normal 0.1 score improvement apply. A destination must be different, retain their tenure and have observed building stress at least 10 percentage points lower; empty or unmeasured places do not qualify. The policy measures buildings, not individual diagnoses, and does not guarantee lower stress after moving. People who must move, lost their homes or just arrive keep existing precedence. If no eligible offer fits, ordinary moves proceed normally. The Housing Stress panel reports currently qualifying buildings and residents moved by priority in the latest round; the latter is a round-only observation reset on loading. The existing Residents owner performs and counts actual moves, Leaving retains the policy and duration, and no cash is transferred by the preference.
+
+**Not there yet.** Intergenerational social mobility and broader relocation tools.

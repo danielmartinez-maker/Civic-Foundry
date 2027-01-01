@@ -2,7 +2,9 @@
 
 use crate::Invalid;
 use prism_domain::appeals::SavedAppeals;
-pub use prism_domain::appeals::{SavedAnswer as Answer, SavedAppeal as Appeal, Wish};
+pub use prism_domain::appeals::{
+    SavedAnswer as Answer, SavedAppeal as Appeal, SavedFreight as Freight, Wish,
+};
 use prism_domain::petitions::Ending;
 use prism_world::js_math::clamp;
 
@@ -48,9 +50,18 @@ const MOST_FIRMS: u32 = 1_000_000;
 /// everything.
 const MOST_ENVY: f64 = 0.05;
 /// Firms ask at most once for each wish while they remember.
-const MOST_REMEMBERED: usize = 3;
+const MOST_REMEMBERED: usize = WISHES.len();
+/// Firms judge the deliveries of four months.
+const FREIGHT_MONTHS: usize = 4;
+/// Fewer deliveries say as much as this many, of which the others were in time.
+const FEWEST_DELIVERIES: u64 = 5;
 
-pub const WISHES: [Wish; 3] = [Wish::ProfitTax, Wish::PropertyTax, Wish::Utilities];
+pub const WISHES: [Wish; 4] = [
+    Wish::ProfitTax,
+    Wish::PropertyTax,
+    Wish::Utilities,
+    Wish::Freight,
+];
 
 /// From where on firms complain, how much more bothers them as much as anything, and which
 /// share of the way to that point they accept.
@@ -65,6 +76,8 @@ fn limits(wish: Wish) -> Limits {
         Wish::ProfitTax => (0.05, 0.2, 0.5),
         Wish::PropertyTax => (0.12, 0.1, 0.5),
         Wish::Utilities => (0.05, 0.4, 0.0),
+        // Five ticks late.
+        Wish::Freight => (0.1, 0.6, 0.5),
     };
     Limits {
         fine,
@@ -74,8 +87,9 @@ fn limits(wish: Wish) -> Limits {
 }
 
 /// How bad each of `WISHES` is now: the shares of profits and of the tax base that firms
-/// pay, and the share of power or water that is missing.
-pub type Burdens = [f64; 3];
+/// pay, the share of power or water that is missing, and how late deliveries come as a share of
+/// a month.
+pub type Burdens = [f64; 4];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Appeals(SavedAppeals);
@@ -91,7 +105,17 @@ fn weight(ending: Ending) -> f64 {
 }
 
 fn is_tax(wish: Wish) -> bool {
-    wish != Wish::Utilities
+    match wish {
+        Wish::ProfitTax | Wish::PropertyTax => true,
+        Wish::Utilities | Wish::Freight => false,
+    }
+}
+
+/// How late the deliveries between two counts came on average, as a share of a month.
+fn lateness(from: Freight, to: Freight) -> f64 {
+    let deliveries = to.deliveries.saturating_sub(from.deliveries);
+    let each = (to.delay - from.delay) / deliveries.max(FEWEST_DELIVERIES) as f64;
+    clamp(each / TICKS_PER_MONTH as f64, 0.0, 1.0)
 }
 
 fn of(burdens: &Burdens, wish: Wish) -> f64 {
@@ -100,7 +124,11 @@ fn of(burdens: &Burdens, wish: Wish) -> f64 {
 }
 
 impl Appeals {
-    pub(crate) fn load(saved: Option<SavedAppeals>, tick: u64) -> Result<Self, Invalid> {
+    pub(crate) fn load(
+        saved: Option<SavedAppeals>,
+        tick: u64,
+        freight: Freight,
+    ) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let is_possible = |it: &Appeal| {
             let longest = if it.is_promised {
@@ -123,7 +151,14 @@ impl Appeals {
         let is_valid = saved.open.as_ref().is_none_or(is_possible)
             && saved.remembered.len() <= MOST_REMEMBERED
             && saved.remembered.iter().all(was_possible)
-            && saved.remembered.is_sorted_by_key(|it| it.tick);
+            && saved.remembered.is_sorted_by_key(|it| it.tick)
+            && saved.freight.len() <= FREIGHT_MONTHS
+            && saved.freight.iter().all(|it| it.delay >= 0.0)
+            && saved
+                .freight
+                .iter()
+                .chain([&freight])
+                .is_sorted_by(|a, b| a.delay <= b.delay && a.deliveries <= b.deliveries);
         is_valid.then_some(Self(saved)).ok_or(Invalid("appeals"))
     }
 
@@ -158,6 +193,24 @@ impl Appeals {
     /// The share of voters who are against the mayor because firms got lower taxes.
     pub fn envy(&self, tick: u64) -> f64 {
         self.sum(tick, |it| it.envy * MOST_ENVY)
+    }
+
+    /// How late deliveries came in the last months, as a share of a month, if there were these
+    /// until now.
+    pub(crate) fn late_freight(&self, now: Freight) -> f64 {
+        let first = self.0.freight.first();
+        first.map_or(0.0, |&first| lateness(first, now))
+    }
+
+    /// Notes at the end of a month how many deliveries there were.
+    pub(crate) fn count_freight(&mut self, now: Freight) {
+        if now.deliveries == 0 {
+            return;
+        }
+        let months = &mut self.0.freight;
+        months.push(now);
+        let old = months.len().saturating_sub(FREIGHT_MONTHS);
+        months.drain(..old);
     }
 
     /// The open appeal, if the mayor did not answer it yet.
@@ -286,7 +339,11 @@ impl Appeals {
 mod tests {
     use super::*;
 
-    const HIGH_TAX: Burdens = [0.25, 0.0, 0.0];
+    const HIGH_TAX: Burdens = [0.25, 0.0, 0.0, 0.0];
+
+    fn freight(delay: f64, deliveries: u64) -> Freight {
+        Freight { delay, deliveries }
+    }
 
     fn review(appeals: &mut Appeals, tick: u64, burdens: Burdens) {
         appeals.review(tick, &burdens, 10, || 0.5);
@@ -316,7 +373,10 @@ mod tests {
             Err(ContinuanceRefusal::AlreadyContinued)
         );
         let saved = appeals.saved();
-        assert_eq!(Appeals::load(saved, 349), Ok(appeals.clone()));
+        assert_eq!(
+            Appeals::load(saved, 349, Freight::default()),
+            Ok(appeals.clone())
+        );
         let promised = appeals.promise(349).unwrap();
         assert!(!promised.continued);
         assert_eq!(promised.until, 650);
@@ -329,10 +389,10 @@ mod tests {
     #[test]
     fn firms_ask_for_what_bothers_them_most() {
         let wish = |burdens| asked(burdens).open().map(|it| it.wish);
-        assert_eq!(wish([0.05, 0.12, 0.05]), None);
+        assert_eq!(wish([0.05, 0.12, 0.05, 0.0]), None);
         assert_eq!(wish(HIGH_TAX), Some(Wish::ProfitTax));
-        assert_eq!(wish([0.1, 0.0, 0.25]), Some(Wish::Utilities));
-        assert_eq!(wish([0.1, 0.2, 0.25]), Some(Wish::PropertyTax));
+        assert_eq!(wish([0.1, 0.0, 0.25, 0.0]), Some(Wish::Utilities));
+        assert_eq!(wish([0.1, 0.2, 0.25, 0.0]), Some(Wish::PropertyTax));
         let target = asked(HIGH_TAX).open().unwrap().target;
         assert!((target - 0.15).abs() < 1e-12);
         let mut appeals = Appeals::default();
@@ -348,7 +408,7 @@ mod tests {
         assert!(appeals.promise(260).is_err() && appeals.decline(260).is_err());
         review(&mut appeals, 300, HIGH_TAX);
         assert_eq!(appeals.open().unwrap().until, 600);
-        review(&mut appeals, 350, [0.15, 0.0, 0.0]);
+        review(&mut appeals, 350, [0.15, 0.0, 0.0, 0.0]);
         assert_eq!(appeals.open(), None);
         assert_eq!(appeals.trust(350), 0.6);
         assert_eq!(appeals.trust(650), 0.3);
@@ -386,9 +446,32 @@ mod tests {
 
     #[test]
     fn power_for_firms_is_good_for_everyone() {
-        let mut appeals = asked([0.0, 0.0, 0.5]);
+        let mut appeals = asked([0.0, 0.0, 0.5, 0.0]);
         appeals.promise(250).unwrap();
-        review(&mut appeals, 300, [0.0, 0.0, 0.05]);
+        review(&mut appeals, 300, [0.0, 0.0, 0.05, 0.0]);
+        assert_eq!((appeals.trust(300), appeals.envy(300)), (0.6, 0.0));
+    }
+
+    #[test]
+    fn late_deliveries_count_for_four_months() {
+        let mut appeals = Appeals::default();
+        appeals.count_freight(Freight::default());
+        assert_eq!(appeals, Appeals::default());
+        // What was before is not known.
+        assert_eq!(appeals.late_freight(freight(900.0, 30)), 0.0);
+        appeals.count_freight(freight(900.0, 30));
+        assert_eq!(appeals.late_freight(freight(1_100.0, 40)), 0.4);
+        // One late truck is no reason to complain.
+        assert_eq!(appeals.late_freight(freight(910.0, 31)), 0.04);
+        for _ in 0..4 {
+            appeals.count_freight(freight(1_100.0, 40));
+        }
+        assert_eq!(appeals.late_freight(freight(1_100.0, 50)), 0.0);
+        let mut appeals = asked([0.0, 0.0, 0.0, 0.4]);
+        let open = appeals.open().unwrap();
+        assert_eq!((open.wish, open.target), (Wish::Freight, 0.25));
+        appeals.promise(250).unwrap();
+        review(&mut appeals, 300, [0.0, 0.0, 0.0, 0.25]);
         assert_eq!((appeals.trust(300), appeals.envy(300)), (0.6, 0.0));
     }
 
@@ -404,17 +487,23 @@ mod tests {
                 envy: 0.0,
             });
             change(&mut saved);
-            Appeals::load(Some(saved), 250).is_ok()
+            Appeals::load(Some(saved), 250, freight(30.0, 9)).is_ok()
         };
         assert!(load(|_| ()));
-        let mistakes: [fn(&mut SavedAppeals); 7] = [
+        let mistakes: [fn(&mut SavedAppeals); 13] = [
             |it| it.open.as_mut().unwrap().firms = 0,
             |it| it.open.as_mut().unwrap().target = f64::NAN,
             |it| it.open.as_mut().unwrap().until = 250,
             |it| it.open.as_mut().unwrap().until = 400,
             |it| it.remembered[0].tick = 251,
             |it| it.remembered[0].envy = 0.5,
-            |it| it.remembered = vec![it.remembered[0]; 4],
+            |it| it.remembered = vec![it.remembered[0]; 5],
+            |it| it.freight = vec![freight(0.0, 1); 5],
+            |it| it.freight = vec![freight(-1.0, 1)],
+            |it| it.freight = vec![freight(f64::NAN, 1)],
+            |it| it.freight = vec![freight(31.0, 9)],
+            |it| it.freight = vec![freight(1.0, 10)],
+            |it| it.freight = vec![freight(2.0, 2), freight(1.0, 2)],
         ];
         for (at, mistake) in mistakes.into_iter().enumerate() {
             assert!(!load(mistake), "{at}");

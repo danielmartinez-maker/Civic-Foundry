@@ -1,15 +1,15 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
-use prism_city::advertising::REACHES;
+use prism_city::advertising::{Audience, REACHES};
 use prism_city::areas::{AreaRules, FUNDING_STEPS, Limit, TAX_STEPS};
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES, TUITIONS};
-use prism_city::culture::FUNDINGS;
+use prism_city::culture::{CultureMonth, FUNDINGS, Funding};
 use prism_city::definitions::{EXAMPLE, read};
 use prism_city::economy::names::LineNumber;
 use prism_city::evictions::Rule;
-use prism_city::family_allowance::ALLOWANCES;
+use prism_city::family_allowance::{ALLOWANCES, Families};
 use prism_city::festivals::{PRICES, days};
 use prism_city::goals::Reward;
 use prism_city::grants::Ask;
@@ -21,6 +21,7 @@ use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::pensions::SetAside;
+use prism_city::public_homes::PUBLIC_RENTS;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
@@ -36,7 +37,7 @@ use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::flu::Distance;
 use prism_domain::parking::CurbRule;
-use prism_domain::subsidies::Trade;
+use prism_domain::subsidies::{MovingHelp, Trade};
 use prism_domain::transit::{StopKind, TransitMode};
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
@@ -451,9 +452,9 @@ fn promise_pensions(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 }
 
 fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.keep_distance(
-        [Distance::None, Distance::Schools, Distance::SchoolsAndWork][random.next_below(3)],
-    );
+    let choice = random.next_below(6);
+    city.keep_distance([Distance::None, Distance::Schools, Distance::SchoolsAndWork][choice % 3]);
+    city.limit_guests(choice >= 3);
     Ok(())
 }
 
@@ -480,6 +481,8 @@ fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let support = prism_city::subsidies::Support::new(share, trade);
     support.map_or(Err("no such share".to_owned()), |support| {
         city.support_firms(support);
+        let helps = [MovingHelp::None, MovingHelp::Half, MovingHelp::All];
+        city.help_to_move(helps[trade as usize % helps.len()]);
         Ok(())
     })
 }
@@ -534,6 +537,13 @@ fn hold_winter_market(city: &mut City, random: &mut SeededRandom, _: usize) -> O
 fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let funding = pick(random, &FUNDINGS).ok_or("no funding")?;
     city.fund_culture(funding);
+    let month = match funding {
+        Funding::None => CultureMonth::Spring,
+        Funding::Some => CultureMonth::Summer,
+        Funding::Generous => CultureMonth::Autumn,
+    };
+    // This year's may have begun, which is no reason to stop.
+    let _ = city.plan_culture_month(Some(month));
     Ok(())
 }
 
@@ -545,6 +555,10 @@ fn run_laboratory(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let reach = pick(random, &REACHES).ok_or("no reach")?;
     city.advertise(reach);
+    if random.next_below(3) == 0 {
+        let audience = pick(random, &[Audience::Visitors, Audience::Residents]);
+        city.address_advertising(audience.unwrap_or_default());
+    }
     Ok(())
 }
 
@@ -581,6 +595,10 @@ fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
 fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let allowance = pick(random, &ALLOWANCES).ok_or("no allowance")?;
     city.support_families(allowance);
+    if random.next_below(3) == 0 {
+        let families = pick(random, &[Families::All, Families::Poor]);
+        city.support_only(families.unwrap_or_default());
+    }
     Ok(())
 }
 
@@ -589,10 +607,13 @@ fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     Ok(())
 }
 
-/// Asks for a lower rate for one of the bonds.
+/// Asks for a lower rate for one of the bonds, or for more time.
 fn refinance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
     let number = pick(random, &numbers).ok_or("no bond")?;
+    if random.next_below(3) == 0 {
+        return city.extend_bond(number).map(|_| ()).map_err(refusal);
+    }
     city.refinance(number).map(|_| ()).map_err(refusal)
 }
 
@@ -642,7 +663,9 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         is_calm: false,
         is_watched: false,
         local_schools: false,
+        strong_buildings: false,
     };
+    rules.strong_buildings = rules.taxes > 0;
     // One number for both, so that players go on as they did before areas could be watched.
     let traffic = random.next_below(4);
     (rules.is_calm, rules.is_watched) = (traffic < 2, traffic % 2 == 1);
@@ -716,10 +739,17 @@ fn plan_inspections(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
     let plan = pick(random, &visits).zip(pick(random, &rules));
     let (visits, strictness) = plan.ok_or("no plan")?;
     city.plan_inspections(visits, strictness);
+    if random.next_below(3) == 0 {
+        city.help_with_repairs(!city.inspections().helps());
+    }
     Ok(())
 }
 
 fn build_public_homes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    if random.next_below(3) == 0 {
+        let rent = pick(random, &PUBLIC_RENTS).ok_or("no rent")?;
+        city.set_public_rent(rent);
+    }
     let lots = city.lots().iter().map(|it| it.cell);
     let lots: Vec<_> = lots
         .filter(|&lot| city.public_home_plans(lot).is_ok_and(|it| !it.is_empty()))
@@ -1064,6 +1094,7 @@ fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 
 fn buy_clean_power(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let share = pick(random, &[0.0, 0.25, 0.5, 0.75, 1.0, 1.25]).unwrap_or_default();
+    city.sell_power(share < 0.5);
     city.set_clean_power(share).map_err(refusal)
 }
 

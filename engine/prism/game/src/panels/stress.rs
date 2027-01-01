@@ -90,7 +90,7 @@ pub fn news(city: &City) -> Option<String> {
 }
 
 pub fn html(city: &City) -> String {
-    let (all, _) = city.stress();
+    let (all, buildings) = city.stress();
     let heading = r#"<h3 class="dashboard-heading">Stress</h3>"#;
     if all.households <= 0.0 {
         return format!(r#"{heading}<p class="dashboard-empty">Nobody lives here yet.</p>"#);
@@ -123,6 +123,18 @@ pub fn html(city: &City) -> String {
             ),
         ),
     ]);
+    if city.departures().stress_relocation() {
+        let eligible = buildings
+            .iter()
+            .filter(|(cell, stress)| {
+                city.departures().is_leaving(**cell) && stress.share() > prism_city::leaving::MANY
+            })
+            .count();
+        rows.push(Row::new("Priority moves", format!(
+            "{} currently qualifying buildings; {} residents moved by priority in the latest relocation round. Round counts restart on load.",
+            eligible, integer(city.residents().stress_priority_moved())
+        )));
+    }
     heading.to_owned() + &rows_html(&rows)
 }
 

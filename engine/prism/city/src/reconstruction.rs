@@ -58,6 +58,8 @@ pub struct Reconstruction {
     prepares: bool,
     /// The tick from which on new buildings have to be stronger.
     strict_since: Option<u64>,
+    /// Cells of building sites that began under the code of a policy area.
+    strong_sites: BTreeSet<usize>,
 }
 
 impl Reconstruction {
@@ -65,6 +67,7 @@ impl Reconstruction {
         saved: Option<SavedReconstruction>,
         now: u64,
         is_building: impl Fn(&str) -> bool,
+        is_lot: impl Fn(&usize) -> bool,
     ) -> Result<Self, Invalid> {
         let saved = saved.unwrap_or_default();
         let mut names = saved.damage.keys().chain(&saved.strengthened);
@@ -83,6 +86,7 @@ impl Reconstruction {
             && saved.damage.values().all(can_be_lost)
             && (!saved.aided || !saved.damage.is_empty())
             && saved.strict_since.is_none_or(|it| it <= now)
+            && saved.strong_sites.iter().all(is_lot)
             && saved.owed.is_finite()
             && saved.owed >= 0.0;
         is_valid
@@ -96,13 +100,19 @@ impl Reconstruction {
                 owed: saved.owed,
                 prepares: saved.prepares,
                 strict_since: saved.strict_since,
+                strong_sites: saved.strong_sites,
             })
             .ok_or(Invalid("reconstruction"))
     }
 
     /// Nothing if there is nothing to say. Buildings that are gone are left out.
-    pub(crate) fn saved(&self, is_building: impl Fn(&str) -> bool) -> Option<SavedReconstruction> {
+    pub(crate) fn saved(
+        &self,
+        is_building: impl Fn(&str) -> bool,
+        is_lot: impl Fn(&usize) -> bool,
+    ) -> Option<SavedReconstruction> {
         let mut left = self.clone();
+        left.strong_sites.retain(is_lot);
         left.keep(is_building);
         (left != Self::default()).then_some(SavedReconstruction {
             site_orders: left.site_orders.into_iter().collect(),
@@ -114,6 +124,7 @@ impl Reconstruction {
             owed: left.owed,
             prepares: left.prepares,
             strict_since: left.strict_since,
+            strong_sites: left.strong_sites,
         })
     }
 
@@ -171,6 +182,25 @@ impl Reconstruction {
 
     pub(crate) fn require(&mut self, since: Option<u64>) {
         self.strict_since = since;
+    }
+
+    /// A building site begins, where a policy area asks for stronger buildings or not.
+    pub(crate) fn begin_site(&mut self, cell: usize, is_strong: bool) {
+        if is_strong {
+            self.strong_sites.insert(cell);
+        } else {
+            self.strong_sites.remove(&cell);
+        }
+    }
+
+    /// Whether stronger buildings are being built because a policy area asks for them.
+    pub(crate) fn has_strong_sites(&self) -> bool {
+        !self.strong_sites.is_empty()
+    }
+
+    /// Keeps the sites where crews still build. Returns the cells of the others.
+    pub(crate) fn finish_sites(&mut self, is_open: impl Fn(&usize) -> bool) -> Vec<usize> {
+        self.strong_sites.extract_if(.., |it| is_open(it)).collect()
     }
 
     /// Notes a building that was built stronger at the expense of its owner.
@@ -301,8 +331,13 @@ mod tests {
     #[test]
     fn a_site_change_order_bills_the_extra_scope_once_at_completion() {
         let json = r#"{"first":"homes","aided":true,"damage":{"a":[2,1,0],"b":[1,0,0]},"siteOrders":[["a",500.0]],"owed":0}"#;
-        let mut it =
-            Reconstruction::load(Some(serde_json::from_str(json).unwrap()), 0, |_| true).unwrap();
+        let mut it = Reconstruction::load(
+            Some(serde_json::from_str(json).unwrap()),
+            0,
+            |_| true,
+            |_| true,
+        )
+        .unwrap();
         it.work("b", 100.0, MISSING);
         it.work("a", 100.0, MISSING);
         assert_eq!(it.settle(), (40.0 + 75.0) * 0.5);
@@ -335,14 +370,24 @@ mod tests {
                 json["strengthened"] = serde_json::json!(["a"]);
             }
             assert!(
-                Reconstruction::load(Some(serde_json::from_value(json).unwrap()), 0, |_| true)
-                    .is_err()
+                Reconstruction::load(
+                    Some(serde_json::from_value(json).unwrap()),
+                    0,
+                    |_| true,
+                    |_| true
+                )
+                .is_err()
             );
         }
-        let it = Reconstruction::load(Some(serde_json::from_value(original).unwrap()), 0, |_| true)
-            .unwrap();
+        let it = Reconstruction::load(
+            Some(serde_json::from_value(original).unwrap()),
+            0,
+            |_| true,
+            |_| true,
+        )
+        .unwrap();
         assert!(
-            serde_json::to_value(it.saved(|_| true))
+            serde_json::to_value(it.saved(|_| true, |_| true))
                 .unwrap()
                 .get("siteOrders")
                 .is_none()
@@ -432,17 +477,28 @@ mod tests {
 
     #[test]
     fn saves_keep_it_and_refuse_what_cannot_be() {
-        assert_eq!(Reconstruction::default().saved(|_| true), None);
+        assert_eq!(Reconstruction::default().saved(|_| true, |_| true), None);
         let mut it = damaged(HOMES, true);
         it.work("a", 100.0, MISSING);
         it.ask_region(1);
         it.strengthened.insert("b".to_owned());
-        let saved = it.saved(|_| true).unwrap();
+        let saved = it.saved(|_| true, |_| true).unwrap();
         let load = |saved: &SavedReconstruction| {
-            Reconstruction::load(Some(saved.clone()), 9, |id| ["a", "b"].contains(&id))
+            Reconstruction::load(
+                Some(saved.clone()),
+                9,
+                |id| ["a", "b"].contains(&id),
+                |_| true,
+            )
         };
         assert_eq!(load(&saved), Ok(it.clone()));
-        assert_eq!(it.saved(|id| id == "a").unwrap().strengthened.len(), 0);
+        assert_eq!(
+            it.saved(|id| id == "a", |_| true)
+                .unwrap()
+                .strengthened
+                .len(),
+            0
+        );
         let changed = |change: &dyn Fn(&mut SavedReconstruction)| {
             let mut saved = saved.clone();
             change(&mut saved);

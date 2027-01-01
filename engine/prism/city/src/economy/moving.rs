@@ -13,6 +13,7 @@ use super::names::{FirmNumber, Partner};
 use super::trucks::Truck;
 use super::{Economy, count_bill};
 use crate::service_demand::Site;
+use crate::subsidies::{MovingHelp, part_of_move};
 
 /// What a move costs, as a share of what machines, vehicles and shelves are worth.
 pub const MOVING_SHARE: f64 = 0.2;
@@ -23,6 +24,15 @@ pub struct Move {
     /// The cell of the other building.
     pub to: usize,
     pub price_cents: i64,
+    /// What the city pays of it.
+    pub help_cents: i64,
+}
+
+impl Move {
+    /// What is left for the firm.
+    fn own_cents(&self) -> i64 {
+        self.price_cents - self.help_cents
+    }
 }
 
 /// What becomes of an open firm without its building.
@@ -42,51 +52,61 @@ fn price(account: &Account) -> i64 {
 }
 
 impl Ledger {
-    /// Whether a firm can pay so much, if it borrows what it lacks, and the amount fits into a
+    /// Whether a firm can pay its part, if it borrows what it lacks, and the amount fits into a
     /// save.
-    fn can_pay_for_move(&self, firm: &Firm, account: &Account, price: i64) -> bool {
+    fn can_pay_for_move(&self, firm: &Firm, account: &Account, there: Move) -> bool {
         let fits = |sum: i64| {
-            let sum = sum.checked_add(price);
+            let sum = sum.checked_add(there.price_cents);
             sum.is_some_and(|it| it.unsigned_abs() <= MAX_SAFE_INTEGER as u64)
         };
-        let missing = i64::max(0, price - account.cash);
+        let missing = i64::max(0, there.own_cents() - account.cash);
         account.debt.saturating_add(missing) <= most_debt(firm, account.sector)
             && [
                 self.balances.region,
                 self.flows.logistics,
                 -self.balances.lenders,
+                -self.balances.municipal,
             ]
             .into_iter()
             .all(fits)
     }
 
     /// Those who carry it come from outside.
-    fn pay_for_move(&mut self, account: &mut Account, price: i64) {
-        account.cash -= price;
+    fn pay_for_move(&mut self, account: &mut Account, there: Move) {
+        account.cash -= there.own_cents();
         self.lend(account);
-        self.balances.region += price;
-        self.flows.logistics += price;
+        self.balances.municipal -= there.help_cents;
+        self.balances.region += there.price_cents;
+        self.flows.logistics += there.price_cents;
     }
 }
 
 impl Economy {
     /// What would become of the firm in a building that goes, or `None` if none is open
     /// there. `sites` are the other buildings that firms can reach.
-    pub(crate) fn removal_at(&self, cell: usize, tick: u64, sites: &[Site]) -> Option<Removal> {
+    pub(crate) fn removal_at(
+        &self,
+        cell: usize,
+        tick: u64,
+        sites: &[Site],
+        help: MovingHelp,
+    ) -> Option<Removal> {
         let firm = self.firm_at(cell).filter(|it| it.is_open())?;
         let account = firm.account.as_ref()?;
         let Some(to) = self.nearest_empty(firm, tick, sites) else {
             return Some(Removal::Nowhere);
         };
         let price_cents = price(account);
-        let there = Move { to, price_cents };
-        Some(
-            if self.ledger.can_pay_for_move(firm, account, price_cents) {
-                Removal::Moves(there)
-            } else {
-                Removal::TooExpensive(there)
-            },
-        )
+        let there = Move {
+            to,
+            price_cents,
+            help_cents: part_of_move(help, price_cents),
+        };
+        Some(if self.ledger.can_pay_for_move(firm, account, there) {
+            Removal::Moves(there)
+        } else {
+            Removal::TooExpensive(there)
+        })
     }
 
     /// Nobody works there, and no firm failed there lately. The first of those that are
@@ -114,13 +134,20 @@ impl Economy {
             .min_by_key(|&cell| (distance(cell), cell))
     }
 
-    /// Moves or closes the firm in a building that is gone.
-    pub(crate) fn leave_building(&mut self, cell: usize, tick: u64, sites: &[Site]) {
-        let removal = self.removal_at(cell, tick, sites);
+    /// Moves or closes the firm in a building that is gone. Returns what the city pays for that,
+    /// in cents.
+    pub(crate) fn leave_building(
+        &mut self,
+        cell: usize,
+        tick: u64,
+        sites: &[Site],
+        help: MovingHelp,
+    ) -> i64 {
+        let removal = self.removal_at(cell, tick, sites, help);
         let firm = self.firm_at(cell).map(|firm| firm.number);
         let (Some(Removal::Moves(there)), Some(number)) = (removal, firm) else {
             self.forget_building(cell, tick);
-            return;
+            return 0;
         };
         // Who only thought of opening there has to look elsewhere.
         if let Some(founder) = self.firm_at(there.to).map(|it| it.number) {
@@ -136,14 +163,16 @@ impl Economy {
             self.premises.insert(there.to, premises);
         }
         let Some(firm) = self.firms.get_mut(number) else {
-            return;
+            return 0;
         };
         firm.cell = there.to;
-        if let Some(account) = &mut firm.account {
-            let owed = account.debt;
-            self.ledger.pay_for_move(account, there.price_cents);
-            count_bill(&mut self.books, firm, owed, there.price_cents);
-        }
+        let Some(account) = &mut firm.account else {
+            return 0;
+        };
+        let owed = account.debt;
+        self.ledger.pay_for_move(account, there);
+        count_bill(&mut self.books, firm, owed, there.own_cents());
+        there.help_cents
     }
 
     /// Trucks on the way from or to a firm go back, as it is somewhere else now. Their orders
@@ -183,7 +212,7 @@ mod tests {
                     .find(|it| it.kind == firm.kind && it.number != firm.number)?;
                 let mut trial = economy.clone();
                 trial.forget_building(other.cell, tick);
-                let removal = trial.removal_at(firm.cell, tick, &sites);
+                let removal = trial.removal_at(firm.cell, tick, &sites, MovingHelp::None);
                 let Some(Removal::Moves(there)) = removal else {
                     return None;
                 };
@@ -199,13 +228,29 @@ mod tests {
             (account.cash, account.debt) = (0, debt);
         };
         owe(&mut economy, limit - there.price_cents);
-        let removal = |economy: &Economy| economy.removal_at(firm.cell, tick, &sites);
+        let removal =
+            |economy: &Economy| economy.removal_at(firm.cell, tick, &sites, MovingHelp::None);
         assert_eq!(removal(&economy), Some(Removal::Moves(there)));
         owe(&mut economy, limit - there.price_cents + 1);
         assert_eq!(removal(&economy), Some(Removal::TooExpensive(there)));
+        // With help from the city, it can.
+        for help in [MovingHelp::Half, MovingHelp::All] {
+            let helped = economy.removal_at(firm.cell, tick, &sites, help);
+            let help_cents = part_of_move(help, there.price_cents);
+            let there = Move {
+                help_cents,
+                ..there
+            };
+            assert_eq!(helped, Some(Removal::Moves(there)));
+            let paid = economy
+                .clone()
+                .leave_building(firm.cell, tick, &sites, help);
+            assert_eq!(paid, help_cents);
+        }
 
         let closures = economy.totals.closures;
-        economy.leave_building(firm.cell, tick, &sites);
+        let paid = economy.leave_building(firm.cell, tick, &sites, MovingHelp::None);
+        assert_eq!(paid, 0);
         assert!(economy.firms[firm.number].is_closed());
         assert_eq!(economy.totals.closures, closures + 1);
         assert!(economy.firm_at(there.to).is_none());

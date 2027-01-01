@@ -113,7 +113,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
-| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
+| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it and owns optional voluntary relocation priority; `Residents` performs actual moves in the existing allowance | [Stress](SOC04_STRESS.md) |
 | Groups of neighbors, ramps and lifts, service reach audit | `Community`, `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
@@ -235,7 +235,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |
-| How hard a city is | `Difficulty`, set when a city begins | [Difficulty](GAM01_DIFFICULTY.md) |
+| How hard a city is | `Difficulty`, set when a city begins or later by `City::change_level` | [Difficulty](GAM01_DIFFICULTY.md) |
 
 None of this is a part of the city, except how hard it is. Nothing here may be needed to know what happens next.
 

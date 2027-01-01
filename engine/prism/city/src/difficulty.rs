@@ -1,5 +1,16 @@
 //! What it means how hard a city is.
 
+use crate::Invalid;
+use crate::droughts::Drought;
+use crate::earthquakes::Earthquake;
+use crate::floods::Flood;
+use crate::flu;
+use crate::heat_waves::HeatWave;
+use crate::shortages::Shortage;
+use crate::slumps::Slump;
+use crate::storms::Storm;
+use crate::weather::Fate;
+
 pub use prism_domain::difficulty::Difficulty;
 
 /// What a city in the sandbox has at the start and gets again when much of it is spent.
@@ -25,11 +36,50 @@ pub fn trouble(difficulty: Difficulty) -> f64 {
     }
 }
 
+/// Whether nothing is underway and nobody knows of anything to come, for each of these. Floods
+/// only matter by the water.
+pub(crate) fn is_quiet(fates: &[Fate], tick: u64, by_water: bool, flu_notice: u64) -> bool {
+    fates.iter().all(|&fate| {
+        let flood = Flood::at(fate, tick).or(Flood::coming(fate, tick));
+        HeatWave::at(fate, tick).is_none()
+            && HeatWave::coming(fate, tick).is_none()
+            && Drought::at(fate, tick).is_none()
+            && Drought::coming(fate, tick).is_none()
+            && Storm::at(fate, tick).is_none()
+            && Storm::coming(fate, tick).is_none()
+            && !(by_water && flood.is_some())
+            && Earthquake::recent(fate, tick).is_none()
+            && Slump::at(fate, tick).is_none()
+            && Slump::coming(fate, tick).is_none()
+            && Shortage::at(fate, tick).is_none()
+            && Shortage::coming(fate, tick).is_none()
+            && flu::coming(fate, tick, flu_notice).is_none()
+    })
+}
+
+/// The sandbox has money that other cities never had, so no city gets into it or out of it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SandboxStays;
+
+/// The level that a player chose for later, as a save has it.
+pub(crate) fn next(
+    now: Difficulty,
+    next: Option<Difficulty>,
+) -> Result<Option<Difficulty>, Invalid> {
+    let is_valid = next.is_none_or(|it| it != now && is_change(now, it));
+    is_valid.then_some(next).ok_or(Invalid("difficulty"))
+}
+
+/// Whether a city can get from one level to another.
+pub(crate) fn is_change(from: Difficulty, to: Difficulty) -> bool {
+    from != Difficulty::Sandbox && to != Difficulty::Sandbox
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::city::City;
-    use crate::floods::Flood;
+    use crate::weather::WARMING;
 
     fn new(difficulty: Difficulty) -> City {
         let mut city = City::living().ok().unwrap();
@@ -161,5 +211,83 @@ mod tests {
         let mut wrong = json(&usual);
         wrong["difficulty"] = "impossible".into();
         assert!(City::load(wrong.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn a_new_level_waits_until_nothing_goes_wrong() {
+        for (from, to) in [
+            (Difficulty::Easy, Difficulty::Hard),
+            (Difficulty::Hard, Difficulty::Easy),
+        ] {
+            let mut city = new(from);
+            let funds = city.treasury.balance();
+            city.change_level(to).unwrap();
+            assert_eq!((city.difficulty(), city.next_level()), (from, Some(to)));
+            assert_eq!(city.treasury.balance(), funds);
+            // A storm of the old or the new level holds it back.
+            let fate = |trouble| Fate {
+                trouble,
+                ..city.fate()
+            };
+            let fates = [fate(trouble(from)), fate(trouble(to))];
+            let storms = (0..60_000)
+                .filter(|&it| fates.map(|fate| Storm::at(fate, it).is_some()) == [true; 2]);
+            let storm = storms.into_iter().next().unwrap();
+            city.start_next_level(storm);
+            assert_eq!(city.difficulty(), from);
+            let quiet = (1_200..60_000).step_by(50).find(|&tick| {
+                city.start_next_level(tick);
+                city.next_level().is_none()
+            });
+            assert!(quiet.unwrap() < 2_400);
+            assert_eq!(city.difficulty(), to);
+        }
+    }
+
+    #[test]
+    fn no_trouble_of_the_new_level_is_cut_short() {
+        for seed in 0..40 {
+            for year in 1..30 {
+                let fates = [0.5, 1.4].map(|trouble| Fate {
+                    seed,
+                    trouble,
+                    warming: WARMING,
+                });
+                let mut months = (0..12).map(|it| year * 600 + it * 50);
+                let Some(month) = months.find(|&it| is_quiet(&fates, it, true, 180)) else {
+                    continue;
+                };
+                for fate in fates {
+                    assert!(Storm::at(fate, month + 1).is_none());
+                    assert!(HeatWave::at(fate, month + 1).is_none());
+                    assert!(Flood::at(fate, month + 1).is_none());
+                    assert!(Slump::at(fate, month + 1).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sandbox_has_no_way_in_or_out() {
+        let mut sandbox = new(Difficulty::Sandbox);
+        assert_eq!(sandbox.change_level(Difficulty::Easy), Err(SandboxStays));
+        let mut city = new(Difficulty::Easy);
+        assert_eq!(city.change_level(Difficulty::Sandbox), Err(SandboxStays));
+        assert_eq!(city.next_level(), None);
+        // Who chooses the level of now stays at it.
+        city.change_level(Difficulty::Hard).unwrap();
+        let mut save = json(&city);
+        assert_eq!(save["nextDifficulty"], "hard");
+        let loaded = City::load(save.to_string().as_bytes()).unwrap();
+        assert_eq!(loaded.next_level(), Some(Difficulty::Hard));
+        city.change_level(Difficulty::Easy).unwrap();
+        assert!(json(&city).get("nextDifficulty").is_none());
+        for wrong in ["easy", "sandbox", "impossible"] {
+            save["nextDifficulty"] = wrong.into();
+            assert!(City::load(save.to_string().as_bytes()).is_err(), "{wrong}");
+        }
+        save["nextDifficulty"] = "hard".into();
+        save["difficulty"] = "sandbox".into();
+        assert!(City::load(save.to_string().as_bytes()).is_err());
     }
 }

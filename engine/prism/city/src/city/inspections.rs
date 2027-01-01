@@ -7,7 +7,8 @@ use prism_domain::error::P2AError;
 
 use super::City;
 use crate::inspections::{
-    ENOUGH, Inspections, Strictness, Visits, least_condition, repaired, visit_cost, visits_a_month,
+    ENOUGH, Inspections, Strictness, Visits, help_cost, least_condition, repaired, visit_cost,
+    visits_a_month,
 };
 
 /// Whether an owner has to look after a building.
@@ -24,6 +25,11 @@ impl City {
     /// Hires inspectors or sends them home.
     pub(super) fn do_plan_inspections(&mut self, visits: Visits, strictness: Strictness) {
         self.inspections.plan(visits, strictness);
+    }
+
+    /// Pays for repairs that owners cannot pay from now on, or no longer.
+    pub(super) fn do_help_with_repairs(&mut self, helps: bool) {
+        self.inspections.help(helps);
     }
 
     /// Whether inspectors check a building. The city looks after its own.
@@ -67,6 +73,8 @@ impl City {
             .collect();
         // Those who renovate do more than any inspector asks for.
         self.inspections.keep(|id| checked.contains_key(id));
+        // A city that did not pay its bills helps nobody.
+        let helps = self.inspections.helps() && self.can_rebuild();
         for id in self.inspections.due(tick) {
             let at = checked[&id];
             let building = self.buildings.edit(at);
@@ -75,6 +83,11 @@ impl City {
             } else if earning[at] >= ENOUGH {
                 building.lifecycle = repaired(&building.lifecycle, strictness);
                 self.inspections.close(&id, true);
+            } else if helps {
+                let floor = building.gross_floor_area_m2;
+                let cost = help_cost(floor, &building.lifecycle, strictness);
+                building.lifecycle = repaired(&building.lifecycle, strictness);
+                self.inspections.aid(&id, cost);
             } else {
                 let floor = building.gross_floor_area_m2 * earning[at];
                 self.inspections.punish(&id, floor, tick);
@@ -153,6 +166,33 @@ mod tests {
         assert!(average(&city) > average(&other) + 2.0);
         let is_told = |save: serde_json::Value| save.to_string().contains("Fines of inspectors");
         assert!(is_told(json(&city)) && !is_told(json(&other)));
+    }
+
+    #[test]
+    fn the_city_repairs_what_owners_cannot_pay() {
+        let mut city = worn_town(66.0);
+        city.plan_inspections(Visits::Many, Strictness::Usual);
+        pass(&mut city, 210);
+        let mut helped = city.clone();
+        helped.help_with_repairs(true);
+        let mut poor = helped.clone();
+        pass(&mut city, 490);
+        pass(&mut helped, 490);
+        let fined = |city: &City| city.inspections().fined();
+        assert!(fined(&helped) < fined(&city));
+        assert!(helped.inspections().repaired() > city.inspections().repaired());
+        assert!(average(&helped) > average(&city));
+        let aided = helped.inspections().aided();
+        assert!(aided > 0.0 && city.inspections().aided() == 0.0);
+        let less = city.treasury.balance() - helped.treasury.balance();
+        assert!(less > 0.5 * aided, "{less}, {aided}");
+        // Without money for its own bills, it helps nobody.
+        poor.conditions.settlement.unpaid_operating_cost = 1.0;
+        poor.inspect_buildings(poor.tick + 100).unwrap();
+        assert_eq!(poor.inspections().aided(), 0.0);
+        let save = json(&helped);
+        let again = load(&save).ok().unwrap();
+        assert_eq!(again.inspections(), helped.inspections());
     }
 
     #[test]

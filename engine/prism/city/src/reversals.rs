@@ -1,5 +1,6 @@
 //! Mayors who change their mind. A rule that is again what it was less than a year ago
-//! makes voters doubt that the mayor has a plan.
+//! makes voters doubt that the mayor has a plan. A new council takes back the newest rule that
+//! the mayor brought in.
 
 use crate::Invalid;
 use std::collections::BTreeMap;
@@ -30,6 +31,9 @@ pub const RULES: [Rule; 14] = [
     Rule::Books,
     Rule::Pensions,
 ];
+
+/// What a council likes, as it watches the money.
+const KEPT: [Rule; 2] = [Rule::Auditors, Rule::Books];
 
 /// What each rule is, as a number. Those that are 0 may be missing.
 pub(crate) type Rules = BTreeMap<Rule, u16>;
@@ -95,9 +99,40 @@ impl Reversals {
                 rule,
                 from: before,
                 reversal,
+                by_council: false,
             });
         }
+        self.changes.sort_by_key(|it| (it.tick, it.rule));
         self.known = set(rules);
+    }
+
+    /// The newest rule that the mayor brought in during the last year and that there still is.
+    pub fn at_stake(&self, tick: u64) -> Option<Rule> {
+        let changes = self.changes.iter().rev();
+        let recent = changes.filter(|it| it.tick + MEMORY > tick && it.from == 0);
+        let mut rules = recent.map(|it| it.rule);
+        rules.find(|it| of(&self.known, *it) != 0 && !KEPT.contains(it))
+    }
+
+    /// Notes that a new council took a rule back. Who brings it back soon turns it around.
+    pub(crate) fn repeal(&mut self, rule: Rule, tick: u64) {
+        let Some(from) = self.known.remove(&rule) else {
+            return;
+        };
+        self.changes.push(SavedChange {
+            tick,
+            rule,
+            from,
+            reversal: false,
+            by_council: true,
+        });
+        self.changes.sort_by_key(|it| (it.tick, it.rule));
+    }
+
+    /// What a council took back after a tick.
+    pub fn repealed_after(&self, tick: u64) -> impl Iterator<Item = Rule> {
+        let changes = self.changes.iter().filter(move |it| it.tick > tick);
+        changes.filter(|it| it.by_council).map(|it| it.rule)
     }
 
     /// The rules that were turned around and when people forget it, the oldest first.
@@ -146,6 +181,34 @@ mod tests {
     }
 
     #[test]
+    fn a_council_takes_back_the_newest_rule_that_is_new() {
+        let rules = |set: &[(Rule, u16)]| set.iter().copied().collect::<Rules>();
+        let (meals, wage, books) = (Rule::Meals, Rule::MinimumWage, Rule::Books);
+        let mut mayor = Reversals::default();
+        assert_eq!(mayor.at_stake(0), None);
+        mayor.review(50, &rules(&[(meals, 1)]));
+        mayor.review(100, &rules(&[(meals, 1), (wage, 1)]));
+        // A new course is no new rule, and the council likes public books.
+        mayor.review(150, &rules(&[(meals, 1), (wage, 2), (books, 1)]));
+        assert_eq!(mayor.at_stake(150), Some(wage));
+        mayor.repeal(wage, 150);
+        assert_eq!(mayor.repealed_after(100).collect::<Vec<_>>(), [wage]);
+        assert_eq!(mayor.repealed_after(150).count(), 0);
+        assert_eq!(mayor.at_stake(150), Some(meals));
+        assert_eq!(mayor.doubt(150), 0.0, "the mayor did not do it");
+        let now = rules(&[(meals, 1), (books, 1)]);
+        let loaded = Reversals::load(mayor.saved(&now), 150, &now).unwrap();
+        assert_eq!(loaded, mayor);
+        let mut stubborn = mayor.clone();
+        stubborn.review(200, &rules(&[(meals, 1), (wage, 2), (books, 1)]));
+        assert_eq!(stubborn.doubt(200), DOUBT);
+        mayor.review(200, &now);
+        assert_eq!(mayor.doubt(200), 0.0);
+        // After a year, people are used to it.
+        assert_eq!(mayor.at_stake(650), None);
+    }
+
+    #[test]
     fn a_new_course_or_a_late_end_costs_nothing() {
         let mut mayor = Reversals::default();
         for (tick, value) in [(50, 1), (100, 2), (150, 3)] {
@@ -188,6 +251,7 @@ mod tests {
             rule: Rule::Meals,
             from: 0,
             reversal: false,
+            by_council: false,
         };
         let load = |known: Rules, ticks: &[u64]| {
             let changes = ticks.iter().map(|&it| change(it)).collect();

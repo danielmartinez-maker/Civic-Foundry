@@ -214,6 +214,7 @@ impl City {
             carbon: self.carbon.saved(),
             cooling_centers: self.cooling_centers.saved(),
             difficulty: self.difficulty,
+            next_difficulty: self.next_difficulty,
             water_reuse: self.water_reuse,
             is_saving_water: self.is_saving_water,
             has_factory_filters: self.has_factory_filters,
@@ -224,7 +225,10 @@ impl City {
             evictions: self.evictions.saved(),
             wealth: self.wealth_years.saved(),
             mobility: self.mobility.saved(),
-            reconstruction: self.reconstruction.saved(|id| names.contains(id)),
+            reconstruction: self.reconstruction.saved(
+                |id| names.contains(id),
+                |cell| self.buildings.on_lots().contains_key(cell),
+            ),
             profit_tax: self.profit_tax.saved(),
             oversight: self.oversight.saved(),
             inspections: self.inspections.saved(|id| names.contains(id)),
@@ -367,7 +371,7 @@ impl City {
         }
     }
 
-    fn building_name(&self, cell: usize) -> String {
+    pub(super) fn building_name(&self, cell: usize) -> String {
         format!("building:{}", lot_id(cell, self.world.terrain().grid.width))
     }
 

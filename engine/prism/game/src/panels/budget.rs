@@ -3,6 +3,7 @@
 use prism_city::appeals::CONTINUANCE_POSTING;
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
+use prism_city::carbon::POWER_SALES;
 use prism_city::city::City;
 use prism_city::city::refinancing::REFINANCING;
 use prism_city::college;
@@ -190,6 +191,7 @@ impl Category {
             | "Climate agreement"
             | FINES
             | EMISSION_TAX
+            | POWER_SALES
             | RETURNED
             | public_homes::RENTS
             | TICKETS

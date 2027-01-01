@@ -228,6 +228,9 @@ pub struct Quote {
     /// The most that the owner may ask for, if the city has a limit.
     #[serde(default)]
     pub most_rent: Option<f64>,
+    /// What the city asks for at most in a home of its own, if it is not the usual rent.
+    #[serde(default)]
+    pub public_rent: Option<f64>,
     #[serde(flatten)]
     pub quality: LivingQuality,
 }
@@ -279,6 +282,8 @@ pub struct Incomes {
     raise: f64,
     /// What families get each month for each child, in dollars.
     for_child: f64,
+    /// Whether only families with low incomes get it.
+    only_poor: bool,
     /// How much more work of each skill brings than usual, from the simplest.
     wages: [f64; SKILLS],
 }
@@ -297,9 +302,10 @@ impl Incomes {
         }
     }
 
-    pub(crate) fn and_for_each_child(self, dollars: f64) -> Self {
+    pub(crate) fn and_for_each_child(self, dollars: f64, only_poor: bool) -> Self {
         Self {
             for_child: dollars,
+            only_poor: only_poor && dollars > 0.0,
             ..self
         }
     }
@@ -312,8 +318,11 @@ impl Incomes {
         }
     }
 
-    /// What families get for so many children in a month.
-    pub(crate) fn for_children(&self, count: f64) -> f64 {
+    /// What families of a band get for so many children in a month.
+    pub(crate) fn for_children(&self, band: Band, count: f64) -> f64 {
+        if self.only_poor && band != Band::Lower {
+            return 0.0;
+        }
         self.for_child * count
     }
 
@@ -544,7 +553,8 @@ impl Market {
         let offers = offers.flat_map(|((address, definition, quote), purchase)| {
             let is_public = is_public(address.cell);
             let (room, rent) = if is_public {
-                let rent = f64::min(quote.asking_rent, public_homes::RENT);
+                let most = quote.public_rent.unwrap_or(public_homes::RENT);
+                let rent = f64::min(quote.asking_rent, most);
                 (Room::of_public(definition), rent)
             } else {
                 let most = quote.most_rent.unwrap_or(f64::INFINITY);
@@ -625,12 +635,14 @@ impl Market {
         let incomes = Incomes {
             raise: saved.raise,
             for_child: saved.for_child,
+            only_poor: saved.only_poor,
             wages: wages.map_err(|_| Invalid("home prices"))?,
         };
         // Work always costs something.
         let is_paid = |wage: &f64| wage.is_finite() && *wage > -1.0;
         if !is_price(incomes.raise)
             || !is_price(incomes.for_child)
+            || (incomes.only_poor && incomes.for_child == 0.0)
             || !incomes.wages.iter().all(is_paid)
         {
             return Err(Invalid("home prices"));
@@ -641,6 +653,7 @@ impl Market {
                 cell,
                 asking_rent: it.rent,
                 most_rent: it.most_rent,
+                public_rent: it.public_rent,
                 quality: LivingQuality {
                     person_accessibility: it.access,
                     service_quality: it.services,
@@ -650,7 +663,11 @@ impl Market {
                     clinics: it.clinics,
                 },
             };
-            let is_valid = quote.quality.is_finite() && quote.most_rent.is_none_or(is_price);
+            let is_valid = quote.quality.is_finite()
+                && quote.most_rent.is_none_or(is_price)
+                && quote
+                    .public_rent
+                    .is_none_or(|it| is_price(it) && is_public(cell));
             let definition = home_at(cell)
                 .filter(|_| is_valid)
                 .ok_or(Invalid("home prices"))?;
@@ -675,6 +692,7 @@ impl Market {
             y: (quote.cell / width) as f64,
             rent: quote.asking_rent,
             most_rent: quote.most_rent,
+            public_rent: quote.public_rent,
             access: quote.quality.person_accessibility,
             services: quote.quality.service_quality,
             neighborhood: quote.quality.neighborhood_quality,
@@ -687,6 +705,7 @@ impl Market {
             help: self.help,
             raise: self.incomes.raise,
             for_child: self.incomes.for_child,
+            only_poor: self.incomes.only_poor,
             wages: self.incomes.wages.to_vec(),
             buildings: buildings.collect(),
         }

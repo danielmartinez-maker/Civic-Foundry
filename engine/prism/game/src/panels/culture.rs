@@ -1,9 +1,10 @@
 //! What the city pays for culture, and what grows from it.
 
 use prism_city::city::City;
-use prism_city::culture::{Funding, TRADITIONS_HELP, in_the_end, price, relief};
+use prism_city::culture::{Funding, MONTH_GROWTH, TRADITIONS_HELP, in_the_end, price, relief};
 
 use super::rows::{Row, money, percent, rows_html};
+use super::weather::ticks;
 
 /// How strong traditions are.
 fn strength(strength: f64) -> &'static str {
@@ -67,9 +68,44 @@ pub fn status(city: &City) -> String {
     text
 }
 
+/// When the month of culture is, and what it costs and brings.
+pub fn month(city: &City) -> String {
+    let cost = money(city.culture_month_cost());
+    let what = format!(
+        "It costs {cost}, draws visitors and makes traditions {} stronger.",
+        percent(MONTH_GROWTH)
+    );
+    match city.culture().until_month(city.tick) {
+        None => format!("The city could hold a month of culture each year. {what}"),
+        Some(0) => format!("The month of culture is on. {what}"),
+        Some(left) => format!(
+            "The next month of culture begins in {}. {what}",
+            ticks(left)
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prism_city::culture::CultureMonth;
+
+    #[test]
+    fn players_read_when_the_month_of_culture_is() {
+        let mut city = City::living().ok().unwrap();
+        assert!(month(&city).starts_with("The city could hold"));
+        city.plan_culture_month(Some(CultureMonth::Spring)).unwrap();
+        let left = 200 - city.tick;
+        assert!(
+            month(&city).contains(&format!("begins in {left} ticks")),
+            "{}",
+            month(&city)
+        );
+        while city.tick < 200 {
+            city.step().ok().unwrap();
+        }
+        assert!(month(&city).starts_with("The month of culture is on."));
+    }
 
     #[test]
     fn players_read_what_culture_costs_and_where_it_grows() {

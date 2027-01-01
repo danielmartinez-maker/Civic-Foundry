@@ -3,7 +3,7 @@
 use prism_city::city::City;
 use prism_city::flu::{
     CLOSES_AT, CLOSES_EARLY_AT, COST_PER_DOSE, EARLY_NOTICE, LABORATORY_PRICE, NOTICE, Outbreak,
-    is_season,
+    SOLD_TO_FEWER, is_season,
 };
 use prism_domain::flu::Distance;
 
@@ -81,6 +81,25 @@ pub fn distance(city: &City) -> String {
     )
 }
 
+/// What the rule for shops and parks does.
+pub fn guests(city: &City) -> String {
+    let less = percent(1.0 - SOLD_TO_FEWER);
+    if city.has_few_guests() {
+        return format!(
+            "In force now, as many have the flu. Shops sell {less} less, and parks are worth half."
+        );
+    }
+    let what = if city.flu().allows_fewer_guests() {
+        "Few people may be in shops, and playgrounds and courts close,"
+    } else {
+        "The city can let fewer people into shops, and close playgrounds and courts,"
+    };
+    format!(
+        "{what} while {} of the residents or more have the flu. Shops then sell {less} less, and parks are worth half to people.",
+        percent(city.flu().closes_at())
+    )
+}
+
 /// What the laboratory does and costs.
 pub fn laboratory(city: &City) -> String {
     let price = money(LABORATORY_PRICE);
@@ -128,10 +147,14 @@ mod tests {
         assert!(distance(&city).starts_with("The city can close schools while 2%"));
         city.keep_distance(Distance::SchoolsAndWork);
         assert!(distance(&city).ends_with("Now all is open."));
+        assert!(guests(&city).starts_with("The city can let"));
+        city.limit_guests(true);
+        assert!(guests(&city).contains("while 2% of the residents"));
         while city.closed_by_flu() == Distance::None {
             city.step().ok().unwrap();
             assert!(city.tick < 5_000, "it never came");
         }
+        assert!(guests(&city).starts_with("In force now") && guests(&city).contains("25% less"));
         let text = distance(&city);
         assert!(
             text.starts_with("In force now") && text.contains("% of the work"),

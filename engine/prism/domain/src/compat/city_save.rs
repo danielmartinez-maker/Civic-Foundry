@@ -307,6 +307,9 @@ pub struct SavedCity {
     /// Absent at the usual level.
     #[serde(default, skip_serializing_if = "Difficulty::is_usual")]
     pub difficulty: Difficulty,
+    /// The level that begins once nothing goes wrong, absent if none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_difficulty: Option<Difficulty>,
     /// Advanced treatment is opt-in; false or absent means all effluent is discharged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub water_reuse: bool,
@@ -1141,6 +1144,9 @@ pub struct Settlement {
     /// What factories paid for dirty air. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub emission_revenue: f64,
+    /// What the region paid for power. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub power_revenue: f64,
     /// Pensions that the budget paid and what it set aside for them, a part of the
     /// operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1827,6 +1833,7 @@ pub struct ImportedCity {
     pub sewage_charges: Option<SavedSewageCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
+    pub next_difficulty: Option<Difficulty>,
     pub water_reuse: bool,
     pub is_saving_water: bool,
     pub has_factory_filters: bool,
@@ -2237,6 +2244,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         sewage_charges: save.sewage_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
+        next_difficulty: save.next_difficulty,
         water_reuse: save.water_reuse,
         is_saving_water: save.is_saving_water,
         has_factory_filters: save.has_factory_filters,

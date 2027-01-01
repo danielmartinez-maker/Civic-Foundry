@@ -32,6 +32,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
+    (r#"[data-action="extend-bond"]"#, "Bond term"),
     (r#"[data-action="accept-rescue"]"#, "Rescue loan"),
     (r#"[data-action="repay-rescue"]"#, "Rescue payment"),
     (r#"[data-action="default-on-bonds"]"#, "Default on bonds"),

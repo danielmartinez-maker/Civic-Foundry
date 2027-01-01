@@ -2,21 +2,23 @@
 //! page needs to show it, to change it and to undo that.
 
 use prism_city::city::City;
+use prism_city::difficulty::Difficulty;
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::inspections::{Strictness, Visits};
 use prism_city::pensions::SetAside;
 use prism_city::profit_tax::ProfitRate;
+use prism_city::public_homes::{self, PublicRent};
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
-use prism_city::subsidies::Support as Subsidy;
-use prism_domain::advertising::Reach;
+use prism_city::subsidies::{MovingHelp, Support as Subsidy};
+use prism_domain::advertising::{Audience, Reach};
 use prism_domain::community::Support;
-use prism_domain::culture::Funding;
+use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
-use prism_domain::family_allowance::Allowance;
+use prism_domain::family_allowance::{Allowance, Families};
 use prism_domain::flu::Distance;
 use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
@@ -25,8 +27,9 @@ use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
 
 use crate::panels::{
-    counselors, crowds, family_allowance, flood_insurance, justice, minimum_wage, reconstruction,
-    rent_limit, reserve_fund, rows::percent, specialties, subsidies, tariffs, utility_board,
+    counselors, crowds, culture, difficulty, family_allowance, flood_insurance, justice,
+    minimum_wage, reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies,
+    tariffs, utility_board,
 };
 
 /// What players read after a change, or why there was none.
@@ -240,6 +243,10 @@ pub const SETTINGS: &[Setting] = &[
         |city, trade| support_firms(city, city.subsidies().support().share(), trade),
         "all" = Trade::All; "shops" = Trade::Shops; "warehouses" = Trade::Warehouses; "factories" = Trade::Factories;
         says subsidies::chosen),
+    setting!("moving-help", "Help to move for firms", |city| city.subsidies().moving(), City::help_to_move,
+        "none" = MovingHelp::None, "Firms pay for their moves.";
+        "half" = MovingHelp::Half, "The city pays half of a move if a firm loses its building.";
+        "all" = MovingHelp::All, "The city pays for the move if a firm loses its building.";),
     setting!("profit-tax", "Tax on profits", |city| city.profit_tax().rate().share(),
         |city, share| tax_profits(city, share, city.profit_tax().rate().spares_new()),
         "0" = 0.0; "0.05" = 0.05; "0.1" = 0.1; "0.15" = 0.15; "0.2" = 0.2; "0.25" = 0.25; "0.3" = 0.3;
@@ -268,6 +275,9 @@ pub const SETTINGS: &[Setting] = &[
             0.0 => "The city buys no clean power.".to_owned(),
             share => format!("{} of the power is clean now.", percent(share)),
         }),
+    setting!("power-sales", "Power for the region", |city| city.carbon().sells_power(), City::sell_power,
+        "none" = false, "The city keeps power that nobody needs.";
+        "sell" = true, "The region buys power from wind and sun that nobody needs here.";),
     setting!("water-saving", "Rules for saving water", City::is_saving_water, City::save_water,
         "none" = false, "Nobody has to save water.";
         "saving" = true, "Everyone has to save water now.";),
@@ -314,10 +324,23 @@ pub const SETTINGS: &[Setting] = &[
             Visits::None => "Nobody inspects buildings.",
             Visits::Few | Visits::Many => "Inspectors check buildings from the next month on.",
         }.to_owned()),
+    setting!("level", "Difficulty", |city| city.next_level().unwrap_or(city.difficulty()),
+        |city: &mut City, level| city.change_level(level)
+            .map_err(|_| "A city cannot get into the sandbox or out of it.".to_owned()),
+        "easy" = Difficulty::Easy; "normal" = Difficulty::Usual; "hard" = Difficulty::Hard;
+        says |city| difficulty::change(city)
+            .unwrap_or_else(|| "The city stays at its level.".to_owned())),
+    setting!("repair-help", "Help with repairs", |city| city.inspections().helps(), City::help_with_repairs,
+        "none" = false, "Owners who cannot pay for repairs pay fines.";
+        "city" = true, "The city pays for repairs that owners cannot pay.";),
     setting!("rent-assistance", "Help with rents", |city| city.rent_assistance().help(), City::assist_renters,
         "none" = Help::None, "Renters get no help with the rent.";
         "half" = Help::Half, "Renters with low incomes get half of what their rent is too high.";
         "full" = Help::Full, "Renters with low incomes get all that their rent is too high, up to $400.";),
+    setting!("public-rent", "Rent of city homes", |city| city.public_homes().rent(), City::set_public_rent,
+        "half" = PublicRent::Half; "reduced" = PublicRent::Reduced; "full" = PublicRent::Usual;
+        says |city| format!("Households in city homes pay ${} a month at most, from the next month on.",
+            public_homes::most(city.public_homes().rent()))),
     setting!("rent-limit", "Limit on rents", |city| city.rent_limit().rise(), City::limit_rents,
         "none" = None; "five" = Some(Rise::FivePercent); "two" = Some(Rise::TwoPercent); "frozen" = Some(Rise::None);
         says |city| match city.rent_limit().rise() {
@@ -327,6 +350,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("families", "Family allowance", |city| city.family_allowance().allowance(), City::support_families,
         "none" = Allowance::None; "small" = Allowance::Small; "large" = Allowance::Large;
         says family_allowance::status),
+    setting!("supported-families", "Who gets it", |city| city.family_allowance().families(), City::support_only,
+        "all" = Families::All, "All families can get money for their children.";
+        "poor" = Families::Poor, "Only families with low incomes can get money for their children.";),
     setting!("minimum-wage", "Minimum wage", City::minimum_wage, City::set_minimum_wage,
         "none" = None; "ten" = Some(MinimumWage::TenPercent);
         "twenty" = Some(MinimumWage::TwentyPercent); "thirty" = Some(MinimumWage::ThirtyPercent);
@@ -339,6 +365,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Distance::None, "Nothing closes because of the flu.";
         "schools" = Distance::Schools, "Schools close while many have the flu.";
         "work" = Distance::SchoolsAndWork, "Schools close and people work at home while many have the flu.";),
+    setting!("flu-guests", "Shops and parks during the flu", |city| city.flu().allows_fewer_guests(), City::limit_guests,
+        "open" = false, "Shops and parks stay open to all during the flu.";
+        "few" = true, "Few people may be in shops, and playgrounds and courts close, while many have the flu.";),
     setting!("laboratory", "Laboratory against the flu", |city| city.flu().has_laboratory(), City::run_laboratory,
         "none" = false, "Nobody looks for the flu any more.";
         "run" = true, "A laboratory now looks for the flu, for a price each month.";),
@@ -416,6 +445,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Reach::None, "The city no longer advertises.";
         "region" = Reach::Region, "The city advertises in the region.";
         "country" = Reach::Country, "The city advertises in the whole country.";),
+    setting!("advertising-audience", "Whom to advertise to", |city| city.advertising().audience(), City::address_advertising,
+        "visitors" = Audience::Visitors, "The city advertises to visitors. They have heard nothing of it yet.";
+        "residents" = Audience::Residents, "The city advertises to people who look for a home. They have heard nothing of it yet.";),
     setting!("room-limit", "Rooms of hotels", |city| city.hotels().room_limit(),
         |city, limit| or(city.limit_rooms(limit), "Limit on rooms rejected"),
         "100" = 100; "75" = 75; "50" = 50;
@@ -424,6 +456,11 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Funding::None, "The city no longer pays for culture. Traditions fade slowly.";
         "some" = Funding::Some, "Clubs and choirs get some money from the city.";
         "generous" = Funding::Generous, "Clubs, choirs and theater groups get a lot of money from the city.";),
+    setting!("culture-month", "Month of culture", |city| city.culture().month(),
+        |city, month| or(city.plan_culture_month(month), "The month of culture has begun. Choose again when it is over."),
+        "none" = None; "spring" = Some(CultureMonth::Spring);
+        "summer" = Some(CultureMonth::Summer); "autumn" = Some(CultureMonth::Autumn);
+        says culture::month),
     setting!("community", "Groups of neighbors", |city| city.community().support(), City::support_groups,
         "none" = Support::None, "The city no longer helps groups of neighbors.";
         "rooms" = Support::Rooms, "Groups of neighbors can use rooms of the city for free.";
@@ -435,6 +472,9 @@ pub const SETTINGS: &[Setting] = &[
         |city| city.family_doctors().specialist_referrals(), City::choose_specialist_referrals,
         "none" = false, "Family doctors no longer refer patients to hospital specialists.";
         "offered" = true, "Family doctors can now refer patients to hospital specialists.";),
+    setting!("stress-relocation", "Voluntary stress relocation", |city| city.departures().stress_relocation(), City::choose_stress_relocation,
+        "none" = false, "Ordinary voluntary move priority restored.";
+        "priority" = true, "Chronically stressed homes receive priority in voluntary moves.";),
     setting!("counselors", "Counselors", |city| city.counselors().is_paid(), City::pay_counselors,
         "none" = false; "offered" = true;
         says |city| counselors::chosen(city.counselors().is_paid())),

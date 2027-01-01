@@ -9,6 +9,7 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use prism_domain::buildings::Lifecycle;
 
+use crate::reconstruction::repair_cost;
 use crate::wear::restore;
 
 /// Owners have so long to repair a building.
@@ -61,15 +62,25 @@ pub fn most_fine(floor: f64) -> f64 {
     fine(floor * ENOUGH)
 }
 
-/// The state of a building after its owner repaired what inspectors asked for.
-pub(crate) fn repaired(before: &Lifecycle, strictness: Strictness) -> Lifecycle {
+/// What is missing of each part until inspectors are content.
+fn missing(before: &Lifecycle, strictness: Strictness) -> [f64; 3] {
     let target = least_condition(strictness) + MARGIN;
     let parts = [
         before.structural_condition,
         before.systems_condition,
         before.exterior_condition,
     ];
-    restore(before, parts.map(|it| f64::max(0.0, target - it)))
+    parts.map(|it| f64::max(0.0, target - it))
+}
+
+/// The state of a building after its owner repaired what inspectors asked for.
+pub(crate) fn repaired(before: &Lifecycle, strictness: Strictness) -> Lifecycle {
+    restore(before, missing(before, strictness))
+}
+
+/// What these repairs cost, if the city pays them.
+pub(crate) fn help_cost(floor: f64, before: &Lifecycle, strictness: Strictness) -> f64 {
+    repair_cost(floor, &missing(before, strictness))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -82,6 +93,8 @@ pub struct Inspections {
     collected: f64,
     repaired: u64,
     fined: f64,
+    helps: bool,
+    aided: f64,
 }
 
 impl Inspections {
@@ -99,7 +112,7 @@ impl Inspections {
             .values()
             .all(|it| (now + 1..=now + TIME).contains(&it.until) && it.fines <= now);
         let is_idle = saved.visits != Visits::None || saved.orders.is_empty();
-        let sums = [saved.owed, saved.collected, saved.fined];
+        let sums = [saved.owed, saved.collected, saved.fined, saved.aided];
         let is_money = sums.iter().all(|it| it.is_finite() && *it >= 0.0);
         let is_count = saved.repaired <= MAX_SAFE_INTEGER as u64;
         let is_valid = is_known && is_open && is_idle && is_money && is_count;
@@ -113,6 +126,8 @@ impl Inspections {
                 collected: saved.collected,
                 repaired: saved.repaired,
                 fined: saved.fined,
+                helps: saved.helps,
+                aided: saved.aided,
             })
             .ok_or(Invalid("inspections"))
     }
@@ -130,6 +145,8 @@ impl Inspections {
             collected: left.collected,
             repaired: left.repaired,
             fined: left.fined,
+            helps: left.helps,
+            aided: left.aided,
         })
     }
 
@@ -154,6 +171,27 @@ impl Inspections {
     /// All fines ever.
     pub fn fined(&self) -> f64 {
         self.fined
+    }
+
+    /// Whether the city pays for repairs that owners cannot pay.
+    pub fn helps(&self) -> bool {
+        self.helps
+    }
+
+    /// All that the city paid for that, ever.
+    pub fn aided(&self) -> f64 {
+        self.aided
+    }
+
+    pub(crate) fn help(&mut self, helps: bool) {
+        self.helps = helps;
+    }
+
+    /// The city pays for the repairs of an order, which ends it.
+    pub(crate) fn aid(&mut self, building: &str, cost: f64) {
+        self.owed += cost;
+        self.aided += cost;
+        self.close(building, true);
     }
 
     /// Without inspectors, nobody has to do anything any more.
@@ -245,6 +283,28 @@ mod tests {
         assert_eq!(inspections.round(&ids), ["a", "b"]);
         assert_eq!(inspections.settle(), 9.0 * VISIT_COST);
         assert!(inspections.round(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_city_pays_for_repairs_with_the_next_bill() {
+        let mut inspections = Inspections::default();
+        inspections.plan(Visits::Few, Strictness::Usual);
+        inspections.help(true);
+        inspections.order("a", 50);
+        inspections.aid("a", 300.0);
+        assert!(inspections.orders().is_empty());
+        assert_eq!((inspections.repaired(), inspections.aided()), (1, 300.0));
+        let saved = inspections.saved(|_| true);
+        assert_eq!(
+            Inspections::load(saved, 60, |_| true),
+            Ok(inspections.clone())
+        );
+        assert_eq!((inspections.settle(), inspections.settle()), (300.0, 0.0));
+        let bad = SavedInspections {
+            aided: -1.0,
+            ..SavedInspections::default()
+        };
+        assert!(Inspections::load(Some(bad), 60, |_| true).is_err());
     }
 
     #[test]

@@ -44,4 +44,7 @@ pub struct SavedReconstruction {
     /// The tick from which on new buildings have to be stronger. Absent if they do not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strict_since: Option<u64>,
+    /// Cells of building sites that began under the code of a policy area.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub strong_sites: BTreeSet<usize>,
 }

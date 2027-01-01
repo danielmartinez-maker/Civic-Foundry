@@ -13,6 +13,8 @@ Players build hotels beside roads, on free land without a zone. The toolbar has 
 
 **What they do.** Visitors arrive and leave by car, up to ten in each car on the map, and take part in traffic like everyone else. From the hotel they travel to shops, by car, by public transport or on foot. In shops, a guest spends as much as three residents. All guests together add 50% to what shops can sell at most. The city gets room tax for each guest every 10 ticks, and it comes with the monthly settlement.
 
+They also go to the [parks](PUB01_PARKS.md) within a walk, where they take room and wear down paths and lawns. Residents nearby then have less of a crowded park, until the city builds another.
+
 **The room tax.** It is $2 at first. In the Budget panel, players choose none, $1, $2, $4, $6 or $8. Each dollar above $2 keeps 10% of the visitors away, and each dollar below brings 10% more. If more people want to come than there are rooms, a higher tax costs nothing. If rooms are empty, it costs guests, and what they would have spent in shops. The panel says what hotels can expect, and which tax would bring the most money.
 
 **Visitors are not residents.** They have no home, job or household, do not vote, and are not in the number of citizens. Reports about how residents travel leave them out.
@@ -23,4 +25,4 @@ Players build hotels beside roads, on free land without a zone. The toolbar has 
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#hotels).
 
-**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. Visitors go to shops but not to parks. A guest has the room from the moment of setting off, not from arriving. There are no conventions. More come in summer than in winter; see [Seasons](TOU04_SEASONS.md).
+**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. A guest has the room from the moment of setting off, not from arriving. There are no conventions. More come in summer than in winter; see [Seasons](TOU04_SEASONS.md).

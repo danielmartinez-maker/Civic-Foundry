@@ -562,6 +562,7 @@ pub struct City {
     carbon: Carbon,
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
+    next_difficulty: Option<Difficulty>,
     is_saving_water: bool,
     water_reuse: bool,
     /// Whether factories have to filter what they emit.
@@ -863,7 +864,9 @@ impl City {
             let is_building = |id: &str| names.contains(id);
             (
                 FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
-                Reconstruction::load(saved.reconstruction, saved.land.tick, is_building)?,
+                Reconstruction::load(saved.reconstruction, saved.land.tick, is_building, |cell| {
+                    buildings.on_lots().contains_key(cell)
+                })?,
                 Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
@@ -877,7 +880,6 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
-        let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
         let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
@@ -930,6 +932,7 @@ impl City {
             services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
             definitions,
         )?;
+        let appeals = Appeals::load(saved.appeals, saved.land.tick, economy.freight())?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
         add_loads(&mut loads, &transit.loads(&network));
@@ -1101,6 +1104,7 @@ impl City {
             carbon,
             cooling_centers,
             difficulty: saved.difficulty,
+            next_difficulty: crate::difficulty::next(saved.difficulty, saved.next_difficulty)?,
             is_saving_water: saved.is_saving_water,
             water_reuse: saved.water_reuse,
             has_factory_filters: saved.has_factory_filters,
@@ -1325,7 +1329,9 @@ impl City {
     /// other work.
     fn remove_firm(&mut self, cell: usize) {
         let sites = self.sites_for_firms();
-        self.economy.leave_building(cell, self.tick, &sites);
+        let help = self.subsidies.moving();
+        let paid = self.economy.leave_building(cell, self.tick, &sites, help);
+        self.subsidies.owe(paid as f64 / 100.0);
         let economy = &self.economy;
         self.households
             .dismiss(self.tick, |firm| !economy.is_open(firm));
@@ -2048,7 +2054,8 @@ impl City {
             buildings: &self.buildings,
             population,
             visitor_spending: spending(f64::from(self.hotels.guests()), population)
-                * (1.0 + self.nights().sales),
+                * (1.0 + self.nights().sales)
+                * self.sold_during_flu(),
             sales: self.sales(),
             surcharges: self.surcharges(),
             neighbors: self.neighbors(),
@@ -2118,11 +2125,11 @@ impl City {
     }
 
     /// How many people want to come in a month, if there are homes for `free` more.
-    fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
+    pub(crate) fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
         let jobs = self.economy.employment();
         let open_jobs = jobs.total_jobs.saturating_sub(jobs.employed) as f64;
         let luck = luck(self.households.seed, 0, self.tick, Event::Arrival);
-        life::newcomers(attractiveness, free, open_jobs, luck)
+        life::newcomers(attractiveness, free, open_jobs, self.more_newcomers(), luck)
     }
 
     pub fn schooling(&self) -> &Schooling {
@@ -2215,8 +2222,12 @@ impl City {
     /// Who can walk to which parks now.
     pub fn park_access(&self) -> ParkAccess {
         let residents = self.residents_by_cell();
-        let upkeep = self.services.payment_ratio();
-        ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
+        let upkeep = self.services.payment_ratio() * self.parks_during_flu();
+        let hotels = self.hotels.list();
+        let guests: Vec<_> = hotels
+            .map(|(cell, it)| (cell, f64::from(it.guests())))
+            .collect();
+        ParkAccess::of(&self.parks, self.streets(), &residents, &guests, upkeep)
     }
 
     /// How many live in each cell, in the order of the cells.
@@ -2294,7 +2305,7 @@ impl City {
             &self.policy,
         )
         .within(self.areas.largest_at(lot.cell))
-        .with_code(self.code_cost());
+        .with_code(self.code_cost(lot.cell));
         let influences = self.influences(lot, leisure).into_iter();
         let conditions = influences.fold(conditions, |lot, (influence, amount)| {
             lot.with_influence(influence.change(amount))
@@ -2342,6 +2353,7 @@ impl City {
                     || self.buildings.id_at(site.cell),
                     self.tick,
                 ),
+                public_rent: self.public_homes.unusual_rent_at(site.cell),
                 quality: LivingQuality {
                     person_accessibility: lot.person_accessibility,
                     service_quality: lot.service_quality,
@@ -2419,6 +2431,7 @@ impl City {
             climate: climate.revenue,
             fines: self.inspections.hand_over(),
             emissions: self.emission_tax.settle(),
+            power: climate.power_sales,
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: {
                 let bill = self.services.total_operating_cost()
@@ -2508,8 +2521,23 @@ impl City {
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.
     pub fn settle_residents(&mut self, moves: Moves) {
-        self.residents
-            .settle(&mut self.households, &self.market, moves, self.tick);
+        let priority = if moves == Moves::Free {
+            self.stress_move_snapshot()
+        } else {
+            None
+        };
+        if let Some(priority) = &priority {
+            self.residents.settle_with_stress(
+                &mut self.households,
+                &self.market,
+                moves,
+                self.tick,
+                Some(priority),
+            );
+        } else {
+            self.residents
+                .settle(&mut self.households, &self.market, moves, self.tick);
+        }
     }
 
     /// What a household gets and pays in a month as things are now. The next month brings just

@@ -19,6 +19,22 @@ impl Reach {
     }
 }
 
+/// Who should hear of the city.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Audience {
+    #[default]
+    Visitors,
+    /// Those who look for a home.
+    Residents,
+}
+
+impl Audience {
+    fn is_usual(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct SavedAdvertising {
@@ -26,4 +42,6 @@ pub struct SavedAdvertising {
     pub reach: Reach,
     /// The share of people outside who have heard of the city, from 0 to 1.
     pub heard: f64,
+    #[serde(default, skip_serializing_if = "Audience::is_usual")]
+    pub audience: Audience,
 }
