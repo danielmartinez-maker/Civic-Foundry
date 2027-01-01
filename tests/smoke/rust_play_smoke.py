@@ -11,8 +11,15 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
+from rust_action_history_smoke import check as check_action_history
+from rust_cluster_history_smoke import check as check_cluster_history
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
+from rust_history_chronicle_smoke import check as check_history_chronicle
+from rust_history_fares_covenant_smoke import check as check_history_fares_covenant
+from rust_history_patent_smoke import check as check_history_patent
+from rust_history_weather_smoke import check as check_history_weather
+from rust_timed_metro_connection_smoke import run as check_timed_metro_connection
 from rust_game import ROOT, open_game
 from rust_appeal_continuance_smoke import check as check_appeal_continuance
 from rust_service_reach_smoke import main as check_service_reach
@@ -4025,6 +4032,14 @@ def main() -> None:
     for size in [(1600, 1000), (1024, 650)]:
         check_construction_openings(*size)
         check_detention(*size)
+        check_action_history(*size)
+        check_cluster_history(*size)
+        check_history_weather(*size)
+        check_history_fares_covenant(*size)
+        check_history_patent(*size)
+        check_history_chronicle(*size)
+        with open_game(*size) as game:
+            check_timed_metro_connection(game)
         check_road_appropriation(*size)
     check_heritage()
     check_rescue()

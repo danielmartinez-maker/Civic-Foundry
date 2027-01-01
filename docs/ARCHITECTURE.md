@@ -109,7 +109,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
 | Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
-| What a city is known for | `Specialties` in `city/src/specialties.rs` | [Specialties](IDN04_SPECIALTIES.md) |
+| What a city is known for | `Specialties` in `city/src/specialties.rs`; its monthly learning reads the college, funded research and staffed cluster through `City::college_partnership` | [Specialties](IDN04_SPECIALTIES.md), [college partnerships](IDN01_CLUSTERS.md#college-partnerships) |
 | Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
@@ -330,3 +330,21 @@ Board/Alight loop can reduce a fare. Actual boarding evaluates elapsed ticks and
 stores the amount actually paid, independently of the route estimate. Normal
 ride completion renews a connection right; forced removal/retry does not.
 No extra simulation phase or fiscal ledger is introduced.
+
+### Timed metro connections (MOB-06)
+
+Transit owns the receiving line's optional extra-dwell limit, the actual
+in-flight vehicle duty and riders, and the existing timetable counter.
+After the existing all-vehicles alighting pass and before any vehicle moves,
+a tick-local, ordered snapshot records only compatible onward riders already
+in a metro tunnel approaching an opted-in receiver's actual station and
+direction. Ordinary FIFO boarding and shared platform capacity run first;
+spare seats and an ETA within ordinary dwell plus bunching wait plus the
+selected limit allow exactly the necessary additional dwell once on arrival.
+The same platform window cannot hold two receivers. It changes existing
+`Duty::Stopped.wait` and a subset of the existing schedule hold counter,
+not fleet procurement, queues, fare eligibility, financial settlement or
+route estimates. A disabled/failing feeder is not a qualifying approach;
+a cancelled receiver uses the existing failure/refund path. A policy change
+affects future arrivals only. When all lines are off, the original movement
+and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).

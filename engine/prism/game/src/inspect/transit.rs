@@ -328,6 +328,9 @@ pub fn line(city: &City, number: LineNumber) -> Option<Inspection> {
         format!("Headway: {} ticks", line.headway),
     ];
     rows.extend(timetable(city, number, line));
+    if line.connection_hold_ticks > 0 || line.schedule.connection_hold_ticks > 0 {
+        rows.push(crate::panels::lines::connection_hold_status(Some(line)));
+    }
     rows.extend([
         format!("Fare: ${}", fixed(line.fare, 2)),
         format!(

@@ -120,7 +120,6 @@ const EDITS: [(&str, Edit); 106] = [
     ("subsidies", support_firms),
     ("emission-tax", tax_emissions),
     ("distance", keep_distance),
-    ("flu guests", limit_guests),
     ("pensions", promise_pensions),
     ("promote", promote_trade),
     ("room-tax", set_room_tax),
@@ -453,14 +452,9 @@ fn promise_pensions(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 }
 
 fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.keep_distance(
-        [Distance::None, Distance::Schools, Distance::SchoolsAndWork][random.next_below(3)],
-    );
-    Ok(())
-}
-
-fn limit_guests(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
-    city.limit_guests(random.next_below(2) > 0);
+    let choice = random.next_below(6);
+    city.keep_distance([Distance::None, Distance::Schools, Distance::SchoolsAndWork][choice % 3]);
+    city.limit_guests(choice >= 3);
     Ok(())
 }
 

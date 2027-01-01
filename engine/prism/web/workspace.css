@@ -283,6 +283,10 @@
   }
   .tool-tile kbd { display: none; }
   .filtered .tool-tile { width: 92px; }
+  /* Keep the labeled construction/history buttons away from the left rail. */
+  .tool-row { gap: 5px; }
+  .tool-filters button { padding: 5px 9px; }
+  .undo { padding: 8px 6px; gap: 4px; }
   .drawer { width: calc(100 * var(--vw) - 380px); }
   .tool-caption span { display: none; }
 }
@@ -331,8 +335,24 @@
 .key-list dd { margin: 0; }
 .key-list kbd { display: inline-block; box-sizing: border-box; min-width: 24px; padding: 1px 6px; text-align: center; color: var(--ink); background: #e2f1fa; border: 1px solid #9bc4da; border-radius: 4px; font: 700 13px/1.35 var(--text); }
 
+/* Action history uses native modal keyboard navigation and follows the reading size. */
+#action-history {
+  margin: auto;
+  box-sizing: border-box;
+  padding: 1em;
+  width: min(610px, calc(92 * var(--vw)));
+  max-height: calc(88 * var(--vh));
+}
+#action-history header { display: flex; justify-content: space-between; align-items: baseline; gap: .75em; }
+#action-history h3, #action-history p { margin: .65em 0; }
+#action-history ol { list-style: none; display: grid; gap: .4em; margin: 0; padding: .25em; }
+#action-history button { font: inherit; }
+#action-history li button { width: 100%; text-align: left; }
+#action-history li button :is(strong, small) { display: block; }
+#action-history button:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
 /* First launch and in-city lessons */
-#city-menu, #keys, .city-guide {
+#city-menu, #keys, #action-history, .city-guide {
   background: var(--paper);
   color: var(--ink);
   border: 1px solid #a2d7ee;
@@ -348,8 +368,8 @@
   max-height: calc(92 * var(--vh));
   padding: clamp(20px, calc(4 * var(--vw)), 36px);
 }
-#city-menu::backdrop, #keys::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
-#city-menu h2, #keys h2, .city-guide h2 {
+#city-menu::backdrop, #keys::backdrop, #action-history::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
+#city-menu h2, #keys h2, #action-history h2, .city-guide h2 {
   margin: 4px 0 10px;
   color: var(--ink);
   font: 850 24px/1.1 var(--text);
@@ -533,7 +553,7 @@
 
 /* Texts and panels as large as the player wants. The map stays as it is. */
 .topbar, .rail, .drawer, .sidecar, .build-dock, .canvas-hint, .map-note, .notification,
-.city-guide, #city-menu, #keys { zoom: var(--size); }
+.city-guide, #city-menu, #keys, #action-history { zoom: var(--size); }
 
 /* Keys stay as large as the tools that they are on. */
 .tool-tile kbd { zoom: calc(1 / var(--size)); }

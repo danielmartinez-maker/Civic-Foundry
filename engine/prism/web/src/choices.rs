@@ -90,6 +90,10 @@ const DEEDS: &[(&str, &str)] = &[
         "Station interior access",
     ),
     (r#"[data-action="delete-transit-line"]"#, "Deleted line"),
+    (
+        r#"[data-action="apply-transit-connection-hold"]"#,
+        "Timed metro connection",
+    ),
     (r#"[data-action="apply-transit-config"]"#, "Line settings"),
     (
         r#"[data-action="apply-signal-timing"], [data-action="reset-signal-timing"]"#,
@@ -101,6 +105,10 @@ const DEEDS: &[(&str, &str)] = &[
     ),
     ("[data-terrain-sculpt-form]", "Earthworks"),
     (r#"[data-testid^="service-renewal-"]"#, "Renewal"),
+    (
+        r#"[data-testid="firm-equipment-purchase"]"#,
+        "Factory equipment purchase",
+    ),
     (
         r#"[data-testid="decommission-landfill"]"#,
         "Closing the landfill",
@@ -119,6 +127,10 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="tuition-set"]"#, "Tuition fee"),
     (r#"[data-testid="research-fund"]"#, "Research"),
     (
+        r#"[data-testid="research-file-patent"]"#,
+        "Research patent filing",
+    ),
+    (
         r#"[data-testid="area-set-rules"], [data-testid="area-policy"]"#,
         "Rules of an area",
     ),
@@ -130,6 +142,10 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="power-source-build"]"#, "Power source"),
     (r#"[data-testid="battery-build"]"#, "Battery"),
     (r#"[data-testid="heritage-protect"]"#, "Protection"),
+    (
+        r#"[data-testid="apply-rental-covenant"]"#,
+        "Municipal rental covenant",
+    ),
     (r#"[data-testid="heritage-end"]"#, "End of protection"),
     (r#"[data-testid="public-homes-build"]"#, "Public homes"),
     (

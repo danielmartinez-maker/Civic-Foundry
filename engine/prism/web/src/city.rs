@@ -768,10 +768,13 @@ impl App {
 
     /// Results of another city would mislead.
     pub fn forget_weather(&self) {
-        const TEXT: &str = "Run a new comparison after loading a city.";
-        replace_result(WARMING, TEXT);
-        replace_result(STORM, TEXT);
-        replace_result(DETENTION, TEXT);
+        self.invalidate_weather("Run a new comparison after loading a city.");
+    }
+
+    fn invalidate_weather(&self, notice: &str) {
+        replace_result(WARMING, notice);
+        replace_result(STORM, notice);
+        replace_result(DETENTION, notice);
     }
 
     pub fn set_raster(&mut self, raster: Option<TerrainRaster>, message: &str) {
@@ -903,6 +906,9 @@ impl App {
 
     /// Continues with another city.
     pub fn open_city(&mut self, city: City) {
+        if self.history_dialog.open() {
+            self.history_dialog.close();
+        }
         self.has_started_city = true;
         self.storage.forget_loads();
         self.reset_slots();
@@ -941,9 +947,15 @@ impl App {
         self.go_back_to(result);
     }
 
-    fn go_back_to(&mut self, result: Result<(City, String), &'static str>) {
+    pub(crate) fn go_back_to(&mut self, result: Result<(City, String), &'static str>) {
         let result = result.map(|(city, told)| {
             self.replace_city(city);
+            // A restored road or terrain can change the catchment and storage.
+            self.invalidate_weather("Run a new comparison after restoring a checkpoint.");
+            page::write(
+                "[data-transit-fare-result]",
+                "Run a new fare settlement check after restoring a checkpoint.",
+            );
             let tick = self.city.tick;
             if self.baseline.as_ref().is_some_and(|it| it.tick > tick) {
                 self.forget_housing("Baseline cleared, as the city went back to before it.");

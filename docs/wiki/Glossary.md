@@ -6,6 +6,8 @@
 
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
+**College partnership**: an existing college sharing funded research with staffed nearby firms of the promoted trade. It speeds up learning that trade without creating new jobs or a new bill.
+
 **Battery** — stores spare power of wind parks and solar parks for calm and dark times.
 
 **Hospital bed review**: the [estimate for the next intake](../INS02_HOSPITAL_BED_REVIEW.md) at one clinic or hospital, based on its staffed beds, scheduled releases and existing waiting groups.
@@ -452,3 +454,5 @@
 
 
 **Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).
+
+**Timed metro connection**: An optional receiving-line limit that allows a metro train to extend its ordinary open-door wait for actual transferring riders already in a compatible inbound metro tunnel. The limit is extra ticks per arrival, not a guaranteed connection. See [Timed metro connections](../MOB06_TIMED_METRO_CONNECTIONS.md).
