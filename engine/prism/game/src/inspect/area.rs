@@ -3,8 +3,10 @@
 use prism_city::areas::{AreaRefusal, AreaRules, FUNDING_STEPS, Limit, MOST_AREAS, TAX_STEPS};
 use prism_city::city::City;
 use prism_city::levels::Level;
+use prism_city::reconstruction::{STRICT_COST, STRONGER_LOSS};
 
 use super::controls::option;
+use crate::numbers::whole;
 use crate::panels::budget::plural;
 use crate::panels::escape;
 
@@ -51,6 +53,14 @@ pub fn rules(city: &City, cell: usize) -> String {
         option("open", "Citywide", !rules.local_schools),
         option("residents", "District residents only", rules.local_schools),
     ];
+    let code = [
+        option("usual", "Like the city", !rules.strong_buildings),
+        option(
+            "strong",
+            "Withstand disasters better",
+            rules.strong_buildings,
+        ),
+    ];
     let selects = [
         ("Taxes", "area-taxes", steps(TAX_STEPS, rules.taxes)),
         (
@@ -59,6 +69,7 @@ pub fn rules(city: &City, cell: usize) -> String {
             steps(FUNDING_STEPS, rules.funding),
         ),
         ("New buildings", "area-limit", limits.concat()),
+        ("Building code", "area-code", code.concat()),
         ("Through traffic", "area-traffic", traffic.concat()),
         (
             "Traffic in a large city",
@@ -105,20 +116,32 @@ pub fn rules(city: &City, cell: usize) -> String {
     } else {
         " District residents only limits pupils to elementary and high schools inside this area and reserves their seats."
     };
+    let strong = if rules.strong_buildings {
+        format!(
+            " What is built here from now on costs its owners {}% more, and floods and earthquakes do {}% less damage to it.",
+            whole(STRICT_COST * 100.0),
+            whole((1.0 - STRONGER_LOSS) * 100.0)
+        )
+    } else {
+        String::new()
+    };
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{held}{watched}{school_help}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button><p class="legend">Or take rules that go well together:</p>{sets}</section>"#,
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{strong}{held}{watched}{school_help}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button><p class="legend">Or take rules that go well together:</p>{sets}</section>"#,
         plural(size, "cell", "cells"),
         selects.concat()
     )
 }
 
 /// The rules that a player chose in the form.
-pub fn choice([taxes, funding, limit, traffic, detail, schools]: [&str; 6]) -> Option<AreaRules> {
+pub fn choice(
+    [taxes, funding, limit, code, traffic, detail, schools]: [&str; 7],
+) -> Option<AreaRules> {
     let limit = LIMITS.into_iter().find(|it| it.1 == limit)?.0;
     Some(AreaRules {
         taxes: taxes.parse().ok()?,
         funding: funding.parse().ok()?,
         limit,
+        strong_buildings: code == "strong",
         is_calm: traffic == "calm",
         is_watched: detail == "watched",
         local_schools: match schools {
@@ -183,18 +206,39 @@ mod tests {
         let form = rules(&city, 41);
         assert!(form.contains("Policy area 1"), "{form}");
         assert!(form.contains("2 cells."), "{form}");
-        let chosen = choice(["-25", "50", "small", "calm", "watched", "residents"]).unwrap();
+        let chosen = choice([
+            "-25",
+            "50",
+            "small",
+            "strong",
+            "calm",
+            "watched",
+            "residents",
+        ])
+        .unwrap();
         city.set_area_rules(number, chosen).unwrap();
         let form = rules(&city, 41);
-        for name in ["-25", "50", "small", "calm", "watched", "residents"] {
+        for name in [
+            "-25",
+            "50",
+            "small",
+            "strong",
+            "calm",
+            "watched",
+            "residents",
+        ] {
             let selected = format!(r#"value="{name}" selected"#);
             assert!(form.contains(&selected), "{name}: {form}");
         }
-        assert_eq!(choice(["-25", "50", "huge", "calm", "usual", "open"]), None);
         assert_eq!(
-            choice(["-25", "50", "small", "calm", "usual", "unknown"]),
+            choice(["-25", "50", "huge", "usual", "calm", "usual", "open"]),
             None
         );
+        assert_eq!(
+            choice(["-25", "50", "small", "usual", "calm", "usual", "unknown"]),
+            None
+        );
+        assert!(form.contains("costs its owners 3% more"), "{form}");
         assert!(form.contains("No seats outside the district"), "{form}");
         assert!(form.contains(r#"data-policy="old_town""#), "{form}");
         let old_town = policy(&city, "old_town").unwrap();

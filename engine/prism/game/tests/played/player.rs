@@ -656,7 +656,9 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
         is_calm: false,
         is_watched: false,
         local_schools: false,
+        strong_buildings: false,
     };
+    rules.strong_buildings = rules.taxes > 0;
     // One number for both, so that players go on as they did before areas could be watched.
     let traffic = random.next_below(4);
     (rules.is_calm, rules.is_watched) = (traffic < 2, traffic % 2 == 1);

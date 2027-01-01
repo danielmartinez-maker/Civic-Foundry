@@ -864,7 +864,9 @@ impl City {
             let is_building = |id: &str| names.contains(id);
             (
                 FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
-                Reconstruction::load(saved.reconstruction, saved.land.tick, is_building)?,
+                Reconstruction::load(saved.reconstruction, saved.land.tick, is_building, |cell| {
+                    buildings.on_lots().contains_key(cell)
+                })?,
                 Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
@@ -2303,7 +2305,7 @@ impl City {
             &self.policy,
         )
         .within(self.areas.largest_at(lot.cell))
-        .with_code(self.code_cost());
+        .with_code(self.code_cost(lot.cell));
         let influences = self.influences(lot, leisure).into_iter();
         let conditions = influences.fold(conditions, |lot, (influence, amount)| {
             lot.with_influence(influence.change(amount))
