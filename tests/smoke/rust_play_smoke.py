@@ -3256,7 +3256,7 @@ def check_renewal_budget() -> None:
         worn["condition"] = 60
         game.load(save)
         expect(budget).to_have_value("50000")
-        game.step(130)
+        game.step(51 - save["clock"]["tick"] % 50)
         expect(status).to_contain_text("Last month, $")
         save = game.save()
         now = save["civicInstitutions"]["facilities"][0]
