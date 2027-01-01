@@ -1,4 +1,5 @@
-//! What the city spends on worn buildings and vehicles of its services each month by itself.
+//! What the city spends on worn buildings and vehicles of its services, and on worn parks,
+//! each month by itself.
 
 use crate::Invalid;
 use prism_domain::renewal_budget::SavedRenewalBudget;
@@ -60,7 +61,7 @@ impl RenewalBudget {
         self.spent
     }
 
-    /// How many buildings and fleets were renewed in the last month.
+    /// How many buildings, fleets and parks were renewed in the last month.
     pub fn renewed(&self) -> u32 {
         self.renewed
     }

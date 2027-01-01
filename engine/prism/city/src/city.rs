@@ -238,6 +238,7 @@ mod opinion;
 mod outlook;
 mod oversight;
 pub mod park_lights;
+mod park_wear;
 mod parking;
 mod passes;
 mod pensions;

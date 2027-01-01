@@ -107,6 +107,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="resurface-road"]"#, "New pavement"),
     (r#"[data-testid="utility-rush"]"#, "Extra repair crew"),
     (r#"[data-testid="utility-overhaul"]"#, "Overhaul"),
+    (r#"[data-testid="park-renew"]"#, "Renewal"),
     (r#"[data-testid="festival-plan"]"#, "Festival"),
     ("[data-turn-id]", "Rule for left turns"),
     (r#"[data-testid="college-set-courses"]"#, "Courses"),

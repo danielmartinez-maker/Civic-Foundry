@@ -49,7 +49,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 103] = [
+const EDITS: [(&str, Edit); 104] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -100,6 +100,7 @@ const EDITS: [(&str, Edit); 103] = [
     ("utility board", use_utility_board),
     ("medicines", pay_medicines),
     ("renewal budget", set_renewal_budget),
+    ("park renewal", renew_park),
     ("reserve fund", set_reserve_fund),
     ("street trees", plant_street_trees),
     ("rules of areas", set_area_rules),
@@ -651,6 +652,14 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     Ok(())
 }
 
+/// Renews the most worn park.
+fn renew_park(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    let worn = city.worn_parks();
+    let worn = worn.first().ok_or("no worn park")?;
+    let done = city.renew_park(worn.cell, worn.cost);
+    done.map(|_| ()).map_err(refusal)
+}
+
 fn set_renewal_budget(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let monthly = [0, 2_000, 5_000, 10_000, 20_000, 50_000][random.next_below(6)];
     city.set_renewal_budget(monthly).map_err(refusal)
@@ -878,7 +887,7 @@ fn time_signals(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outc
     let cycle: usize = greens.iter().sum();
     let offset = random.next_below(cycle as u32);
     let [ahead, left, across, across_left] = greens;
-    let fields = [cycle, offset, ahead, left, across, across_left];
+    let fields = [cycle, ahead, left, across, across_left, offset];
     let timing = editors::signal_timing(&fields.map(|it| it.to_string()))?;
     let timing = (random.next_below(4) > 0).then_some(timing);
     city.set_signal_timing(at, timing).map_err(refusal)

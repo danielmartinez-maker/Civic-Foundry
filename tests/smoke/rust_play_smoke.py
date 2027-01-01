@@ -3101,6 +3101,27 @@ def check_park_lights() -> None:
         assert "parkLights" not in game.save()
 
 
+def check_park_wear() -> None:
+    """Players renew a worn park in the Inspector."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        save = game.save()
+        assert "parks" not in save
+        x, y = 50, 40
+        save["parks"] = [{"x": x, "y": y, "kind": "pocket-park", "wear": 0.5}]
+        game.load(save)
+        page.get_by_test_id("tab-budget").click()
+        expect(page.get_by_test_id("renewal-budget-status")).to_contain_text("1 park is worn")
+        game.call("inspect", x, y)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Condition: 50%")
+        page.get_by_test_id("park-renew").click()
+        expect(page.locator("#notification")).to_contain_text("Park renewed for $1,200.")
+        expect(inspector).to_contain_text("Condition: 100%")
+        assert "wear" not in game.save()["parks"][0]
+
+
 def check_wells() -> None:
     """Water plants pump ground water, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -3796,6 +3817,7 @@ def main() -> None:
         check_service_appeal_independence(*size)
     check_wells()
     check_park_lights()
+    check_park_wear()
     check_stay_grants()
     check_recruiting()
     check_deadlines()

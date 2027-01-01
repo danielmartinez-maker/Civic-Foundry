@@ -1083,6 +1083,13 @@ pub struct SavedPark {
     pub x: f64,
     pub y: f64,
     pub kind: SavedParkKind,
+    /// From 0 to 1. Absent if it is like new.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wear: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

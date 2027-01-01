@@ -296,6 +296,7 @@ edits! {
     Recruit recruit do_recruit(recruits: bool) -> ();
     PayToStay pay_to_stay do_pay_to_stay(are_paid: bool) -> ();
     Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
+    RenewPark renew_park do_renew_park(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;
     RepayBond repay_bond do_repay_bond(number: u32) -> Result<f64, RepayRefusal>;
     RepayRescue repay_rescue do_repay_rescue() -> Result<f64, RescueRefusal>;

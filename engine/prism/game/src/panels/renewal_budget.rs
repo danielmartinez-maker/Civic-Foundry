@@ -1,4 +1,4 @@
-//! What the city spends by itself on worn buildings and vehicles.
+//! What the city spends by itself on worn buildings, vehicles and parks.
 
 use prism_city::city::City;
 
@@ -9,6 +9,30 @@ fn things(count: usize) -> String {
         1 => "1 building or fleet".to_owned(),
         _ => format!("{count} buildings and fleets"),
     }
+}
+
+fn renewed(count: u32) -> String {
+    match count {
+        1 => "1 building, fleet or park".to_owned(),
+        _ => format!("{count} buildings, fleets and parks"),
+    }
+}
+
+/// What worn parks would cost, if there are any.
+fn parks(city: &City, monthly: f64) -> String {
+    let worn = city.worn_parks();
+    let costs = money(worn.iter().map(|it| it.cost).sum());
+    let count = match worn.len() {
+        0 => return String::new(),
+        1 => "1 park is".to_owned(),
+        many => format!("{many} parks are"),
+    };
+    let dear = if worn.iter().any(|it| it.cost > monthly) {
+        " Some cost more than the budget of a month."
+    } else {
+        ""
+    };
+    format!(" {count} worn, and renewal would cost {costs}.{dear}")
 }
 
 pub fn status(city: &City) -> String {
@@ -26,7 +50,8 @@ pub fn status(city: &City) -> String {
     };
     let budget = city.renewal_budget();
     if budget.monthly() == 0 {
-        return format!("The city renews nothing by itself. {waiting}");
+        let parks = parks(city, f64::INFINITY);
+        return format!("The city renews nothing by itself. {waiting}{parks}");
     }
     let last = if budget.renewed() == 0 {
         "Nothing was renewed last month.".to_owned()
@@ -34,7 +59,7 @@ pub fn status(city: &City) -> String {
         format!(
             "Last month, {} went into {}.",
             money(budget.spent()),
-            things(budget.renewed() as usize)
+            renewed(budget.renewed())
         )
     };
     let monthly = f64::from(budget.monthly());
@@ -48,7 +73,7 @@ pub fn status(city: &City) -> String {
             things(too_dear)
         )
     };
-    format!("{last} {waiting}{dear}")
+    format!("{last} {waiting}{dear}{}", parks(city, monthly))
 }
 
 #[cfg(test)]

@@ -1,11 +1,33 @@
-//! Renews what is worn at services each month, as far as the budget for it goes.
+//! Renews what is worn at services and parks each month, as far as the budget for it goes.
 
 use prism_domain::cadastre::id_order::compare_ids;
 
 use super::City;
 use crate::Invalid;
+use crate::parks::WornPark;
 use crate::renewal_budget::RenewalBudget;
 use crate::upkeep::{Asset, RenewalQuote};
+
+enum Worn {
+    Service(RenewalQuote),
+    Park(WornPark),
+}
+
+impl Worn {
+    fn condition(&self) -> f64 {
+        match self {
+            Self::Service(it) => it.condition,
+            Self::Park(it) => it.condition,
+        }
+    }
+
+    fn cost(&self) -> f64 {
+        match self {
+            Self::Service(it) => it.cost,
+            Self::Park(it) => it.cost,
+        }
+    }
+}
 
 impl City {
     pub fn renewal_budget(&self) -> &RenewalBudget {
@@ -32,6 +54,15 @@ impl City {
         worn
     }
 
+    /// Services and parks, the most worn first.
+    fn all_worn(&self) -> Vec<Worn> {
+        let services = self.worn_services().into_iter().map(Worn::Service);
+        let parks = self.worn_parks().into_iter().map(Worn::Park);
+        let mut worn: Vec<_> = services.chain(parks).collect();
+        worn.sort_by(|a, b| a.condition().total_cmp(&b.condition()));
+        worn
+    }
+
     /// Spends the budget of a month after the bills, if the city could pay all of them. What is
     /// too dear waits, and what comes after it may still be renewed.
     pub(super) fn spend_renewal_budget(&mut self, paid_share: f64) {
@@ -42,25 +73,30 @@ impl City {
         let worn = if paid_share < 1.0 {
             Vec::new()
         } else {
-            self.worn_services()
+            self.all_worn()
         };
         let (mut spent, mut renewed) = (0.0, 0);
         for item in worn {
-            if spent + item.cost > monthly {
+            if spent + item.cost() > monthly {
                 continue;
             }
-            // A new building changes what new vehicles are good for, and so the quote.
-            let services = self.services.list();
-            let at = self.services.find(&item.facility_id);
-            let Some(quote) = at.and_then(|at| services[at].renewal(item.asset)) else {
-                continue;
+            let cost = match item {
+                Worn::Service(item) => self.renew_worn_service(&item),
+                Worn::Park(park) => self.do_renew_park(park.cell, park.cost).ok(),
             };
-            if let Ok(cost) = self.do_renew_service(&quote) {
+            if let Some(cost) = cost {
                 spent += cost;
                 renewed += 1;
             }
         }
         self.renewal_budget.note(spent, renewed);
+    }
+
+    fn renew_worn_service(&mut self, item: &RenewalQuote) -> Option<f64> {
+        // A new building changes what new vehicles are good for, and so the quote.
+        let at = self.services.find(&item.facility_id)?;
+        let quote = self.services.list()[at].renewal(item.asset)?;
+        self.do_renew_service(&quote).ok()
     }
 }
 

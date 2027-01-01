@@ -248,7 +248,9 @@ fn is_renewal(reason: &str) -> bool {
         UTILITIES.iter().any(|it| kind == Some(it.label()))
     };
     let service = part("Overhaul ", " building").or_else(|| part("Replace ", " fleet"));
+    let park = reason.strip_prefix("Renewal of ");
     matches!(reason, "road resurfacing" | "Rebuild power station")
+        || PARKS.iter().any(|it| park == Some(it.definition().label))
         || is_utility("Overhaul ")
         || is_utility("Rush repair of ")
         || ServiceKind::all().any(|it| service == Some(it.label))

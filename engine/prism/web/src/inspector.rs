@@ -15,7 +15,7 @@ use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::rental_covenant;
 use prism_game::inspect::{
     self, Inspection, area, college, controls, equipment, festival, fleet, heritage, household,
-    journey, land, library, parcel, property, public_homes, shelter, source, stadium,
+    journey, land, library, parcel, park, property, public_homes, shelter, source, stadium,
     station_interior,
 };
 use prism_game::panels::escape;
@@ -43,6 +43,7 @@ const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CREW_FIT: &str = r#"[data-testid="candidate-crew-fit"]"#;
 const CARE: &str = "#utility-care-heading";
+const PARK_CARE: &str = "#park-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const FLEET: &str = "#fleet-heading";
 const TICKETS: &str = "#stadium-heading";
@@ -64,6 +65,8 @@ pub struct Offers {
     renewals: Vec<RenewalQuote>,
     /// What overhauling a power station or water plant costs.
     overhaul: Option<f64>,
+    /// What renewing a park costs.
+    park_renewal: Option<f64>,
     resurfacing: Option<u32>,
     site_order: Option<SiteOrder>,
     equipment: Option<EquipmentReview>,
@@ -251,6 +254,11 @@ impl App {
         html += &editors::signals(&self.city, at);
         html += &editors::curb(&self.city, at);
         html += &controls::left_turns(&self.city, at);
+        if inspection.kind == "park" {
+            html += &park::renewal(&self.city, at);
+            let worn = self.city.parks().worn_at(at);
+            self.offers.park_renewal = worn.map(|it| it.cost);
+        }
         if inspection.kind == "utility" {
             html += &controls::utility_care(&self.city, at);
             let care = self.city.utility_care(at);
@@ -554,6 +562,12 @@ impl App {
             };
             let result = self.city.overhaul_utility(at, price);
             self.after_edit(controls::cared("Overhauled", result), &[CARE]);
+        } else if name == "park-renew" {
+            let Some(price) = self.offers.park_renewal else {
+                return;
+            };
+            let result = self.city.renew_park(at, price);
+            self.after_edit(controls::cared("Park renewed", result), &[PARK_CARE]);
         } else if name == "festival-plan" {
             let chosen = |name: &str| page::value(&format!(r#"[data-testid="{name}"]"#));
             let date = chosen("festival-date").parse();

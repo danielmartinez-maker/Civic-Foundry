@@ -20,4 +20,4 @@ Players build parks beside roads, on free land without a zone. The toolbar has a
 
 **Saves.** Two optional fields, without a new format. See [the save format](SAVE_FORMAT.md#parks).
 
-**Not there yet.** Nobody makes a trip to a park, so parks do not change traffic. There are no larger parks, plazas, pedestrian streets, vendors or events, and parks do not wear.
+**Not there yet.** Nobody makes a trip to a park, so parks do not change traffic. There are no larger parks, plazas, pedestrian streets or vendors. Parks wear since [Parks that wear](PUB01_PARK_WEAR.md).

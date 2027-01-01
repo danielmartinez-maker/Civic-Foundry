@@ -82,7 +82,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="parks"></a>
 
-**Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md).
+**Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md). A worn park has `wear`, above 0 and at most 1; without it, the park is like new. See [Parks that wear](PUB01_PARK_WEAR.md).
 
 <a id="bonds"></a>
 
@@ -164,7 +164,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="renewal-budget"></a>
 
-**Budget for renewals.** `renewalBudget` has the `monthly` dollars that the city may spend, 2000, 5000, 10000, 20000 or 50000, and what it `spent` in the last month on how many buildings and fleets (`renewed`). It is absent if there is no budget. Other amounts, or money without renewals, make a save invalid. See [Budget for renewals](CIV02_RENEWAL_BUDGET.md).
+**Budget for renewals.** `renewalBudget` has the `monthly` dollars that the city may spend, 2000, 5000, 10000, 20000 or 50000, and what it `spent` in the last month on how many parks, buildings and fleets (`renewed`). It is absent if there is no budget. Other amounts, or money without renewals, make a save invalid. See [Budget for renewals](CIV02_RENEWAL_BUDGET.md).
 
 <a id="reserve-fund"></a>
 
