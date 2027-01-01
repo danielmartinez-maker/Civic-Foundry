@@ -95,6 +95,9 @@ fn between_connected_stops(city: &City, journey: &Journey) -> Vec<String> {
         ),
         fare(journey),
     ];
+    if city.transit().integrated_fares() {
+        lines.push("Connecting fare is estimated from expected waits; actual boarding determines the charge.".to_owned());
+    }
     lines.extend(rides(city, journey));
     lines.push(format!(
         "Based on the network at tick {}, not a live arrival or capacity guarantee. Waits use half the scheduled headway.",
@@ -132,6 +135,9 @@ pub fn between_parcels(city: &City, parcels: [&str; 2]) -> Vec<String> {
         ),
         fare(&journey),
     ];
+    if city.transit().integrated_fares() {
+        lines.push("Connecting fare is estimated from expected waits; actual boarding determines the charge.".to_owned());
+    }
     lines.extend(rides(city, &journey));
     lines.extend([
         cycling,

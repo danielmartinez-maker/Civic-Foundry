@@ -303,3 +303,16 @@ a rider cohort, pay a fare, advance a vehicle or reserve capacity. See
 ### Residential mortgage collateral
 
 Housing can request an on-demand collateral report from `Property.mortgages` against the current residential `Market`. Each active loan uses its building's per-home appraisal, the same source as the building inspector. The optional 10% and 20% declines are scenarios, not changes to prices or underwriting. Round the base appraisal to cents, then round the stressed price to the nearest cent. Sum positive shortfalls for individual loans; never offset a borrower's shortfall with another borrower's equity. Missing or invalid appraisals contribute to outstanding and unpriced principal but never to a measured shortfall. The report uses fixed-size citywide and origination-band accumulators, without copying or sorting the loan book. No simulation tick, cash posting, save field, or migration depends on the report.
+
+
+### Integrated transit fares
+
+Transit owns both the optional fare policy and each cohort's prior completed-ride
+timestamp; it uses the existing City journal, queue split and vehicle boarding/
+refund pipeline, and Treasury's existing settlement cursor. The planner prices
+estimated eligible connections via its existing boarding-count search, with an
+extra monotonic-ride phase only while the policy is enabled, so no phantom
+Board/Alight loop can reduce a fare. Actual boarding evaluates elapsed ticks and
+stores the amount actually paid, independently of the route estimate. Normal
+ride completion renews a connection right; forced removal/retry does not.
+No extra simulation phase or fiscal ledger is introduced.

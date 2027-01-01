@@ -317,6 +317,7 @@ edits! {
     SetFunding set_funding do_set_funding(department: Department, percent: f64) -> f64;
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
+    SetIntegratedFares set_integrated_fares do_set_integrated_fares(enabled: bool) -> ();
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
     SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;

@@ -422,3 +422,9 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.
 
 In City → Justice, hire criminal judges, follow the waiting lists for prison and training, or wind down hearings. [Court staffing](docs/LAW05_JUSTICE.md).
+
+
+In Transit, toggle **Integrated transfer fares** to offer half-price onward
+boarding within 30 ticks of a completed ride. The estimate reflects expected
+waits; actual boarding determines eligibility and payment. [Integrated fare
+policy](docs/MOB10_INTEGRATED_FARES.md).

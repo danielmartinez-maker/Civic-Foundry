@@ -1326,3 +1326,17 @@ profiles on surface stops are rejected. No new city migration or version is requ
 The saved stop owns the profile; queues, vehicles and fare entries keep their existing
 shape and hydrate without rerouting trips already admitted. Keep a copy before opening
 an assessed city in an older build: it ignores the profile and will omit it when saving.
+
+
+## Integrated transit fares
+
+Format 2 optionally stores `transit.network.integratedFares` (true; omitted means
+legacy separate fares) and `transferSince` on existing saved passenger cohorts
+in the queue and onboard lists. A token is absent until an actual completed ride
+under the policy. Its tick must be no later than the saved clock and cohort's
+enqueue tick; a token while the policy is off is contradictory. The current leg's
+`paidFare` still holds the exact refundable amount, not a fare estimate. Split
+cohorts share the previous completion tick but each retains its own paid amount.
+Disabling the policy removes outstanding rights without changing earlier charges.
+No save version or migration is required. Older builds omit these optional fields
+when resaving; keep a backup before downgrading.

@@ -437,3 +437,6 @@
 **Criminal hearing bench:** One judge hears four weighted people per month. Waiting referrals keep their original prison or training disposition.
 
 **Station interior access**: A metro station's modeled connection between the street entrance and the platform. Assessed stations need an operating lift for new step-free trip plans to board or get off; street slopes are checked separately. See [Station interior access](../MOB09_STATION_INTERIOR.md).
+
+
+**Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).

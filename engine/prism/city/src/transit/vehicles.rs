@@ -246,7 +246,7 @@ impl Transit {
         let (stop, last) = (line.stops[vehicle.stop], line.stops.len() - 1);
         let wait = modes::mode(line.mode).dwell;
         let leaving = vehicle.leaving_at(stop);
-        self.let_off(vehicle.line, leaving, tick);
+        self.let_off(vehicle.line, leaving, tick, true);
         match vehicle.direction {
             Direction::Reverse if vehicle.stop == 0 && vehicle.has_departed => {
                 self.fleet.release(vehicle.unit, tick);
@@ -263,12 +263,20 @@ impl Transit {
     }
 
     /// Those who have left a vehicle go on to another line, or have arrived.
-    fn let_off(&mut self, line: LineNumber, leaving: Vec<Cohort>, tick: u64) {
+    fn let_off(&mut self, line: LineNumber, leaving: Vec<Cohort>, tick: u64, arrived: bool) {
         let line = self.lines.get_mut(&line).expect("the line is there");
         for cohort in leaving {
             let weight = cohort.weight;
+            // A forced evacuation or a zero-distance leg is not a successful ride.
+            let earns_transfer =
+                self.integrated_fares && arrived && cohort.leg.boarding != cohort.leg.alighting;
             match cohort.change(tick) {
-                Some(cohort) => self.queues.add(cohort),
+                Some(mut cohort) => {
+                    if earns_transfer {
+                        cohort.transfer_since = Some(tick);
+                    }
+                    self.queues.add(cohort);
+                }
                 None => line.ledger.completed_passenger_weight += weight,
             }
         }
@@ -320,7 +328,7 @@ impl Transit {
         let room = room
             .entry(platform.stop)
             .or_insert(modes::stop(kind).boardings);
-        *room = f64::max(0.0, *room - self.board(&mut vehicle, platform, *room));
+        *room = f64::max(0.0, *room - self.board(&mut vehicle, platform, *room, tick));
         if let Duty::Stopped { wait, .. } = &mut vehicle.duty {
             *wait += hold;
             if *wait > 0 {
@@ -365,19 +373,44 @@ impl Transit {
     }
 
     /// Lets people board, and returns how many.
-    pub(super) fn board(&mut self, vehicle: &mut Vehicle, platform: Platform, room: f64) -> f64 {
+    pub(super) fn board(
+        &mut self,
+        vehicle: &mut Vehicle,
+        platform: Platform,
+        room: f64,
+        tick: u64,
+    ) -> f64 {
         let room = f64::min(room, vehicle.free_seats());
         let boarded = self.queues.board(platform, room);
         let total = weight(&boarded);
         let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
         line.ledger.boardings += total;
-        line.ledger.fare_revenue += total * line.fare;
-        vehicle
-            .onboard
-            .extend(boarded.into_iter().map(|cohort| Cohort {
-                paid: Some(cohort.weight * line.fare),
-                ..cohort
+        if self.integrated_fares {
+            let mut collected = 0.0;
+            vehicle.onboard.extend(boarded.into_iter().map(|cohort| {
+                let fare = if super::transfer_is_current(cohort.transfer_since, tick) {
+                    super::transfer_fare(line.fare)
+                } else {
+                    line.fare
+                };
+                let paid = cohort.weight * fare;
+                collected += paid;
+                Cohort {
+                    paid: Some(paid),
+                    ..cohort
+                }
             }));
+            line.ledger.fare_revenue += collected;
+        } else {
+            // Keep the legacy summation order exactly when the policy is disabled.
+            line.ledger.fare_revenue += total * line.fare;
+            vehicle
+                .onboard
+                .extend(boarded.into_iter().map(|cohort| Cohort {
+                    paid: Some(cohort.weight * line.fare),
+                    ..cohort
+                }));
+        }
         total
     }
 
@@ -483,7 +516,7 @@ impl Transit {
                 let stop = change.after[vehicle.stop.min(change.after.len() - 1)];
                 let mut leaving = vehicle.leaving_at(stop);
                 leaving.sort_by(|a, b| name_order(&a.name).cmp(&name_order(&b.name)));
-                self.let_off(vehicle.line, leaving, tick);
+                self.let_off(vehicle.line, leaving, tick, false);
                 self.fail(vehicle, tick);
             }
         }
@@ -613,6 +646,65 @@ impl Streets<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integrated_fares_only_renews_a_ticket_after_a_real_normal_ride() {
+        use crate::city::City;
+        use crate::transit::Leg;
+        let city = City::market_street_1954().map_err(|e| e.0).unwrap();
+        let mut transit = city.transit().clone();
+        let (&line, route) = transit.lines.first_key_value().unwrap();
+        let stops = route.stops.clone();
+        transit.queues.list.clear();
+        transit.set_integrated_fares(true);
+        let leg = |from, to| Leg {
+            line,
+            direction: Direction::Forward,
+            boarding: from,
+            alighting: to,
+        };
+        let rider = |name: &str, current: Leg| Cohort {
+            name: name.to_owned(),
+            trip: name.to_owned(),
+            weight: 1.0,
+            leg: current,
+            transfers: vec![leg(stops[1], stops[2])],
+            destination: 0,
+            waiting_since: 20,
+            paid: Some(2.0),
+            transfer_since: Some(20),
+        };
+        transit.let_off(
+            line,
+            vec![rider("forced", leg(stops[0], stops[1]))],
+            50,
+            false,
+        );
+        transit.let_off(
+            line,
+            vec![rider("phantom", leg(stops[1], stops[1]))],
+            50,
+            true,
+        );
+        transit.let_off(
+            line,
+            vec![rider("completed", leg(stops[0], stops[1]))],
+            50,
+            true,
+        );
+        let queued = &transit.queues.list()[0].cohorts;
+        let since = |name| {
+            queued
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap()
+                .transfer_since
+        };
+        assert_eq!(since("forced"), Some(20));
+        assert_eq!(since("phantom"), Some(20));
+        assert_eq!(since("completed"), Some(50));
+        assert!(queued.iter().all(|c| c.paid.is_none()));
+    }
 
     #[test]
     fn trams_and_brt_pass_a_jam_where_they_have_lanes() {

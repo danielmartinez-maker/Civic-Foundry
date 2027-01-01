@@ -1481,6 +1481,7 @@ impl City {
             &Land {
                 grid,
                 network: &network,
+                tick: saved.land.tick,
                 is_buildable: &|cell| {
                     let [x, y] = position(cell);
                     world.buildable_cell(x, y).is_some()

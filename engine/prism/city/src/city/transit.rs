@@ -91,6 +91,10 @@ impl City {
         &mut self.transit
     }
 
+    pub(super) fn do_set_integrated_fares(&mut self, enabled: bool) {
+        self.transit.set_integrated_fares(enabled);
+    }
+
     /// Adds a line without stops, which does not run yet. `None` if there are too many.
     pub(super) fn do_create_line(&mut self, mode: TransitMode, name: &str) -> Option<LineNumber> {
         self.transit.create_line(mode, name)
@@ -264,6 +268,7 @@ impl City {
         self.transit.saved(&Land {
             grid: &self.world.terrain().grid,
             network: &self.network,
+            tick: self.tick,
             is_buildable: &|_| true,
             is_taken: &|_| false,
         })
@@ -363,6 +368,7 @@ mod tests {
             destination: end.unwrap(),
             waiting_since: city.tick,
             paid: None,
+            transfer_since: None,
         };
         assert!(city.transit_mut().queue(cohort));
     }
@@ -490,6 +496,186 @@ mod tests {
             Err(TunnelRefusal::InsufficientFunds { .. })
         ));
         assert!(!city.transit().has_tunnels(metro));
+    }
+
+    #[test]
+    fn integrated_fares_connects_real_rides_and_preserves_saved_entitlement() {
+        use crate::roads::RoadKind;
+        use crate::transit::{Cohort, Leg};
+        use prism_domain::transit::Direction;
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        let world = World::generate(86389, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 300_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 9.0, 13.0, 17.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        let [a, b, c, d] = [stops[0], stops[1], stops[2], stops[3]];
+        let first = line(&mut city, TransitMode::Metro, &[a, b]);
+        let second = line(&mut city, TransitMode::Metro, &[b, c]);
+        let third = line(&mut city, TransitMode::Metro, &[c, d]);
+        for (route, fare) in [(first, 0.0), (second, 6.0), (third, 8.0)] {
+            city.dig_tunnels(route).unwrap();
+            city.set_line_service(
+                route,
+                LineService {
+                    headway: 20.0,
+                    fare,
+                    fleet: 3.0,
+                    is_enabled: true,
+                },
+            );
+        }
+        let full = city.journey_between_stops([a, d], false).unwrap();
+        assert_eq!(full.fare, 14.0);
+        assert_eq!(full.rides.len(), 3);
+        let initial = city.save_file().unwrap();
+        let old = City::load(&initial).unwrap();
+        assert_eq!(old.save_file().unwrap(), initial);
+        city.set_integrated_fares(true);
+        let offered = city.journey_between_stops([a, d], false).unwrap();
+        assert_eq!(offered.fare, 7.0);
+        assert_eq!(offered.rides, full.rides);
+
+        let leg = |line, boarding, alighting| Leg {
+            line,
+            boarding,
+            alighting,
+            direction: Direction::Forward,
+        };
+        let target = city.transit().stops()[&d].cell;
+        let end = city
+            .world
+            .terrain()
+            .grid
+            .sides(target)
+            .find(|&cell| city.network().junction_at(cell).is_some())
+            .unwrap();
+        assert!(city.transit_mut().queue(Cohort {
+            name: "connection-test".into(),
+            trip: "test".into(),
+            weight: 7.0,
+            leg: leg(first, a, b),
+            transfers: vec![leg(second, b, c), leg(third, c, d)],
+            destination: end,
+            waiting_since: 0,
+            paid: None,
+            transfer_since: None,
+        }));
+        assert_eq!(travelers(&city), 7.0);
+        let mut restored = None;
+        for _ in 0..250 {
+            city.step().unwrap();
+            if restored.is_none()
+                && city
+                    .transit()
+                    .queues()
+                    .list()
+                    .iter()
+                    .flat_map(|q| &q.cohorts)
+                    .any(|cohort| cohort.transfer_since.is_some())
+            {
+                restored = Some(City::load(&city.save_file().unwrap()).unwrap());
+            } else if let Some(loaded) = &mut restored {
+                loaded.step().unwrap();
+            }
+        }
+        let loaded = restored.expect("saved a real pending transfer entitlement");
+        assert_eq!(city.save_file(), loaded.save_file());
+        assert_eq!(travelers(&city), 0.0);
+        assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 0.0);
+        assert_eq!(city.transit().lines()[&second].ledger.fare_revenue, 21.0);
+        assert_eq!(city.transit().lines()[&third].ledger.fare_revenue, 28.0);
+        assert_eq!(
+            city.transit().lines()[&third]
+                .ledger
+                .completed_passenger_weight,
+            7.0
+        );
+    }
+
+    #[test]
+    fn integrated_fares_never_manufactures_a_zero_distance_ticket() {
+        let (mut city, stops) = town(StopKind::MetroStation, 3);
+        let [a, b, c] = [stops[0], stops[1], stops[2]];
+        let free = line(&mut city, TransitMode::Metro, &[a, b]);
+        let direct = line(&mut city, TransitMode::Metro, &[a, c]);
+        for (route, fare) in [(free, 0.0), (direct, 20.0)] {
+            city.dig_tunnels(route).unwrap();
+            city.set_line_service(
+                route,
+                LineService {
+                    headway: 20.0,
+                    fare,
+                    fleet: 3.0,
+                    is_enabled: true,
+                },
+            );
+        }
+        city.set_integrated_fares(true);
+        let journey = city.journey_between_stops([a, c], false).unwrap();
+        assert_eq!(journey.rides.len(), 1);
+        assert_eq!(journey.rides[0].line, direct);
+        assert_eq!(journey.fare, 20.0);
+        assert!(journey.rides.iter().all(|it| it.boarding != it.alighting));
+    }
+
+    #[test]
+    fn integrated_fares_validates_saved_clock_and_does_not_revive_disabled_tickets() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 2);
+        let bus = line(&mut city, TransitMode::Bus, &stops);
+        passengers(&mut city, bus, [stops[0], stops[1]], 7.0);
+        let plain = city.save_file().unwrap();
+        let mut save: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+        let queues = save["transit"]["passengers"]["queues"]
+            .as_array_mut()
+            .unwrap();
+        let queue = queues
+            .iter_mut()
+            .flat_map(|q| q["cohorts"].as_array_mut().unwrap())
+            .find(|c| c["id"] == "test:7")
+            .unwrap();
+        queue["transferSince"] = serde_json::json!(city.tick);
+        assert!(
+            City::load(&serde_json::to_vec(&save).unwrap()).is_err(),
+            "off policy cannot hold a live entitlement"
+        );
+        save["transit"]["network"]["integratedFares"] = serde_json::json!(true);
+        let mut restored = City::load(&serde_json::to_vec(&save).unwrap()).unwrap();
+        assert!(restored.transit().integrated_fares());
+        assert!(
+            restored
+                .transit()
+                .queues()
+                .list()
+                .iter()
+                .flat_map(|q| &q.cohorts)
+                .any(|c| c.name == "test:7" && c.transfer_since == Some(city.tick))
+        );
+        let queues = save["transit"]["passengers"]["queues"]
+            .as_array_mut()
+            .unwrap();
+        let queue = queues
+            .iter_mut()
+            .flat_map(|q| q["cohorts"].as_array_mut().unwrap())
+            .find(|c| c["id"] == "test:7")
+            .unwrap();
+        queue["transferSince"] = serde_json::json!(city.tick + 1);
+        assert!(City::load(&serde_json::to_vec(&save).unwrap()).is_err());
+        restored.set_integrated_fares(false);
+        restored.set_integrated_fares(true);
+        assert!(
+            restored
+                .transit()
+                .queues()
+                .list()
+                .iter()
+                .flat_map(|q| &q.cohorts)
+                .all(|c| c.transfer_since.is_none())
+        );
     }
 
     #[test]
