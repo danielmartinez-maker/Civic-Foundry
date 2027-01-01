@@ -189,6 +189,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
+- Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
@@ -226,7 +227,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
-- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
+- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
 - Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 

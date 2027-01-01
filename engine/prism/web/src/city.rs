@@ -9,6 +9,7 @@ use prism_city::grants::{Ask, Project, Stage};
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
 use prism_city::referendums::Question;
+use prism_city::services::Department;
 use prism_domain::mods::ModFile;
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
@@ -430,6 +431,20 @@ impl App {
         self.show_books();
     }
 
+    fn continue_firm_appeal(&mut self) {
+        let result = self.city.continue_appeal();
+        if result.is_ok() {
+            self.edited();
+            self.show_panel();
+            self.show_books();
+        }
+        self.tell(
+            result
+                .map(|appeal| format!("Continuance paid. Answer by tick {}.", appeal.until))
+                .map_err(appeals::continuance_refusal),
+        );
+    }
+
     fn answer_firms(&mut self, is_promise: bool) {
         let result = if is_promise {
             let result = self.city.promise_appeal();
@@ -557,12 +572,57 @@ impl App {
         );
     }
 
+    /// Inspect a sampled site's live building; never select its replacement.
+    pub fn inspect_service_reach(&mut self, button: &Element) {
+        let attribute = |name| button.get_attribute(name);
+        let cell = ["data-x", "data-y"]
+            .map(|name| attribute(name).and_then(|it| it.parse::<usize>().ok()));
+        let sampled = attribute("data-reach-building").and_then(|it| it.parse::<u64>().ok());
+        let current = if let [Some(x), Some(y)] = cell {
+            let grid = &self.city.world.terrain().grid;
+            (x < grid.width && y < grid.height)
+                .then(|| y * grid.width + x)
+                .and_then(|at| self.city.buildings().id_at(at))
+                .map(|id| id.packed())
+        } else {
+            None
+        };
+        if let [Some(x), Some(y)] = cell
+            && sampled.is_some()
+            && sampled == current
+        {
+            let cell = (x, y);
+            self.pick_tool("inspect");
+            self.selected = Some(cell);
+            self.look_at(cell, true);
+            self.show_inspector();
+        } else {
+            self.say(
+                "That sampled building no longer exists. Sample again.",
+                Mood::Bad,
+            );
+        }
+    }
+
     /// Whether a button was for the city panel.
     pub fn city_click(&mut self, action: &str) -> bool {
         match action {
             "road-access-audit" => {
                 let html = budget::road_access(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
+            }
+            "sample-service-reach" => {
+                let selected = page::find::<Element>("[data-service-reach-department]")
+                    .and_then(|field| page::value_of(&field).parse::<u32>().ok())
+                    .and_then(Department::from_code);
+                if let Some(department) = selected {
+                    page::write_html(
+                        "[data-service-reach-audit]",
+                        &step_free::service_reach(&self.city, department),
+                    );
+                } else {
+                    page::write("[data-service-reach-audit]", "Choose a service to sample.");
+                }
             }
             "start-imported-city" => self.start_imported(),
             "adopt-term-limits" => {
@@ -597,6 +657,7 @@ impl App {
             "decline-petition" => self.answer_petition(false),
             "promise-appeal" => self.answer_firms(true),
             "decline-appeal" => self.answer_firms(false),
+            "continue-appeal" => self.continue_firm_appeal(),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
             _ => return false,
@@ -879,6 +940,7 @@ impl App {
 
     /// Puts another city in the place of this one, and forgets what was about this one.
     fn replace_city(&mut self, city: City) {
+        page::write("[data-service-reach-audit]", "No snapshot sampled yet.");
         self.cancel_gesture();
         self.show.close();
         self.city.replace(city);

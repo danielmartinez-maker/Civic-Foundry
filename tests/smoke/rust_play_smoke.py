@@ -14,6 +14,9 @@ from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_game import ROOT, open_game
+from rust_appeal_continuance_smoke import check as check_appeal_continuance
+from rust_service_reach_smoke import main as check_service_reach
+from rust_service_appeal_independence_smoke import check as check_service_appeal_independence
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
@@ -3767,6 +3770,8 @@ def main() -> None:
     check_reputation()
     check_specialties()
     check_appeals()
+    for size in ((1600, 1000), (1024, 650)):
+        check_appeal_continuance(*size)
     check_leaving()
     check_counselors()
     check_opening_hours()
@@ -3782,6 +3787,9 @@ def main() -> None:
     check_unmatched()
     check_community()
     check_step_free()
+    check_service_reach()
+    for size in ((1600, 1000), (1024, 650)):
+        check_service_appeal_independence(*size)
     check_wells()
     check_park_lights()
     check_stay_grants()

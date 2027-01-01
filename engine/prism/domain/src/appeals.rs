@@ -30,6 +30,9 @@ pub struct SavedAppeal {
     pub until: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_promised: bool,
+    /// One paid written continuance on an unanswered appeal; absent for older files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
 }
 
 /// An answer that firms remember for a year.
