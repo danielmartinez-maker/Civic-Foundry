@@ -1010,10 +1010,20 @@ mod tests {
             let expected = one_by_one(&wants, &mut free, &[0.0; 6], travel);
 
             let doors = Doors::new(&network, &homes);
+            let mut school_doors = SchoolDoors {
+                junctions: schools,
+                districts: None,
+            };
             for workers in [1, 3] {
                 let workers = Workers::threads(workers);
                 let found = seat_all(
-                    &workers, &streets, &doors, &schools, &wants, &seats, to_school,
+                    &workers,
+                    &streets,
+                    &doors,
+                    &school_doors,
+                    &wants,
+                    &seats,
+                    to_school,
                 );
                 assert_eq!(found.shares, expected);
                 assert_eq!(found.free, free);
@@ -1022,6 +1032,46 @@ mod tests {
                     let nearest = found.near.to(home).first().map(|it| it.1);
                     assert_eq!(nearest, ways.min_by(f64::total_cmp));
                     unreached += usize::from(nearest.is_none());
+                }
+            }
+            // Run the same exact oracle with three distinct enrollment groups,
+            // including open schools. Roads themselves are still unrestricted.
+            let districts = SchoolDistricts {
+                homes: (0..80).map(|home| home % 3).collect(),
+                schools: (0..6).map(|school| school % 3).collect(),
+            };
+            let district_travel = |school: usize, home: usize| {
+                if districts.schools[school] == districts.homes[home] {
+                    travel(school, home)
+                } else {
+                    None
+                }
+            };
+            let mut district_free = seats.clone();
+            let district_expected =
+                one_by_one(&wants, &mut district_free, &[0.0; 6], district_travel);
+            let district_nearest: Vec<_> = (0..homes.len())
+                .map(|home| {
+                    (0..6)
+                        .filter_map(|school| district_travel(school, home))
+                        .min_by(f64::total_cmp)
+                })
+                .collect();
+            school_doors.districts = Some(districts);
+            for workers in [1, 3] {
+                let found = seat_all(
+                    &Workers::threads(workers),
+                    &streets,
+                    &doors,
+                    &school_doors,
+                    &wants,
+                    &seats,
+                    to_school,
+                );
+                assert_eq!(found.shares, district_expected);
+                assert_eq!(found.free, district_free);
+                for (home, nearest) in district_nearest.iter().enumerate() {
+                    assert_eq!(found.near.to(home).first().map(|it| it.1), *nearest);
                 }
             }
             let ways = expected.iter().flatten().map(|it| it.travel);
