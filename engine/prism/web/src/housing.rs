@@ -41,11 +41,7 @@ impl App {
         page::write_html("[data-stress]", &html);
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
-        if page::find::<HtmlDetailsElement>("[data-crew-dispatch]")
-            .is_some_and(|details| details.open())
-        {
-            self.show_crew_dispatch();
-        }
+        self.refresh_crew_dispatch();
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
         page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
         let status = minimum_wage::status(&self.city);
@@ -66,6 +62,16 @@ impl App {
             "[data-crew-dispatch-content]",
             &finance::crew_dispatch_html(&self.city),
         );
+    }
+
+    /// An open dispatch calendar follows individual crew releases and paused edits, not
+    /// just the round at which the rest of Housing is refreshed.
+    pub fn refresh_crew_dispatch(&self) {
+        if page::find::<HtmlDetailsElement>("[data-crew-dispatch]")
+            .is_some_and(|details| details.open())
+        {
+            self.show_crew_dispatch();
+        }
     }
 
     /// The off option skips all loan and appraisal work.

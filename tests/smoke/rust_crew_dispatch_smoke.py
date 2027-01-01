@@ -41,11 +41,21 @@ def check(width: int, height: int) -> None:
             housing.click()
         if report.get_attribute("open") is None:
             summary.press("Enter")
-        expect(report).to_have_text(text)
+        expect(report).to_have_text(text, use_inner_text=True)
+        assert report.inner_text() == text
         assert game.save() == before
         game.use("bulldoze", (0, 2))
         game.settle()
         expect(report).to_contain_text("11 free crews citywide; 8 at the largest available contractor")
+        expect(report.get_by_test_id("crew-fit-8")).to_contain_text("Now · Heavy works")
+        summary.press("Enter")
+        assert report.get_attribute("open") is None
+        content = report.locator("[data-crew-dispatch-content]")
+        snapshot = content.inner_html()
+        game.step(1)
+        assert content.inner_html() == snapshot
+        summary.press("Enter")
+        expect(report).to_contain_text("At tick 1.")
         expect(report.get_by_test_id("crew-fit-8")).to_contain_text("Now · Heavy works")
         print(f"BLD01_CREW_DISPATCH_PASS {width}x{height}")
 

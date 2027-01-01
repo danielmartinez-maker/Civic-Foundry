@@ -28,7 +28,9 @@ reservations by contractor and release tick, and considers each
 contractor separately in the existing selection order. Crew releases at a
 given tick count as available in that tick. Ties use the same order as
 finance. No whole-city scan or simulation-tick work is added. The game
-does not build the panel's calendar while its disclosure is closed.
+does not build the panel's calendar while its disclosure is closed. While open,
+the report follows individual ticks and paused edits, including
+reservation cancellation, rather than waiting for the next round.
 
 The calendar is a projection of known bookings, not a promise of a start.
 Permit, auction, equity and lender checks still have their existing owners.
