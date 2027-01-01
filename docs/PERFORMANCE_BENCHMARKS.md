@@ -278,6 +278,19 @@ So such a city is not playable yet: the target is 150 ms for every tick. The slo
 
 In a city of 48,000, where each home used to look at every shop, travel stays as it was: trips not made 39.9% (39.5% before), by car 16.0% (16.4%), on foot or by bicycle 44.1% (44.2%), median commute 503 ticks (488), and 16,559 people without work (16,167). These are means of the last two thirds of 240 ticks, one run each. Cities below 30,000 people develop as before, to the last bit.
 
+### Ordinary ticks of a large city
+
+On 2027-01-01, for SIM-06. A grown city of 425,000 people with firms, 50 ticks, four threads of a shared machine with four processors, two runs each, from a build without link-time optimization. In ms:
+
+| | Before | After |
+| --- | --- | --- |
+| Median tick | 778 and 815 | 451 and 482 |
+| Mean tick | 984 and 1,028 | 708 and 735 |
+| Slowest tick | 5,123 and 5,052 | 4,501 and 4,209 |
+| The tick in which most firms look for suppliers, economy only | 3,013 | 1,059 |
+
+The city is the same after 50 ticks. No tick is below the goal of 150 ms yet. An ordinary one still has to send off journeys (about 250 ms, in every second tick), and move cars (60), service vehicles (50) and streets (45) on. The slowest ones are those in which the work of a round or month of the whole city comes at once.
+
 ### Areas that are watched closely
 
 On 2026-12-31, for SIM-01. The city of 405,000 people from above with 113,920 junctions, 24 ticks, four threads, one run each. The watched junctions are those around the busiest street:
