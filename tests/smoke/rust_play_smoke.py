@@ -1289,6 +1289,7 @@ def check_banks() -> None:
         for name in ("Households", "Buyers of homes", "Owners and developers", "Firms"):
             expect(banks).to_contain_text(name)
         expect(banks).to_contain_text("of what they owe as interest")
+        expect(banks).to_contain_text("Loans at risk")
 
 
 def check_wind_and_sun() -> None:
