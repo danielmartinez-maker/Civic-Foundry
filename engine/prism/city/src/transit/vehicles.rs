@@ -506,24 +506,42 @@ impl Transit {
     pub(super) fn follow_stops(&mut self, change: &StopChange, tick: u64) {
         let mut numbers: Vec<_> = self.vehicles.keys().copied().collect();
         numbers.sort_by_key(|number| number.get());
+        let mut relocated = Vec::new();
         for number in numbers {
             let vehicle = self.vehicles.get_mut(&number).expect("it is still there");
             for cohort in &mut vehicle.onboard {
                 change.replan_ride(cohort, vehicle.direction);
             }
-            if vehicle.line == change.line && !vehicle.follow_stops(change) {
+            if vehicle.line != change.line {
+                continue;
+            }
+            let was_moving = !matches!(vehicle.duty, Duty::Stopped { .. });
+            if !vehicle.follow_stops(change) {
                 let mut vehicle = self.vehicles.remove(&number).expect("it is still there");
                 let stop = change.after[vehicle.stop.min(change.after.len() - 1)];
                 let mut leaving = vehicle.leaving_at(stop);
                 leaving.sort_by(|a, b| name_order(&a.name).cmp(&name_order(&b.name)));
                 self.let_off(vehicle.line, leaving, tick, false);
                 self.fail(vehicle, tick);
+            } else if self.integrated_fares && was_moving && vehicle.duty == ARRIVED {
+                // The route edit relocated a moving vehicle to a surviving stop.
+                // It did not actually reach that stop. Complete the existing forced
+                // alight for riders due off here without manufacturing a successful
+                // arrival at the next open_doors pass. Others remain onboard.
+                let leaving = vehicle.leaving_at(change.after[vehicle.stop]);
+                relocated.push((vehicle.line, leaving));
             }
         }
         let stranded = self.queues.replan(|cohort| change.replan_wait(cohort));
         let line = self.lines.get_mut(&change.line).expect("the line is there");
         line.schedule.left_behind_weight += weight(&stranded);
         line.last_arrivals.clear();
+        // These rides were already replanned above. Queue them after the old
+        // waiting groups have been reviewed, at the edit's next-operational tick.
+        // No new field, extra fare, refund, or renewed entitlement is required.
+        for (line, leaving) in relocated {
+            self.let_off(line, leaving, tick, false);
+        }
     }
 }
 

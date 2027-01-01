@@ -598,6 +598,121 @@ mod tests {
     }
 
     #[test]
+    fn integrated_fares_route_restructure_does_not_renew_a_relocated_ride() {
+        use crate::roads::RoadKind;
+        use crate::transit::{Cohort, Duty, Leg};
+        use prism_domain::transit::Direction;
+        use prism_world::{terrain_generator::Preset, world::World};
+
+        let world = World::generate(86390, 40, 24, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 300_000.0).unwrap();
+        let road: Vec<_> = (3..=30).map(|x| (f64::from(x), 9.0)).collect();
+        city.build_road(&road, RoadKind::Local).unwrap();
+        for x in [5.0, 9.0, 13.0, 17.0] {
+            city.place_stop(StopKind::MetroStation, x, 8.0).unwrap();
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        let [a, b, c, d] = [stops[0], stops[1], stops[2], stops[3]];
+        let first = line(&mut city, TransitMode::Metro, &[a, b, c]);
+        let second = line(&mut city, TransitMode::Metro, &[c, d]);
+        city.dig_tunnels(first).unwrap();
+        city.dig_tunnels(second).unwrap();
+        let service = |fare, enabled| LineService {
+            headway: 20.0,
+            fare,
+            fleet: 3.0,
+            is_enabled: enabled,
+        };
+        city.set_line_service(first, service(4.0, true));
+        city.set_line_service(second, service(6.0, false));
+        city.set_integrated_fares(true);
+        let leg = |line, boarding, alighting| Leg {
+            line,
+            boarding,
+            alighting,
+            direction: Direction::Forward,
+        };
+        let target = city.transit().stops()[&d].cell;
+        let end = city
+            .world
+            .terrain()
+            .grid
+            .sides(target)
+            .find(|&cell| city.network().junction_at(cell).is_some())
+            .unwrap();
+        for (name, weight, since) in [("prior", 3.0, Some(0)), ("new", 4.0, None)] {
+            assert!(city.transit_mut().queue(Cohort {
+                name: name.into(),
+                trip: name.into(),
+                weight,
+                leg: leg(first, a, c),
+                transfers: vec![leg(second, c, d)],
+                destination: end,
+                waiting_since: 0,
+                paid: None,
+                transfer_since: since,
+            }));
+        }
+
+        // The first vehicle has genuinely boarded and entered the A-B tunnel but
+        // has not got to B. Removing B causes the existing route editor to relocate
+        // that in-flight vehicle to C, the first surviving stop ahead.
+        for _ in 0..25 {
+            city.step().unwrap();
+            if city.transit().vehicles().values().any(|v| {
+                v.line == first && matches!(v.duty, Duty::Tunnel(_)) && v.onboard.len() == 2
+            }) {
+                break;
+            }
+        }
+        assert!(city.tick < 25);
+        assert!(city.transit().vehicles().values().any(|v| {
+            v.line == first && matches!(v.duty, Duty::Tunnel(_)) && v.onboard.len() == 2
+        }));
+        assert_eq!(travelers(&city), 7.0);
+        assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 22.0);
+        city.set_line_stops(first, &[a, c]).unwrap();
+        assert_eq!(travelers(&city), 7.0);
+        let queued = city
+            .transit()
+            .queues()
+            .list()
+            .iter()
+            .flat_map(|q| &q.cohorts)
+            .collect::<Vec<_>>();
+        assert_eq!(queued.len(), 2);
+        let prior = queued.iter().find(|q| q.name == "prior").unwrap();
+        let new = queued.iter().find(|q| q.name == "new").unwrap();
+        assert_eq!(prior.transfer_since, Some(0));
+        assert_eq!(new.transfer_since, None);
+        assert!(
+            queued
+                .iter()
+                .all(|q| q.leg.line == second && q.paid.is_none())
+        );
+        assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 22.0);
+        assert_eq!(city.transit().lines()[&second].ledger.fare_revenue, 0.0);
+
+        let after_edit = city.save_file().unwrap();
+        let mut loaded = City::load(&after_edit).unwrap();
+        assert_eq!(loaded.save_file().unwrap(), after_edit);
+        city.set_line_service(second, service(6.0, true));
+        loaded.set_line_service(second, service(6.0, true));
+        run(&mut city, 80);
+        run(&mut loaded, 80);
+        assert_eq!(city.save_file(), loaded.save_file());
+        assert_eq!(travelers(&city), 0.0);
+        assert_eq!(city.transit().lines()[&first].ledger.fare_revenue, 22.0);
+        assert_eq!(city.transit().lines()[&second].ledger.fare_revenue, 33.0);
+        assert_eq!(
+            city.transit().lines()[&second]
+                .ledger
+                .completed_passenger_weight,
+            7.0
+        );
+    }
+
+    #[test]
     fn integrated_fares_never_manufactures_a_zero_distance_ticket() {
         let (mut city, stops) = town(StopKind::MetroStation, 3);
         let [a, b, c] = [stops[0], stops[1], stops[2]];
