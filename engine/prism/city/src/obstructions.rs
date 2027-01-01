@@ -719,9 +719,7 @@ impl Obstructions {
         cell: usize,
         tick: u64,
     ) -> Option<f64> {
-        if self.works(tick).next().is_none() {
-            return None;
-        }
+        self.works(tick).next()?;
         let start = network.junction_at(cell)?;
         let has_works = |way| self.works_end(&network.segment_name(way), tick).is_some();
         let gets_in = |is_open: &dyn Fn(usize) -> bool| {
