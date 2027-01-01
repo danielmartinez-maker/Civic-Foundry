@@ -146,8 +146,8 @@ pub struct Junctions {
     /// What the player chose, by cell.
     controls: HashMap<usize, Control>,
     timings: HashMap<usize, SignalTiming>,
-    /// In the order they go. Never empty.
-    queues: HashMap<TurnCells, Vec<Queued>>,
+    /// By cell and turn, in the order they go. Never empty.
+    queues: HashMap<usize, Vec<(TurnCells, Vec<Queued>)>>,
     /// Vehicles that may go but have not left yet, by cell and in the order of
     /// their names. Never empty.
     released: HashMap<usize, Vec<Released>>,
@@ -162,6 +162,31 @@ pub struct Junctions {
 }
 
 impl Junctions {
+    /// Those who wait to make a turn.
+    fn queue(&self, turn: TurnCells) -> Option<&Vec<Queued>> {
+        let queues = self.queues.get(&turn[1])?;
+        let queue = queues.iter().find(|it| it.0 == turn)?;
+        Some(&queue.1)
+    }
+
+    /// Changes the queue of a turn, if there is one.
+    fn edit_queue(&mut self, turn: TurnCells, edit: impl FnOnce(&mut Vec<Queued>)) {
+        let Entry::Occupied(mut queues) = self.queues.entry(turn[1]) else {
+            return;
+        };
+        let all = queues.get_mut();
+        let Some(at) = all.iter().position(|it| it.0 == turn) else {
+            return;
+        };
+        edit(&mut all[at].1);
+        if all[at].1.is_empty() {
+            all.swap_remove(at);
+            if all.is_empty() {
+                queues.remove();
+            }
+        }
+    }
+
     pub fn load(saved: SavedJunctions, network: &Network) -> Result<Self, InvalidJunctions> {
         let mut junctions = Self::default();
         let cells = network.cells_by_name();
@@ -325,7 +350,7 @@ impl Junctions {
         saved.signal_timings = (!timings.is_empty()).then_some(timings);
         for turn in network.turns() {
             let cells = network.turn_cells(turn);
-            if let Some(queue) = self.queues.get(&cells) {
+            if let Some(queue) = self.queue(cells) {
                 saved.queues.push(SavedQueue {
                     movement_id: network.turn_name(turn),
                     entries: queue.iter().map(save_queued).collect(),
@@ -346,7 +371,7 @@ impl Junctions {
     pub fn saved_by_street(&self, network: &Network) -> BTreeMap<String, Vec<OldApproach>> {
         let mut entries: BTreeMap<(usize, String), Vec<Queued>> = BTreeMap::new();
         let mut released = entries.clone();
-        for ([from, at, _], queue) in &self.queues {
+        for ([from, at, _], queue) in self.queues.values().flatten() {
             let edge = network.edge_name([*from, *at]);
             let entries = entries.entry((*at, edge)).or_default();
             entries.extend(queue.iter().cloned());
@@ -399,14 +424,17 @@ impl Junctions {
         self.last_steps.retain(|&cell, _| has_junction(cell));
         self.credits.retain(|&cells, _| has_turn(cells));
         let vehicles = &mut self.vehicles;
-        self.queues.retain(|&cells, queue| {
-            let stays = has_turn(cells);
-            if !stays {
-                for queued in queue {
-                    vehicles.remove(&queued.vehicle);
+        self.queues.retain(|_, queues| {
+            queues.retain(|(cells, queue)| {
+                let stays = has_turn(*cells);
+                if !stays {
+                    for queued in queue {
+                        vehicles.remove(&queued.vehicle);
+                    }
                 }
-            }
-            stays
+                stays
+            });
+            !queues.is_empty()
         });
         self.released.retain(|_, released| {
             released.retain(|released| {
@@ -474,7 +502,13 @@ impl Junctions {
             return;
         }
         self.vehicles.insert(vehicle.vehicle.clone(), turn);
-        let queue = self.queues.entry(turn).or_default();
+        let queues = self.queues.entry(turn[1]).or_default();
+        let at = queues.iter().position(|it| it.0 == turn);
+        let at = at.unwrap_or_else(|| {
+            queues.push((turn, Vec::new()));
+            queues.len() - 1
+        });
+        let queue = &mut queues[at].1;
         let place = queue.partition_point(|other| other.order(&vehicle).is_le());
         queue.insert(place, vehicle);
     }
@@ -484,12 +518,7 @@ impl Junctions {
         let Some(turn) = self.vehicles.remove(vehicle) else {
             return;
         };
-        if let Entry::Occupied(mut queue) = self.queues.entry(turn) {
-            queue.get_mut().retain(|queued| queued.vehicle != vehicle);
-            if queue.get().is_empty() {
-                queue.remove();
-            }
-        }
+        self.edit_queue(turn, |queue| queue.retain(|it| it.vehicle != vehicle));
         if let Entry::Occupied(mut released) = self.released.entry(turn[1]) {
             released.get_mut().retain(|it| it.vehicle != vehicle);
             if released.get().is_empty() {
@@ -520,8 +549,7 @@ impl Junctions {
 
     /// The junctions with vehicles, by position.
     pub fn busy(&self, network: &Network) -> Vec<usize> {
-        let waiting = self.queues.keys().map(|turn| turn[1]);
-        let cells = waiting.chain(self.released.keys().copied());
+        let cells = self.queues.keys().chain(self.released.keys()).copied();
         let mut busy: Vec<_> = cells.filter_map(|cell| network.junction_at(cell)).collect();
         busy.sort_unstable();
         busy.dedup();
@@ -558,11 +586,8 @@ impl Junctions {
 
     /// How many vehicles wait at a cell.
     pub fn queue_length(&self, cell: usize) -> usize {
-        let queues = self.queues.iter();
-        queues
-            .filter(|(turn, _)| turn[1] == cell)
-            .map(|(_, queue)| queue.len())
-            .sum()
+        let queues = self.queues.get(&cell).into_iter().flatten();
+        queues.map(|(_, queue)| queue.len()).sum()
     }
 
     /// Lets vehicles through a junction and returns who may go, in the order of
@@ -600,12 +625,12 @@ impl Junctions {
         elapsed: f64,
         open_share: impl Fn(usize) -> f64,
     ) -> Vec<Released> {
-        let waiting: Vec<(TurnCells, Turn)> = network
-            .arriving(junction)
-            .iter()
-            .flat_map(|&way| network.turns_after(way))
-            .map(|turn| (network.turn_cells(turn), *turn))
-            .filter(|(cells, _)| self.queues.contains_key(cells))
+        // In no order that means anything.
+        let queues = self.queues.get(&network.junctions()[junction].cell);
+        let waiting: Vec<(TurnCells, Turn)> = queues
+            .into_iter()
+            .flatten()
+            .filter_map(|&(cells, _)| Some((cells, *network.turn_through(cells)?)))
             .collect();
         if waiting.is_empty() {
             return Vec::new();
@@ -617,7 +642,7 @@ impl Junctions {
 
         // An ambulance gets through where others do not fit.
         let may_enter = |this: &Self, cells: &TurnCells, turn: &Turn| {
-            let is_emergency = this.queues[cells][0].is_emergency;
+            let is_emergency = this.queue(*cells).is_some_and(|it| it[0].is_emergency);
             is_emergency || !this.is_full(turn.to)
         };
 
@@ -689,8 +714,9 @@ impl Junctions {
         turns: impl Iterator<Item = TurnCells>,
         released: &mut Vec<Released>,
     ) {
-        let first = turns.min_by(|a, b| self.queues[a][0].order(&self.queues[b][0]));
-        if let Some(turn) = first {
+        let first = turns.filter_map(|turn| Some((turn, &self.queue(turn)?[0])));
+        let first = first.min_by(|a, b| a.1.order(b.1));
+        if let Some((turn, _)) = first {
             self.discharge(turn, released);
         }
     }
@@ -698,28 +724,25 @@ impl Junctions {
     /// Lets vehicles through while the credit lasts. A large one can take several
     /// steps.
     fn discharge(&mut self, turn: TurnCells, released: &mut Vec<Released>) {
-        let Some(queue) = self.queues.get_mut(&turn) else {
-            return;
-        };
-        let credit = self.credits.get_or_default(turn);
-        let mut gone = 0;
-        while gone < queue.len() && *credit > TOLERANCE {
-            let first = &mut queue[gone];
-            if first.weight > *credit + TOLERANCE {
-                first.weight -= *credit;
-                *credit = 0.0;
-                break;
+        let mut credit = self.credits.get(&turn).copied().unwrap_or_default();
+        self.edit_queue(turn, |queue| {
+            let mut gone = 0;
+            while gone < queue.len() && credit > TOLERANCE {
+                let first = &mut queue[gone];
+                if first.weight > credit + TOLERANCE {
+                    first.weight -= credit;
+                    credit = 0.0;
+                    break;
+                }
+                credit = f64::max(0.0, credit - first.weight);
+                gone += 1;
             }
-            *credit = f64::max(0.0, *credit - first.weight);
-            gone += 1;
-        }
-        released.extend(queue.drain(..gone).map(|queued| Released {
-            vehicle: queued.vehicle,
-            turn,
-        }));
-        if queue.is_empty() {
-            self.queues.remove(&turn);
-        }
+            released.extend(queue.drain(..gone).map(|queued| Released {
+                vehicle: queued.vehicle,
+                turn,
+            }));
+        });
+        *self.credits.get_or_default(turn) = credit;
     }
 }
 

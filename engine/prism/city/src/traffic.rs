@@ -240,6 +240,14 @@ pub enum TripRefusal {
     NoNamesLeft,
 }
 
+/// Why a car does not wait at its junction any more.
+enum Trouble {
+    /// The junction does not know it.
+    Lost,
+    /// No car may go where it wants to.
+    Closed,
+}
+
 /// What is on the streets besides cars, during a step.
 pub struct Surroundings<'a> {
     /// Travelers in vehicles that the city does not know of, by carriageway.
@@ -250,6 +258,8 @@ pub struct Surroundings<'a> {
     pub crossings: &'a HashSet<usize>,
     /// See `Tolls::prices`.
     pub tolls: &'a [f64],
+    /// Who does the work.
+    pub cores: &'a Workers,
 }
 
 impl Surroundings<'_> {
@@ -411,20 +421,39 @@ impl Traffic {
         around: &Surroundings,
     ) -> f64 {
         self.ways = Ways::default();
-        self.fail_lost(junctions, tick);
-        for vehicle in &mut self.vehicles {
-            if vehicle.is_queued {
-                // A closure may have begun since this vehicle joined the queue.
-                // Withdraw its turn request before the junction can release it.
-                // It waits on its current carriageway and may divert or rejoin
-                // the queue when a way opens.
+        // A closure may have begun since a vehicle joined the queue. Withdraw its turn request
+        // before the junction can release it. It waits on its current carriageway and may divert
+        // or rejoin the queue when a way opens.
+        let ways = 0..network.carriageways().len();
+        let is_any_closed = ways.into_iter().any(|way| around.closed_to_cars(way));
+        let trouble = |vehicle: &Vehicle| {
+            if !vehicle.is_queued {
+                None
+            } else if !junctions.holds(&vehicle.id) {
+                Some(Trouble::Lost)
+            } else if is_any_closed {
                 let next = way(network, &vehicle.cells[vehicle.at + 1..]);
-                if around.closed_to_cars(next) {
+                around.closed_to_cars(next).then_some(Trouble::Closed)
+            } else {
+                None
+            }
+        };
+        let trouble = around.cores.each(&self.vehicles, trouble);
+        let mut lost = Vec::new();
+        for (index, trouble) in trouble.into_iter().enumerate() {
+            let vehicle = &mut self.vehicles[index];
+            match trouble {
+                // Ends the trip, as the junction does not know it.
+                Some(Trouble::Lost) => lost.push(index),
+                Some(Trouble::Closed) => {
                     junctions.remove(&vehicle.id);
                     vehicle.is_queued = false;
                 }
+                None => vehicle.delay += u64::from(vehicle.is_queued),
             }
-            vehicle.delay += u64::from(vehicle.is_queued);
+        }
+        for vehicle in self.take(lost) {
+            self.fail(vehicle, tick);
         }
         let mut tolls = self.pass_junctions(network, junctions, tick, around);
         self.refresh(network, around.loads);
@@ -442,9 +471,9 @@ impl Traffic {
             let ticks = self.streets[way].ticks;
             // Those already past the middle clear the junction.
             let middle = ticks / 2.0;
-            if around.crossings.contains(&to)
-                && vehicle.progress < middle
+            if vehicle.progress < middle
                 && vehicle.progress + 1.0 >= middle
+                && around.crossings.contains(&to)
             {
                 vehicle.delay += 1;
                 continue;
@@ -492,18 +521,6 @@ impl Traffic {
             self.record(vehicle.arrive(tick));
         }
         tolls
-    }
-
-    /// Ends trips that wait at a junction which does not know them.
-    fn fail_lost(&mut self, junctions: &Junctions, tick: u64) {
-        let vehicles = self.vehicles.iter().enumerate();
-        let lost = vehicles
-            .filter(|(_, vehicle)| vehicle.is_queued && !junctions.holds(&vehicle.id))
-            .map(|(index, _)| index)
-            .collect();
-        for vehicle in self.take(lost) {
-            self.fail(vehicle, tick);
-        }
     }
 
     /// Returns the tolls that those who pass paid.
@@ -1025,6 +1042,7 @@ mod tests {
         let effects = Obstructions::default().effects(network, 0);
         for tick in 1..200 {
             let around = Surroundings {
+                cores: &Workers::default(),
                 loads: &[],
                 effects: &effects,
                 crossings,
@@ -1052,6 +1070,7 @@ mod tests {
         };
         for tick in 1..600 {
             let around = Surroundings {
+                cores: &Workers::default(),
                 loads: &[],
                 effects: &effects,
                 crossings: &HashSet::new(),
@@ -1069,6 +1088,7 @@ mod tests {
         effects[blocked].open_share = 1.0;
         for tick in 600..12_000 {
             let around = Surroundings {
+                cores: &Workers::default(),
                 loads: &[],
                 effects: &effects,
                 crossings: &HashSet::new(),
@@ -1095,6 +1115,7 @@ mod tests {
         let effects = Obstructions::default().effects(&network, 0);
         for tick in 1..40_000 {
             let around = Surroundings {
+                cores: &Workers::default(),
                 loads: &[],
                 effects: &effects,
                 crossings: &HashSet::new(),
@@ -1271,6 +1292,7 @@ mod tests {
                 sent += 1;
             }
             let around = Surroundings {
+                cores: &Workers::default(),
                 loads: &[],
                 effects: &effects,
                 crossings: &HashSet::new(),

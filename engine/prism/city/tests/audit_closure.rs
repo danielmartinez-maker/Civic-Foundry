@@ -49,6 +49,7 @@ fn run(block: bool) -> (usize, f64) {
             &mut j,
             k,
             &Surroundings {
+                cores: &prism_city::ecs::Workers::default(),
                 effects: &fx,
                 loads: &[],
                 tolls: &[],
@@ -113,6 +114,7 @@ fn blocked_controlled_turn_waits_before_and_after_joining_queue_and_resumes() {
                 j,
                 tick,
                 &Surroundings {
+                    cores: &prism_city::ecs::Workers::default(),
                     effects,
                     loads: &[],
                     tolls: &[],

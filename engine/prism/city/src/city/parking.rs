@@ -67,13 +67,15 @@ impl City {
         };
         let in_use = self.buildings.on_lots().iter();
         let in_use = in_use.filter(|(_, building)| building.status == LotBuildingStatus::Occupied);
-        let destinations: Vec<_> = in_use
-            .map(|(&cell, building)| Destination {
+        let in_use: Vec<_> = in_use.map(|(&cell, it)| (cell, it.definition)).collect();
+        let destinations = self.cores.each(&in_use, |&(cell, definition)| {
+            let mut curbs = grid.sides(cell).filter(has_curb);
+            Destination {
                 cell,
-                definition: building.definition,
-                curbs: grid.sides(cell).filter(has_curb).collect(),
-            })
-            .collect();
+                definition,
+                curbs: std::array::from_fn(|_| curbs.next()),
+            }
+        });
         self.parking.survey(&self.cores, &destinations, width);
     }
 

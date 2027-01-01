@@ -2663,6 +2663,7 @@ impl City {
             specialties: &self.specialties,
             research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
+            cores: &self.cores,
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
@@ -3549,6 +3550,7 @@ impl City {
             effects: &self.obstructions.effects(&self.network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
             tolls: &self.tolls.prices(network),
+            cores: &self.cores.clone(),
         };
         let tolls = self
             .traffic
@@ -3678,7 +3680,7 @@ fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
             completion_tick: building.completion_tick,
         })
         .collect();
-    sites.sort_unstable_by_key(|site| Place::of(site.cell, width));
+    sites.sort_unstable_by_key(|site| Place::of(site.cell, width).rank());
     sites
 }
 
