@@ -11,7 +11,7 @@ def check(width, height):
         page = game.page
         tab = page.get_by_test_id("tab-economy")
         tab.click()
-        policy = page.get_by_label("Freight dispatch priority")
+        policy = page.get_by_test_id("freight-dispatch-order")
         status = page.get_by_test_id("freight-dispatch-status")
         expect(policy).to_have_value("supplyFirst")
         assert "dispatchOrdering" not in game.save()["economyDomain"]["freightVehicles"]

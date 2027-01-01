@@ -130,6 +130,8 @@
 
 **Save V14** — Save V13 plus `realEstate`, the 7R owner registry and property ledger.
 
+**Municipal rental covenant**: A building-specific time-limited municipal gross rent ceiling; it expires after the selected number of bills and does not survive demolition. It creates no private agreement or new subsidy. [Rental covenants](../REA05_RENTAL_COVENANTS.md).
+
 **Factory equipment**: Temporary production tooling paid from a manufacturer’s cash, with one base-payroll settlement left in reserve. It does not replace the reusable equipment stock. Starts at +25% rated output and wears over 20 productive shifts. [Factory equipment](../ECO02_FIRM_EQUIPMENT.md).
 
 **Save V13** — Economy 2.0 envelope (`saveVersion: 13`, `gameVersion: 0.13.0-economy`): Save V12 plus `firmAccounts`, the 6R firm accounts and economic ledger.
@@ -441,3 +443,6 @@
 **Criminal hearing bench:** One judge hears four weighted people per month. Waiting referrals keep their original prison or training disposition.
 
 **Station interior access**: A metro station's modeled connection between the street entrance and the platform. Assessed stations need an operating lift for new step-free trip plans to board or get off; street slopes are checked separately. See [Station interior access](../MOB09_STATION_INTERIOR.md).
+
+
+**Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).

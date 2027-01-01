@@ -29,6 +29,7 @@ const CONTRACTOR: &str = "depot:regional";
 pub(crate) struct Land<'a> {
     pub grid: &'a Grid,
     pub network: &'a Network,
+    pub tick: u64,
     /// Cells where something can be built.
     pub is_buildable: &'a dyn Fn(usize) -> bool,
     /// Cells with a zone, or anything besides roads and transit.
@@ -89,6 +90,7 @@ impl Transit {
         };
         let mut transit = Self {
             revision: network.revision.floor().max(0.0) as u64,
+            integrated_fares: network.integrated_fares.unwrap_or(false),
             stops,
             lines,
             vehicles: BTreeMap::new(),
@@ -155,7 +157,7 @@ impl Transit {
         };
         let onboard = saved.onboard.into_iter();
         let onboard: Option<Vec<_>> = onboard
-            .map(|cohort| self.read_cohort(cohort, land.network))
+            .map(|cohort| self.read_cohort(cohort, land.network, land.tick))
             .collect();
         let vehicle = Vehicle {
             line,
@@ -197,7 +199,7 @@ impl Transit {
             && self.queues.list.iter().all(|it| it.platform != platform);
         let cohorts = saved.cohorts.into_iter();
         let cohorts: Option<Vec<_>> = cohorts
-            .map(|cohort| self.read_cohort(cohort, land.network))
+            .map(|cohort| self.read_cohort(cohort, land.network, land.tick))
             .collect();
         let mut cohorts = cohorts?;
         let is_valid = is_there
@@ -213,7 +215,7 @@ impl Transit {
     }
 
     /// Reads people who travel, if all they refer to is there.
-    pub fn read_cohort(&self, saved: SavedCohort, network: &Network) -> Option<Cohort> {
+    pub fn read_cohort(&self, saved: SavedCohort, network: &Network, tick: u64) -> Option<Cohort> {
         let read_leg = |saved: &SavedLeg| {
             let leg = Leg {
                 line: given(LineNumber::read(&saved.line_id), self.next_line)?,
@@ -231,7 +233,10 @@ impl Transit {
             && saved.traveler_weight.is_finite()
             && saved.traveler_weight > 0.0
             && saved.enqueued_tick <= MAX_SAFE_INTEGER as u64
-            && saved.paid_fare.is_none_or(is_amount);
+            && saved.paid_fare.is_none_or(is_amount)
+            && saved.transfer_since.is_none_or(|since| {
+                self.integrated_fares && since <= tick && since <= saved.enqueued_tick
+            });
         let cohort = Cohort {
             leg: read_leg(&saved.leg)?,
             transfers: transfers?,
@@ -241,6 +246,7 @@ impl Transit {
             weight: saved.traveler_weight,
             waiting_since: saved.enqueued_tick,
             paid: saved.paid_fare,
+            transfer_since: saved.transfer_since,
         };
         is_valid.then_some(cohort)
     }
@@ -302,6 +308,7 @@ impl Transit {
         SavedLines {
             tunnels: has_metro.then(|| tunnels.collect()),
             revision: self.revision as f64,
+            integrated_fares: self.integrated_fares.then_some(true),
             next_stop_id: self.next_stop,
             next_line_id: self.next_line,
             stops: stops.collect(),
@@ -711,6 +718,7 @@ fn save_cohorts(cohorts: &[Cohort], network: &Network) -> Vec<SavedCohort> {
         enqueued_tick: cohort.waiting_since,
         transfer_legs: cohort.transfers.iter().map(save_leg).collect(),
         paid_fare: cohort.paid,
+        transfer_since: cohort.transfer_since,
     });
     cohorts.collect()
 }
