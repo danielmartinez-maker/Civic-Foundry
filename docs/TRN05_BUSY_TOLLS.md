@@ -22,4 +22,4 @@ So the two directions of a street can cost different amounts. How full a street 
 
 **Saves.** `followsTraffic` in the field `tolls`, absent if prices never change. See [the save format](SAVE_FORMAT.md#road-tolls).
 
-**Not there yet.** Limits for single points, and prices that change slowly. The numbers are first guesses.
+**Individual limits.** [Point maximums](TRN05_POINT_CAPS.md) apply after the traffic multiplier. Prices that change slowly and time-of-day travel schedules remain open. The multiplier values are first guesses.
