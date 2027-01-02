@@ -161,7 +161,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What | Owner | More |
 | --- | --- | --- |
 | Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs` | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
-| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md) |
+| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md) |
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
