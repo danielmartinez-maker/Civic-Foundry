@@ -118,6 +118,10 @@ const DEEDS: &[(&str, &str)] = &[
         "Factory equipment purchase",
     ),
     (
+        r#"[data-testid="private-research-contract"]"#,
+        "Private research contract",
+    ),
+    (
         r#"[data-testid="decommission-landfill"]"#,
         "Closing the landfill",
     ),
