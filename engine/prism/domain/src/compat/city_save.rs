@@ -35,7 +35,7 @@ use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::funerals::SavedFunerals;
-use crate::goals::SavedGoals;
+use crate::goals::{SavedChallenge, SavedGoals};
 use crate::grants::SavedGrants;
 use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
@@ -459,6 +459,9 @@ pub struct SavedCity {
     /// Absent if no goal is reached or under way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goals: Option<SavedGoals>,
+    /// A player-authored challenge; absent in older formats and unchanged cities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_challenge: Option<SavedChallenge>,
     /// Absent without an offer, a grant, a debt for one or a past one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grants: Option<SavedGrants>,
@@ -1895,6 +1898,7 @@ pub struct ImportedCity {
     pub justice: Option<SavedJustice>,
     pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
+    pub custom_challenge: Option<SavedChallenge>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
     pub protests: Option<SavedProtests>,
@@ -2034,6 +2038,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     validate_domestic_price_lock_format(&save.economy_domain, marker)?;
+    if save.custom_challenge.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "customChallenge requires save format 2".into(),
+        });
+    }
     if save.isolated_primary_power_plant_ids.is_some()
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
@@ -2363,6 +2374,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         justice: save.justice,
         long_illness: save.long_illness,
         goals: save.goals,
+        custom_challenge: save.custom_challenge,
         grants: save.grants,
         petitions: save.petitions,
         protests: save.protests,

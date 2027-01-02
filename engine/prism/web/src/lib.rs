@@ -10,6 +10,7 @@ mod budget;
 mod choices;
 mod city;
 mod crew;
+mod custom_challenge;
 mod events;
 mod gamepad;
 mod gl;

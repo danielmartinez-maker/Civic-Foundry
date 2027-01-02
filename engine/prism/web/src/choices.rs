@@ -56,6 +56,14 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-action="vote-on-bonds"]"#, "Council bond motion"),
     (r#"[data-action="apply-for-grant"]"#, "Grant application"),
     (r#"[data-action="accept-grant"]"#, "Grant"),
+    (
+        r#"[data-action="start-custom-challenge"]"#,
+        "Start custom challenge",
+    ),
+    (
+        r#"[data-action="clear-custom-challenge"]"#,
+        "Clear custom challenge",
+    ),
     (r#"[data-action="reward-money"]"#, "Reward"),
     (r#"[data-action="reward-tools"]"#, "Reward"),
     (r#"[data-action="grow-in-steps"]"#, "Tools step by step"),

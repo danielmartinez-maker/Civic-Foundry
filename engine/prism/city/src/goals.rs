@@ -4,7 +4,7 @@
 use crate::Invalid;
 use std::collections::BTreeMap;
 
-pub use prism_domain::goals::{Goal, Reward};
+pub use prism_domain::goals::{ChallengeMetric, Goal, Reward, SavedChallenge};
 use prism_domain::goals::{SavedGoals, SavedReached, SavedReward, SavedUnderWay};
 
 pub const GOALS: [Goal; 10] = [
@@ -100,11 +100,56 @@ pub struct Goals {
     /// What they took for goals.
     rewards: BTreeMap<Goal, Reward>,
     pub(crate) market_street_won_at: Option<u64>,
+    custom_challenge: Option<SavedChallenge>,
 }
 
 /// Dollars that the region gives for a goal.
 pub fn reward_money(residents: f64) -> f64 {
     (residents * REWARD).round()
+}
+
+/// A refusal leaves the authored challenge and journal unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChallengeRefusal {
+    AlreadyExists,
+    Missing,
+    InvalidTarget,
+    InvalidMonths,
+    DeadlineOverflow,
+}
+
+impl ChallengeRefusal {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::AlreadyExists => "Clear the existing challenge before starting another.",
+            Self::Missing => "There is no custom challenge.",
+            Self::InvalidTarget => "Choose a positive target within the allowed range.",
+            Self::InvalidMonths => "Choose between one and twelve monthly reviews.",
+            Self::DeadlineOverflow => "The challenge deadline is outside the supported clock.",
+        }
+    }
+}
+
+fn valid_target(metric: ChallengeMetric, target: u32) -> bool {
+    let max = match metric {
+        ChallengeMetric::Residents => 1_000_000,
+        ChallengeMetric::RecurringBalance => 10_000_000,
+    };
+    (1..=max).contains(&target)
+}
+
+/// First regular goals review after the first new monthly settlement, then the last review.
+pub fn challenge_reviews(challenge: &SavedChallenge) -> Option<(u64, u64)> {
+    use crate::city::{EARLY_MONTH, TICKS_PER_MONTH};
+    if !(1..=12).contains(&challenge.months) {
+        return None;
+    }
+    let first = (challenge.started_at / TICKS_PER_MONTH)
+        .checked_add(1)?
+        .checked_mul(TICKS_PER_MONTH)?
+        .checked_add(EARLY_MONTH)?;
+    let last = first.checked_add(u64::from(challenge.months - 1) * TICKS_PER_MONTH)?;
+    (last <= prism_domain::js_math::MAX_SAFE_INTEGER as u64).then_some((first, last))
 }
 
 impl Goals {
@@ -146,7 +191,12 @@ impl Goals {
     }
 
     pub(crate) fn saved(&self) -> Option<SavedGoals> {
-        if *self == Self::default() {
+        if self.reached.is_empty()
+            && self.under_way.is_empty()
+            && !self.step_by_step
+            && self.rewards.is_empty()
+            && self.market_street_won_at.is_none()
+        {
             return None;
         }
         let reached = self.reached.iter();
@@ -167,6 +217,103 @@ impl Goals {
                     .collect()
             },
         })
+    }
+
+    pub(crate) fn load_custom_challenge(
+        &mut self,
+        saved: Option<SavedChallenge>,
+        tick: u64,
+    ) -> Result<(), Invalid> {
+        if let Some(challenge) = saved {
+            let (first, last) = challenge_reviews(&challenge).ok_or(Invalid("customChallenge"))?;
+            if !valid_target(challenge.metric, challenge.target)
+                || challenge.started_at > tick
+                || challenge.won_at.is_some_and(|at| {
+                    at < first
+                        || at > last
+                        || at > tick
+                        || !(at - first).is_multiple_of(crate::city::TICKS_PER_MONTH)
+                })
+            {
+                return Err(Invalid("customChallenge"));
+            }
+        }
+        self.custom_challenge = saved;
+        Ok(())
+    }
+
+    pub fn custom_challenge(&self) -> Option<SavedChallenge> {
+        self.custom_challenge
+    }
+
+    pub(crate) fn start_custom_challenge(
+        &mut self,
+        metric: ChallengeMetric,
+        target: u32,
+        months: u32,
+        tick: u64,
+    ) -> Result<(), ChallengeRefusal> {
+        if self.custom_challenge.is_some() {
+            return Err(ChallengeRefusal::AlreadyExists);
+        }
+        if !valid_target(metric, target) {
+            return Err(ChallengeRefusal::InvalidTarget);
+        }
+        if !(1..=12).contains(&months) {
+            return Err(ChallengeRefusal::InvalidMonths);
+        }
+        let challenge = SavedChallenge {
+            metric,
+            target,
+            months,
+            started_at: tick,
+            won_at: None,
+        };
+        challenge_reviews(&challenge).ok_or(ChallengeRefusal::DeadlineOverflow)?;
+        self.custom_challenge = Some(challenge);
+        Ok(())
+    }
+
+    pub(crate) fn clear_custom_challenge(&mut self) -> Result<(), ChallengeRefusal> {
+        self.custom_challenge
+            .take()
+            .map(|_| ())
+            .ok_or(ChallengeRefusal::Missing)
+    }
+
+    pub fn custom_challenge_status(&self, tick: u64) -> Option<CharterStatus> {
+        let challenge = self.custom_challenge?;
+        let (_, deadline) = challenge_reviews(&challenge)?;
+        Some(if let Some(won) = challenge.won_at {
+            CharterStatus::Won(won)
+        } else if tick >= deadline {
+            CharterStatus::Missed
+        } else {
+            CharterStatus::Open
+        })
+    }
+
+    pub(crate) fn review_custom_challenge(&mut self, tick: u64, residents: f64, balance: f64) {
+        let Some(challenge) = self.custom_challenge.as_mut() else {
+            return;
+        };
+        let Some((first, last)) = challenge_reviews(challenge) else {
+            return;
+        };
+        if challenge.won_at.is_some()
+            || tick < first
+            || tick > last
+            || !(tick - first).is_multiple_of(crate::city::TICKS_PER_MONTH)
+        {
+            return;
+        }
+        let value = match challenge.metric {
+            ChallengeMetric::Residents => residents,
+            ChallengeMetric::RecurringBalance => balance,
+        };
+        if value >= f64::from(challenge.target) {
+            challenge.won_at = Some(tick);
+        }
     }
 
     /// The tick at which it was.

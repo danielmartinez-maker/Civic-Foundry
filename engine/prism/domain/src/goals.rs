@@ -62,3 +62,23 @@ pub struct SavedUnderWay {
     /// How many months in a row the city was good enough.
     pub months: u32,
 }
+
+/// The existing measured population or last monthly recurring balance.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChallengeMetric {
+    Residents,
+    RecurringBalance,
+}
+
+/// One player-authored challenge, independent of historical and rewarded goals.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedChallenge {
+    pub metric: ChallengeMetric,
+    pub target: u32,
+    pub months: u32,
+    pub started_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub won_at: Option<u64>,
+}

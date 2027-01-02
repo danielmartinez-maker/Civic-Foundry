@@ -1,0 +1,9 @@
+# MOD-03 Player-authored city challenge
+
+Open City → Custom challenge to select one real target: population (1–1,000,000 residents) or positive monthly recurring balance (1–10,000,000 whole dollars). Choose 1–12 monthly reviews and start. Only one challenge exists at a time; clear it before starting another. It is independent of historical scenarios and rewarded goals.
+
+The ordinary Goals review runs at tick 16 of each 50-tick municipal month. The first eligible review follows the first monthly settlement strictly after starting, so a prior month's balance cannot satisfy a newly authored challenge. The final permitted review is inclusive. The first qualifying review permanently records Won; if no review qualifies, the deadline means Missed. Both outcomes leave the city playable. Neither pays a reward, unlocks tools, nor changes the simulation. The actual recurring-balance measure is the existing Goals settlement value, including in towns below 250 residents.
+
+The existing Goals owner stores the optional challenge, with typed start and clear journal edits. Format 2 saves use one default-omitted root `customChallenge` companion (metric, positive integer target, 1–12 months, starting tick and optional winning review tick); the old `goals` structure is unchanged. Earlier save markers reject the new companion when present. Invalid targets, deadlines and impossible/future winning ticks are refused. The first/final review ticks are derived rather than stored twice.
+
+The integration test `cargo test -p prism-city --test custom_challenge` compares a real living city with its ordinary twin, including future-only reviews, live settlement, exact save and replay, refusal, outcome, and legacy guards. `python tests/smoke/rust_custom_challenge_smoke.py` drives the actual Goals controls, undo/redo, deadline, reload and clear at both viewport sizes.
