@@ -485,6 +485,43 @@ mod tests {
     }
 
     #[test]
+    fn player_drawn_opinion_areas_use_actual_home_tallies() {
+        let mut city = living();
+        let original = city.public_opinion();
+        let (a, first) = &original.homes[0];
+        let (b, second) = &original.homes[1];
+        let one = city.draw_area(None, &[*a]).unwrap();
+        let two = city.draw_area(None, &[*b]).unwrap();
+        let (opinion, areas) = city.public_opinion_with_areas();
+        assert_eq!(opinion, city.public_opinion());
+        assert_eq!(areas, vec![(one, Some(first.clone())), (two, Some(second.clone()))]);
+        city.draw_area(Some(one), &[*b]).unwrap();
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        let (opinion, areas) = city.public_opinion_with_areas();
+        assert_eq!(opinion, city.public_opinion());
+        assert_eq!(areas.len(), 1);
+        assert_eq!(areas[0].0, one);
+        let both = areas[0].1.as_ref().unwrap();
+        assert!((both.adults - first.adults - second.adults).abs() < 1e-9);
+        let expected = (first.approval * first.adults + second.approval * second.adults)
+            / both.adults;
+        assert!((both.approval - expected).abs() < 1e-9);
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+        let mut loaded = City::load(&before).unwrap();
+        let (restored, areas) = loaded.public_opinion_with_areas();
+        assert_eq!(restored, loaded.public_opinion());
+        assert_eq!(areas.len(), 1);
+        assert_eq!(areas[0].0, one);
+        assert!((areas[0].1.as_ref().unwrap().adults - both.adults).abs() < 1e-9);
+        loaded.remove_area(one).unwrap();
+        assert!(loaded.public_opinion_with_areas().1.is_empty());
+
+        let mut empty = City::starter().unwrap();
+        let area = empty.draw_area(None, &[0]).unwrap();
+        assert_eq!(empty.public_opinion_with_areas().1, vec![(area, None)]);
+    }
+
+    #[test]
     fn a_campaign_moves_votes_and_not_minds() {
         let mut mixed = [Some(0.5); 10];
         mixed[Concern::Parks as usize] = Some(1.0);
