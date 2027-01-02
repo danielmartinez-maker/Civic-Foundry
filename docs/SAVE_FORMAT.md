@@ -1401,3 +1401,5 @@ fields when resaving. Keep a backup before downgrading.
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
 
 Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.
+
+The TRN-06 network incident report is a read-only snapshot of existing obstruction records and their current effects. It adds no persisted fields, history or migration.
