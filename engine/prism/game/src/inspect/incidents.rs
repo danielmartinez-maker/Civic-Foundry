@@ -49,8 +49,7 @@ fn effect_text(effect: Effect) -> String {
         "lanes available"
     };
     format!(
-        "{}; {:.1}% open capacity; {:.1} added ticks",
-        state,
+        "{state}; {:.1}% open capacity; {:.1} added ticks",
         effect.open_share * 100.0,
         effect.delay
     )
