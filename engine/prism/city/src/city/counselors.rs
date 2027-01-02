@@ -121,6 +121,34 @@ mod tests {
         assert!((costs(&paid) - costs(&free) - owed).abs() < 0.01);
     }
 
+    #[test]
+    fn counseling_desk_uses_real_staff_and_bounded_household_capacity() {
+        let mut city = town(900);
+        let clinic_id = city.services.list().iter().find(|service| {
+            matches!(service.definition.kind, crate::services::ServiceKind::Clinic | crate::services::ServiceKind::Hospital)
+                && service.upkeep.staff > 0
+        }).expect("living city has staffed healthcare").id.clone();
+        let before = save(&city);
+        assert!(city.set_counseling_desk(Some("service:9999999".to_owned())).is_err());
+        assert_eq!(save(&city), before);
+        city.set_counseling_desk(Some(clinic_id)).unwrap();
+        let report = city.counseling_desk_report().expect("configured desk");
+        assert!(report.capacity > 0);
+        assert!(report.eligible > 0);
+        assert_eq!(report.eligible, report.served + report.waiting);
+        assert!(report.served <= report.capacity);
+        assert_eq!(report.served, report.capacity.min(report.eligible));
+        city.pay_counselors(true);
+        assert!(city.stress_if(true).stressed_households <= city.stress_if(false).stressed_households);
+        let mut loaded = City::load(&save(&city)).unwrap();
+        assert_eq!(loaded.counseling_desk_report(), city.counseling_desk_report());
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        assert_eq!(save(&loaded), save(&city));
+        city.set_counseling_desk(None).unwrap();
+        assert!(city.counseling_desk_report().is_none());
+    }
+
     fn save(city: &City) -> Vec<u8> {
         serde_json::to_vec(&city.saved()).unwrap()
     }
