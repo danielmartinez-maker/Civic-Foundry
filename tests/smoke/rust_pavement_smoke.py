@@ -12,7 +12,10 @@ def bridge_span_check(width: int, height: int) -> None:
         paused = game.save()
         paused["clock"]["speed"] = 0
         game.load(paused)
-        road = sorted((r["x"], r["y"]) for r in game.save()["roads"]["cells"])
+        road_cells = game.save()["roads"]["cells"]
+        assert all(r["x"] == int(r["x"]) and r["y"] == int(r["y"]) for r in road_cells)
+        # Saved roads use f64 coordinates, but canonical segment identifiers use integer cells.
+        road = sorted((int(r["x"]), int(r["y"])) for r in road_cells)
         water = []
         for x, y in road:
             game.call("inspect", x, y)
