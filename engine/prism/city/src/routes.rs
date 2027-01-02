@@ -881,10 +881,7 @@ mod tests {
             .position(|turn| network.turn_cells(turn) == [0, 1, 2])
             .unwrap();
         assert!(network.set_through_ban(through, true));
-        assert_eq!(
-            route(&network, 0, 2, PRIVATE_CAR),
-            [0, 3, 6, 7, 8, 5, 2]
-        );
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 3, 6, 7, 8, 5, 2]);
         assert_eq!(route(&network, 2, 0, PRIVATE_CAR), [2, 1, 0]);
         assert_eq!(route(&network, 0, 2, BUS), [0, 1, 2]);
         assert!(network.set_through_ban(through, false));
