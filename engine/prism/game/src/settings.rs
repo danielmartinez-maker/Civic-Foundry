@@ -346,6 +346,10 @@ pub const SETTINGS: &[Setting] = &[
     setting!("repair-help", "Help with repairs", |city| city.inspections().helps(), City::help_with_repairs,
         "none" = false, "Owners who cannot pay for repairs pay fines.";
         "city" = true, "The city pays for repairs that owners cannot pay.";),
+    setting!("household-kind-history", "Record household types",
+        |city| city.households().months().records_kinds(), City::set_household_kind_history,
+        "off" = false, "Future household months will record citywide totals only.";
+        "on" = true, "Future household months will also record observed household type totals.";),
     setting!("rent-assistance", "Help with rents", |city| city.rent_assistance().help(), City::assist_renters,
         "none" = Help::None, "Renters get no help with the rent.";
         "half" = Help::Half, "Renters with low incomes get half of what their rent is too high.";

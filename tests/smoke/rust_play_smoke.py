@@ -17,6 +17,7 @@ from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
+from rust_household_kind_history_smoke import check as check_household_kind_history
 from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_through_turn_smoke import check as check_through_turn
 from rust_domestic_price_lock_smoke import check as check_domestic_price_lock
@@ -39,6 +40,9 @@ from rust_school_preparation_smoke import check as check_school_preparation
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 from rust_keys_language_smoke import check as check_keys_language
+from rust_gamepad_inspection_smoke import check as check_gamepad_inspection
+from rust_freight_expansion_smoke import check as check_freight_expansion
+from rust_freight_household_gamepad_cross_smoke import check as check_freight_household_gamepad
 from rust_regional_shed_smoke import check as check_regional_shed
 from rust_regional_through_cross_smoke import check as check_regional_through_cross
 
@@ -4091,6 +4095,7 @@ def main() -> None:
     check_key_preferences()
     for size in ((1600, 1000), (1024, 650)):
         check_keys_language(*size)
+        check_gamepad_inspection(*size)
     check_reading()
     check_inspector_reading()
     check_sounds()
@@ -4113,6 +4118,9 @@ def main() -> None:
         check_planning_ruler(*size)
         check_cluster_history(*size)
         check_business_network(*size)
+        check_household_kind_history(*size)
+        check_freight_expansion(*size)
+        check_freight_household_gamepad(*size)
         check_toll_point_cap(*size)
         check_through_turn(*size)
         check_domestic_price_lock(*size)
