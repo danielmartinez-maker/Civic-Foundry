@@ -837,6 +837,34 @@ mod tests {
     }
 
     #[test]
+    fn commissioning_hold_blocks_only_the_exact_site_until_due_clearance() {
+        let site = |completion_tick| LotBuilding {
+            status: LotBuildingStatus::Construction,
+            completion_tick,
+            ..home()
+        };
+        let mut buildings = Buildings::default();
+        buildings.put(1, site(5));
+        buildings.put(2, site(6));
+        let held = buildings.id_at(1).unwrap();
+        buildings.set_commissioning_required(1, held, 0, true).unwrap();
+        assert!(buildings.set_commissioning_required(1, held, 4, false).is_err());
+        buildings.open(5);
+        assert!(!buildings.in_use(1));
+        buildings.open(6);
+        assert!(!buildings.in_use(1));
+        assert!(buildings.in_use(2));
+        buildings.set_commissioning_required(1, held, 6, false).unwrap();
+        buildings.open(6);
+        assert!(buildings.in_use(1));
+        buildings.remove(1);
+        buildings.put(1, site(12));
+        assert!(buildings.set_commissioning_required(1, held, 7, true).is_err());
+        buildings.open(12);
+        assert!(buildings.in_use(1));
+    }
+
+    #[test]
     fn each_building_opens_when_it_is_finished() {
         let site = |completion_tick| LotBuilding {
             status: LotBuildingStatus::Construction,
