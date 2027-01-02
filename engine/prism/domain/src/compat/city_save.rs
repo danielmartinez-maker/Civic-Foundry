@@ -2034,6 +2034,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     validate_domestic_price_lock_format(&save.economy_domain, marker)?;
+    if save.groundwater.is_some_and(|water| water.site_rated)
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "groundwater.siteRated requires save format 2".into(),
+        });
+    }
     if save.isolated_primary_power_plant_ids.is_some()
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
