@@ -3009,7 +3009,9 @@ mod supplier_index_tests {
             let good = Commodity::ConsumerGoods;
             let cell = economy.firms[number].cell;
             assert_eq!(economy.firms[number].trade().consumes.commodity, good);
-            economy.orders.add(good, 1.0, Partner::Firm(number), None, 1);
+            economy
+                .orders
+                .add(good, 1.0, Partner::Firm(number), None, 1);
             economy.books.close(economy.firms.iter());
             let total = economy.goods_accounted();
             economy.send_trucks(12, around);
