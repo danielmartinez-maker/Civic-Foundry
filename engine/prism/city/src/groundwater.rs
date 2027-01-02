@@ -20,6 +20,7 @@ const RAIN: f64 = 0.01;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Groundwater {
     has_wells: bool,
+    site_rated: bool,
     /// From 0 for none left to 1.
     level: f64,
 }
@@ -28,6 +29,8 @@ pub struct Groundwater {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Plants {
     pub count: usize,
+    /// Current eligible site-rated clean output, already scaled for the regional level.
+    pub site_units: u64,
     /// From 0 for a usual year to 1 for the worst drought.
     pub dryness: f64,
 }
@@ -36,6 +39,7 @@ impl Default for Groundwater {
     fn default() -> Self {
         Self {
             has_wells: false,
+            site_rated: false,
             level: 1.0,
         }
     }
@@ -46,13 +50,29 @@ impl Feature for Groundwater {
     type Reads = Plants;
 
     fn of_saved(saved: Self::Saved) -> Self {
-        let SavedGroundwater { has_wells, level } = saved;
-        Self { has_wells, level }
+        let SavedGroundwater {
+            has_wells,
+            site_rated,
+            level,
+        } = saved;
+        Self {
+            has_wells,
+            site_rated,
+            level,
+        }
     }
 
     fn to_saved(&self) -> Self::Saved {
-        let Self { has_wells, level } = *self;
-        SavedGroundwater { has_wells, level }
+        let Self {
+            has_wells,
+            site_rated,
+            level,
+        } = *self;
+        SavedGroundwater {
+            has_wells,
+            site_rated,
+            level,
+        }
     }
 
     fn can_be(&self, _: u64) -> bool {
@@ -61,7 +81,12 @@ impl Feature for Groundwater {
 
     fn pass_month(&mut self, plants: Plants) -> f64 {
         let pumping = if self.has_wells { plants.count } else { 0 };
-        self.level = clamp01(self.level + self.change(pumping, plants.dryness));
+        let change = if self.site_rated && self.has_wells {
+            Self::change_site(plants.site_units, plants.dryness)
+        } else {
+            self.change(pumping, plants.dryness)
+        };
+        self.level = clamp01(self.level + change);
         PRICE * pumping as f64
     }
 }
@@ -69,6 +94,14 @@ impl Feature for Groundwater {
 impl Groundwater {
     pub fn has_wells(&self) -> bool {
         self.has_wells
+    }
+
+    pub fn site_rated(&self) -> bool {
+        self.site_rated
+    }
+
+    pub(crate) fn rate_sites(&mut self, enabled: bool) {
+        self.site_rated = enabled;
     }
 
     pub fn level(&self) -> f64 {
@@ -89,6 +122,13 @@ impl Groundwater {
         round(WATER_CAPACITY as f64 * WELLS * self.yielded()) as u64
     }
 
+    /// Monthly net change with actual eligible site-rated output. These units
+    /// already include regional depletion, so do not multiply by `yielded` again.
+    pub fn change_site(site_units: u64, dryness: f64) -> f64 {
+        RAIN * (1.0 - clamp01(dryness))
+            - TAKEN * site_units as f64 / (WATER_CAPACITY as f64 * WELLS)
+    }
+
     /// How much the level would change in a month with wells at so many plants. `dryness` is
     /// from 0 for a usual year to 1 for the worst drought.
     pub fn change(&self, plants: usize, dryness: f64) -> f64 {
@@ -96,12 +136,23 @@ impl Groundwater {
     }
 }
 
+/// Modelled derating for existing terrain depth. Full output through 3m, half
+/// from 12m onward. The input base already reflects the existing regional level.
+pub(crate) fn rated_site_units(base: u64, depth: f64, clean: f64) -> u64 {
+    let factor = 1.0 - (depth - 3.0).clamp(0.0, 9.0) / 18.0;
+    round(base as f64 * factor * clean) as u64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn plants(count: usize, dryness: f64) -> Plants {
-        Plants { count, dryness }
+        Plants {
+            count,
+            site_units: 0,
+            dryness,
+        }
     }
 
     #[test]
@@ -142,8 +193,16 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load =
-            |has_wells, level| Groundwater::load(Some(SavedGroundwater { has_wells, level }), 0);
+        let load = |has_wells, level| {
+            Groundwater::load(
+                Some(SavedGroundwater {
+                    has_wells,
+                    site_rated: false,
+                    level,
+                }),
+                0,
+            )
+        };
         for level in [-0.1, 1.1, f64::NAN] {
             assert_eq!(load(true, level), None);
         }
