@@ -477,6 +477,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "drought pump aquifer supply",
     ),
     (
+        "Deep well site rating",
+        "city",
+        Some("site-rated-wells"),
+        "aquifer depth groundwater pump",
+    ),
+    (
         "Building code",
         "city",
         Some("building-code"),

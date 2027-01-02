@@ -382,6 +382,14 @@
               <option value="deep">Deep wells</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Deep well site rating</span>
+            <select data-site-rated-wells data-testid="site-rated-wells">
+              <option value="uniform" selected>Standard regional yield</option>
+              <option value="rated">Use local depth rating</option>
+            </select>
+          </label>
+          <p class="legend">Full rated yield through 3 m of modeled depth, decreasing to half at 12 m. Only additional deep wells are affected; regional groundwater remains shared.</p>
           <p class="legend" data-wells-status data-testid="wells-status"></p>
         </section>
         <section class="economy-summary" aria-label="Storms"><h3>Storms</h3><div data-storms data-testid="storms"></div>

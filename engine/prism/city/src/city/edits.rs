@@ -251,6 +251,7 @@ edits! {
     DigTunnels dig_tunnels do_dig_tunnels(line: LineNumber) -> Result<f64, TunnelRefusal>;
     DrawArea draw_area do_draw_area(area: Option<u32>, cells: &[usize] => Vec<usize>) -> Result<u32, AreaRefusal>;
     DrillWells drill_wells do_drill_wells(has_wells: bool) -> ();
+    RateWellSites rate_well_sites do_rate_well_sites(enabled: bool) -> ();
     EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;

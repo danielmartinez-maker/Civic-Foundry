@@ -34,7 +34,9 @@ impl City {
             .with_soil(&self.soil)
             .with_drought_reserve(self.drought_source_reserve);
         if self.groundwater().has_wells() {
-            sources.with_wells(self.groundwater().units())
+            sources
+                .with_wells(self.groundwater().units())
+                .with_site_rated_wells(self.groundwater().site_rated())
         } else {
             sources
         }

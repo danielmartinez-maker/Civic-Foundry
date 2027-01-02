@@ -27,7 +27,7 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
             lines.extend(source::battery(city, utility.cell, last));
             lines.extend(station(city, utility));
         }
-        UtilityKind::Water => lines.extend(plant(city, &utility.id)),
+        UtilityKind::Water => lines.extend(plant(city, &utility.id, utility.cell)),
         UtilityKind::Landfill => {}
     }
     Inspection {
@@ -107,12 +107,18 @@ fn station(city: &City, utility: &Utility) -> Vec<String> {
     lines
 }
 
-fn plant(city: &City, name: &str) -> Vec<String> {
+fn plant(city: &City, name: &str, cell: usize) -> Vec<String> {
     let plant = city.plant(name).expect("it was found on the map");
     let mut lines = vec![format!(
         "Storage: {} / {WATER_STORAGE} units",
         plant.stored_water
     )];
+    if city.groundwater().site_rated() {
+        lines.push(format!(
+            "Deep well site rating enabled; modeled depth: {} m.",
+            fixed(city.world.terrain().groundwater_depth[cell], 2)
+        ));
+    }
     if let Some((tick, water)) = plant.water {
         lines.extend([
             format!(
@@ -136,7 +142,8 @@ fn plant(city: &City, name: &str) -> Vec<String> {
             water.connected,
             water.intake_units(),
         ));
-        if water.well_units > 0 {
+        if water.well_units > 0 || city.groundwater().site_rated() && city.groundwater().has_wells()
+        {
             lines.push(format!("Deep wells: {} units/pass", water.well_units));
         }
     } else {

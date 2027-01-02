@@ -196,7 +196,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="groundwater"></a>
 
-**Ground water.** `groundwater` has whether water plants pump it, `hasWells`, and the `level` from 0 to 1. It is absent if the ground is full and nobody pumps. Another level, or a field that says nothing, makes a save invalid. See [Ground water](ENV03_GROUNDWATER.md).
+**Ground water.** `groundwater` has whether water plants pump it, `hasWells`, and the `level` from 0 to 1. Optional format-2 `siteRated` is a boolean, omitted when false; true selects local depth-rating of existing deep wells and is rejected in earlier formats. The whole stock is still one regional level, absent if the ground is full, nobody pumps and site rating is off. Another level, or a field that says nothing, makes a save invalid. See [Ground water](ENV03_GROUNDWATER.md).
 
 <a id="apprentices"></a>
 

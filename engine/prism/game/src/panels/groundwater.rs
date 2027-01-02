@@ -1,7 +1,7 @@
 //! Ground water and the deep wells that pump it.
 
 use prism_city::city::City;
-use prism_city::groundwater::PRICE;
+use prism_city::groundwater::{Groundwater, PRICE};
 
 use super::budget::plural;
 use super::rows::{money, percent};
@@ -13,6 +13,21 @@ pub fn status(city: &City) -> String {
     let plants = city.water_plants();
     if plants == 0 {
         return format!("Ground water: {level}. Only water plants can have deep wells.");
+    }
+    if water.site_rated() {
+        let eligible = city.site_well_outlook();
+        let units = grouped(eligible as f64, 0, 0);
+        let price = money(PRICE * plants as f64);
+        let change = Groundwater::change_site(eligible, city.dryness()) * 100.0;
+        let trend = fixed(change, 1);
+        let forecast = if water.has_wells() {
+            "Current eligible site-rated deep wells"
+        } else {
+            "If drilled, eligible site-rated deep wells"
+        };
+        return format!(
+            "Ground water: {level}. {forecast} can deliver {units} units/pass. Installed wells cost {price} a month when drilled. Projected regional stock change with wells: {trend} percentage points/month (bounded 0–100%). Only connected working plants and clean yield count."
+        );
     }
     let units = grouped(water.units() as f64 * plants as f64, 0, 0);
     let price = money(PRICE * plants as f64);
