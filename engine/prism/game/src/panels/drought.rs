@@ -52,11 +52,15 @@ pub fn html(city: &City) -> String {
         Row::new("In the worst drought", units(city.water_outlook(Some(1.0)))),
     ];
     let news = news(city).unwrap_or_else(|| "No drought in sight.".to_owned());
-    format!(
+    let mut html = format!(
         r#"<p class="legend" role="status">{}</p>{}"#,
         escape(&news),
         rows_html(&rows)
-    )
+    );
+    if city.is_reserving_drought_sources() {
+        html.push_str("<p class=\"legend\">The forecasts include the drought source reserve.</p>");
+    }
+    html
 }
 
 /// What saving water does.
