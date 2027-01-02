@@ -960,6 +960,13 @@
         </section>
         <section class="economy-summary" aria-label="Freight dispatch">
           <h3>Freight dispatch</h3>
+          <label class="field-row"><span>Domestic freight pricing</span>
+            <select data-domestic-price-lock data-testid="domestic-price-lock" aria-describedby="domestic-price-lock-help">
+              <option value="live">Market index at delivery (default)</option>
+              <option value="dispatch">Lock market index at dispatch</option>
+            </select>
+          </label>
+          <p class="legend" id="domestic-price-lock-help">Only new firm-to-firm shipments lock today's local commodity index. Loads already on trucks keep their existing terms. Returned loads quote again at departure; gateway freight and routing costs are unchanged.</p>
           <label class="field-row"><span>Freight dispatch priority</span>
             <select data-freight-dispatch-order data-testid="freight-dispatch-order" aria-describedby="freight-dispatch-help">
               <option value="supplyFirst">Supplies before exports (default)</option>

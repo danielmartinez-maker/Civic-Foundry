@@ -105,6 +105,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What the city spends on renewals by itself each month | `RenewalBudget`; prices and conditions stay with `Services`, and `Treasury` pays | [Budget for renewals](CIV02_RENEWAL_BUDGET.md) |
 | How worn parks are | `Parks`; `ParkAccess` counts the visitors, and `Treasury` pays | [Parks that wear](PUB01_PARK_WEAR.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
+
+[Domestic price locks](ECO06_DOMESTIC_PRICE_LOCK.md) use Markets for the policy and its existing bounded local index, with one optional snapshot on the actual Shipment. Economy still settles once through the existing matched seller revenue and buyer input cost. No new price source, cash owner or stock.
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |

@@ -451,6 +451,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 
 **Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
 
+**Domestic freight pricing:** Choose between the live local index at delivery or locking the local index when new firm-to-firm freight leaves. See [Domestic price lock](docs/ECO06_DOMESTIC_PRICE_LOCK.md).
+
 ## Street directory
 
 Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.

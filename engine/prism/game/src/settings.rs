@@ -162,6 +162,10 @@ pub const SETTINGS: &[Setting] = &[
     setting!("toll-mode", "Tolls with traffic", |city| city.tolls().follows_traffic(), City::let_tolls_follow_traffic,
         "fixed" = false, "Toll points always ask the same.";
         "traffic" = true, "Toll points now ask half on quiet streets and twice as much on busy ones.";),
+    setting!("domestic-price-lock", "Domestic freight pricing",
+        |city| city.economy().domestic_price_lock(), City::set_domestic_price_lock,
+        "live" = false, "New local shipments use the index at delivery.";
+        "dispatch" = true, "New local shipments lock the market index at dispatch.";),
     setting!("receiving-window", "When firms accept deliveries",
         |city| city.economy().receiving_window(), City::set_receiving_window,
         "anytime" = ReceivingWindow::Anytime; "early" = ReceivingWindow::Early; "late" = ReceivingWindow::Late;

@@ -33,6 +33,8 @@ pub struct Shipment {
     pub ends: [usize; 2],
     pub created_tick: u64,
     pub cost: f64,
+    /// The local market index at dispatch, when the forward-only lock was enabled.
+    pub locked_index: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -405,7 +407,13 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
     let is_amount = |amount: f64| amount.is_finite() && amount >= 0.0;
     let is_valid = is_on_route
         && amounts.into_iter().all(is_amount)
-        && saved.edge_progress_ticks <= MAX_SAFE_INTEGER as u64;
+        && saved.edge_progress_ticks <= MAX_SAFE_INTEGER as u64
+        && shipment.locked_index.is_none_or(|index| {
+            let [low, high] = super::markets::PRICES;
+            (low..=high).contains(&index)
+                && shipment.origin_kind == prism_domain::economy::PartnerKind::Firm
+                && shipment.destination_kind == prism_domain::economy::PartnerKind::Firm
+        });
     let partner = |kind, id| load_partner(kind, id, grid);
     is_valid.then_some(Truck {
         number: TruckNumber::read(&saved.id)?,
@@ -423,6 +431,7 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
             ],
             created_tick: shipment.created_tick,
             cost: shipment.generalized_cost,
+            locked_index: shipment.locked_index,
         },
         route,
         step,
@@ -458,6 +467,7 @@ fn save_truck(truck: &Truck, network: &Network) -> SavedTruck {
             destination_node_id,
             created_tick: shipment.created_tick,
             generalized_cost: shipment.cost,
+            locked_index: shipment.locked_index,
         },
         route_edge_ids: network.edge_names(&truck.route),
         current_edge_index: truck.step,
@@ -502,6 +512,7 @@ mod tests {
             ends: [3, 1],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(shipment, vec![3, 4, 1], 20.0, 0);
         (network, trucks)
@@ -710,6 +721,7 @@ mod receiving_windows {
             ends: [1, 1],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(shipment, vec![], 0.0, 0);
         let mut junctions = Junctions::default();
@@ -777,6 +789,7 @@ mod receiving_windows {
             ends: [1, 0],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(s, vec![1, 0], 1.0, 0);
         let costs = vec![1.0; network.carriageways().len()];

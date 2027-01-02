@@ -1986,6 +1986,29 @@ pub struct ImportedLand {
     pub earthworks: Option<SavedEarthworks>,
 }
 
+fn validate_domestic_price_lock_format(
+    economy: &SavedEconomy,
+    marker: SaveMarker,
+) -> Result<(), P2AError> {
+    // Earlier formats never had negotiated domestic freight prices.
+    if !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+        && (economy
+            .markets
+            .as_ref()
+            .is_some_and(|markets| markets.domestic_price_lock)
+            || economy
+                .freight_vehicles
+                .vehicles
+                .iter()
+                .any(|truck| truck.shipment.locked_index.is_some()))
+    {
+        return Err(P2AError::Decode {
+            message: "domestic freight price locks require save format 2".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Read world, cadastre, money and roads directly from the supported city-save formats.
 /// The remaining domains continue to hydrate through the game's save reader.
 pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
@@ -1993,6 +2016,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let marker = read_marker(header)?;
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
+    validate_domestic_price_lock_format(&save.economy_domain, marker)?;
     if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
