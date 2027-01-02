@@ -267,6 +267,59 @@ mod tests {
     }
 
     #[test]
+    fn commissioned_stadium_holds_actual_opening_without_double_capital() {
+        let (mut city, cell) = city();
+        let (x, y) = position(&city, cell);
+        city.tear_down(cell).unwrap();
+        let before = json(&city);
+        assert!(city.place_stadium_with_commissioning(x, y, 50).is_err());
+        assert_eq!(json(&city), before);
+
+        let mut ordinary = city.clone();
+        ordinary.place_stadium(x, y).unwrap();
+        let cash = city.treasury.balance();
+        city.place_stadium_with_commissioning(x, y, 400).unwrap();
+        assert_eq!(city.treasury.balance(), cash - CONSTRUCTION_COST);
+        assert_eq!(city.treasury.balance(), ordinary.treasury.balance());
+        let due = city.tick + 400;
+        assert_eq!(city.stadium().unwrap().commissioning_until(), Some(due));
+        assert_eq!(city.match_forecast(20), Some(0.0));
+
+        let held = json(&city);
+        assert!(city.place_stadium_with_commissioning(x, y, 100).is_err());
+        assert_eq!(json(&city), held);
+        let mut loaded = City::load(&held).unwrap();
+        assert_eq!(json(&loaded), held);
+
+        let mut replacement = city.clone();
+        replacement.tear_down(cell).unwrap();
+        replacement.place_stadium(x, y).unwrap();
+        assert_eq!(replacement.stadium().unwrap().commissioning_until(), None);
+
+        run_to(&mut city, due - 50);
+        assert!(city.stadium().unwrap().matches().is_empty());
+        assert_eq!(city.match_forecast(20), Some(0.0));
+        assert_eq!(city.interest().matches, 0.0);
+        assert!(
+            !city
+                .treasury
+                .audit()
+                .postings
+                .iter()
+                .any(|it| it.posting.reason == TICKETS)
+        );
+        run_to(&mut ordinary, due - 50);
+        assert!(!ordinary.stadium().unwrap().matches().is_empty());
+
+        run_to(&mut city, due);
+        run_to(&mut loaded, due);
+        assert_eq!(json(&city), json(&loaded));
+        assert_eq!(city.stadium().unwrap().matches()[0].tick, due);
+        assert!(city.stadium().unwrap().matches()[0].people > 0);
+        assert!(city.match_forecast(20).unwrap() > 0.0);
+    }
+
+    #[test]
     fn matches_are_at_regular_times() {
         assert_eq!([0, 110, 199, 200].map(next_match), [200, 200, 200, 400]);
     }
