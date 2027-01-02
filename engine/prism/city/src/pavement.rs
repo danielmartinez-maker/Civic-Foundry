@@ -122,3 +122,42 @@ fn street(network: &Network, way: usize) -> [usize; 2] {
 fn condition(wear: u32) -> f64 {
     (WHOLE - f64::from(wear)) / WHOLE
 }
+
+#[cfg(test)]
+mod bridge_upkeep_tests {
+    use super::*;
+    use crate::roads::{RoadKind, Roads};
+
+    #[test]
+    fn bridge_span_repairs_unique_deck_and_ramps_only() {
+        // Four connected links: 0--1--2--3--4. Cells 1 and 2 are bridge deck.
+        let roads = Roads::from_cells(vec![Some(RoadKind::Local); 5]);
+        let network = Network::build(&roads, 5);
+        let mut pavement = Pavement(BTreeMap::from([
+            ([0, 1], 101),
+            ([1, 2], 200),
+            ([2, 3], 349),
+            ([3, 4], 700),
+        ]));
+        let water = |at| matches!(at, 1 | 2);
+        let quote = pavement.bridge_span(&network, 1, water).unwrap();
+        assert_eq!(quote.deck_cells, 2);
+        assert_eq!(quote.linked_segments, 3);
+        assert_eq!(quote.worn_segments, 3);
+        assert_eq!(quote.cost, 66);
+        assert_eq!(quote.condition, condition(349));
+        assert_eq!(pavement.bridge_span(&network, 2, water), Ok(quote.clone()));
+        assert!(pavement.bridge_span(&network, 3, water).is_err());
+        pavement.resurface_bridge_span(&quote);
+        assert_eq!(pavement.0, BTreeMap::from([([3, 4], 700)]));
+        assert_eq!(pavement.bridge_span(&network, 1, water).unwrap().cost, 0);
+    }
+
+    #[test]
+    fn bridge_span_is_bounded() {
+        let roads = Roads::from_cells(vec![Some(RoadKind::Local); 33]);
+        let network = Network::build(&roads, 33);
+        let pavement = Pavement::default();
+        assert!(pavement.bridge_span(&network, 0, |_| true).is_err());
+    }
+}
