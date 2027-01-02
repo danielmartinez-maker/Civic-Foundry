@@ -15,6 +15,7 @@ pub mod fleet;
 pub(crate) mod ground;
 pub mod heating;
 pub mod heritage;
+pub mod incidents;
 mod homes;
 mod hotel;
 pub mod household;
