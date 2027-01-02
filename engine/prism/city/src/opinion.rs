@@ -497,10 +497,7 @@ mod tests {
         let two = city.draw_area(None, &[*b]).unwrap();
         let (opinion, areas) = city.public_opinion_with_areas();
         assert_eq!(opinion, city.public_opinion());
-        assert_eq!(
-            areas,
-            vec![(one, Some(first.clone())), (two, Some(second.clone()))]
-        );
+        assert_eq!(areas, vec![(one, Some(*first)), (two, Some(*second))]);
         city.draw_area(Some(one), &[*b]).unwrap();
         let before = serde_json::to_vec(&city.saved()).unwrap();
         let (opinion, areas) = city.public_opinion_with_areas();

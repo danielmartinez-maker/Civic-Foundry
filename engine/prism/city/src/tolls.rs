@@ -4,9 +4,9 @@
 //! service vehicles do not.
 
 use crate::Invalid;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use prism_domain::tolls::SavedTolls;
+use prism_domain::tolls::{SavedTollCap, SavedTolls};
 use prism_world::drainage::Grid;
 
 use crate::congestion::Congestion;
@@ -18,6 +18,8 @@ use crate::roads::RoadKind;
 pub const TOLL_POINT_COST: f64 = 1_500.0;
 const USUAL_RATE: f64 = 2.0;
 const MOST_RATE: f64 = 20.0;
+/// A busy street can cost twice the highest ordinary rate.
+pub const MAX_POINT_CAP_CENTS: u32 = 4_000;
 /// A street that is less full than this is quiet, as a share of what fits.
 pub const QUIET: f64 = 0.25;
 /// A street that is at least this full is busy.
@@ -45,10 +47,18 @@ pub enum TollRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidTollRate;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TollCapRefusal {
+    NoPoint,
+    AboveMaximum,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tolls {
     /// Cells.
     points: BTreeSet<usize>,
+    /// Explicit caps by existing toll point, absent means uncapped.
+    point_caps: BTreeMap<usize, u32>,
     /// What each traveler in a car pays at a point.
     rate: f64,
     /// What the treasury has not got yet.
@@ -60,6 +70,7 @@ impl Default for Tolls {
     fn default() -> Self {
         Self {
             points: BTreeSet::new(),
+            point_caps: BTreeMap::new(),
             rate: USUAL_RATE,
             collected: 0.0,
             follows_traffic: false,
@@ -87,6 +98,15 @@ impl Tolls {
         if !saved.collected.is_finite() || saved.collected < 0.0 {
             return Err(Invalid("tolls"));
         }
+        for cap in saved.point_caps {
+            let cell = lot_cell(&format!("lot:{}", cap.point), grid).ok_or(Invalid("tolls"))?;
+            if !tolls.is_at(cell)
+                || cap.max_cents > MAX_POINT_CAP_CENTS
+                || tolls.point_caps.insert(cell, cap.max_cents).is_some()
+            {
+                return Err(Invalid("tolls"));
+            }
+        }
         tolls.collected = saved.collected;
         tolls.follows_traffic = saved.follows_traffic;
         Ok(tolls)
@@ -104,6 +124,14 @@ impl Tolls {
             rate: self.rate,
             collected: self.collected,
             follows_traffic: self.follows_traffic,
+            point_caps: self
+                .point_caps
+                .iter()
+                .map(|(&cell, &max_cents)| SavedTollCap {
+                    point: lot_id(cell, map_width)["lot:".len()..].to_owned(),
+                    max_cents,
+                })
+                .collect(),
         })
     }
 
@@ -114,6 +142,34 @@ impl Tolls {
     /// The cells with toll points, in their order.
     pub fn points(&self) -> impl Iterator<Item = usize> {
         self.points.iter().copied()
+    }
+
+    /// Absolute maximum price, in cents, after the existing traffic adjustment.
+    pub fn point_cap(&self, cell: usize) -> Option<u32> {
+        self.point_caps.get(&cell).copied()
+    }
+
+    pub fn capped_points(&self) -> usize {
+        self.point_caps.len()
+    }
+
+    pub(crate) fn set_point_cap(
+        &mut self,
+        cell: usize,
+        max_cents: Option<u32>,
+    ) -> Result<(), TollCapRefusal> {
+        if !self.is_at(cell) {
+            return Err(TollCapRefusal::NoPoint);
+        }
+        if let Some(max_cents) = max_cents {
+            if max_cents > MAX_POINT_CAP_CENTS {
+                return Err(TollCapRefusal::AboveMaximum);
+            }
+            self.point_caps.insert(cell, max_cents);
+        } else {
+            self.point_caps.remove(&cell);
+        }
+        Ok(())
     }
 
     pub fn rate(&self) -> f64 {
@@ -144,12 +200,18 @@ impl Tolls {
 
     /// Adds a point, or removes the one that is there. Returns whether there is one now.
     pub(crate) fn toggle(&mut self, cell: usize) -> bool {
-        !self.points.remove(&cell) && self.points.insert(cell)
+        if self.points.remove(&cell) {
+            self.point_caps.remove(&cell);
+            false
+        } else {
+            self.points.insert(cell)
+        }
     }
 
     /// Forgets points whose road is gone.
     pub(crate) fn follow_roads(&mut self, roads: &[Option<RoadKind>]) {
         self.points.retain(|&cell| roads[cell].is_some());
+        self.point_caps.retain(|cell, _| self.points.contains(cell));
     }
 
     /// What each traveler pays at the end of each carriageway, with the traffic on them. Empty
@@ -160,8 +222,9 @@ impl Tolls {
         }
         let ways = 0..network.carriageways().len();
         let price = |way| {
-            if self.is_at(network.ends_of(way)[1]) {
-                self.price_with(traffic.get(way))
+            let cell = network.ends_of(way)[1];
+            if self.is_at(cell) {
+                self.price_with(cell, traffic.get(way))
             } else {
                 0.0
             }
@@ -170,9 +233,11 @@ impl Tolls {
     }
 
     /// What a point asks at the end of a street with this traffic.
-    fn price_with(&self, traffic: Option<&Congestion>) -> f64 {
+    fn price_with(&self, cell: usize, traffic: Option<&Congestion>) -> f64 {
         let traffic = traffic.filter(|_| self.follows_traffic);
-        self.rate * traffic.map_or(1.0, |it| factor(it.utilization))
+        let usual = self.rate * traffic.map_or(1.0, |it| factor(it.utilization));
+        self.point_cap(cell)
+            .map_or(usual, |cents| usual.min(f64::from(cents) / 100.0))
     }
 
     /// The least and the most that a point asks now, as its streets can be quiet in one
@@ -185,12 +250,12 @@ impl Tolls {
     ) -> [f64; 2] {
         let ways = 0..network.carriageways().len();
         let here = ways.filter(|&way| network.ends_of(way)[1] == cell);
-        let prices = here.map(|way| self.price_with(traffic.get(way)));
+        let prices = here.map(|way| self.price_with(cell, traffic.get(way)));
         let range = prices.fold(None, |range: Option<[f64; 2]>, it| {
             let [least, most] = range.unwrap_or([it; 2]);
             Some([least.min(it), most.max(it)])
         });
-        range.unwrap_or([self.rate; 2])
+        range.unwrap_or([self.price_with(cell, None); 2])
     }
 
     pub(crate) fn collect(&mut self, amount: f64) {
@@ -222,6 +287,7 @@ mod tests {
                 rate,
                 collected,
                 follows_traffic: false,
+                point_caps: vec![],
             };
             Tolls::load(Some(saved.clone()), &grid, &roads).map(|tolls| (tolls, saved))
         };
@@ -309,6 +375,157 @@ mod tests {
         assert!(usual > 0.0 && most > 0.0);
         assert!(now >= usual * 0.5 && now <= usual * factor(most));
         assert_ne!(now, usual);
+    }
+
+    #[test]
+    fn point_caps_limit_actual_directional_prices_only_at_the_named_point() {
+        let mut city = town();
+        city.let_tolls_follow_traffic(true);
+        let points: Vec<_> = city.tolls().points().collect();
+        let uncapped = city.toll_prices();
+        let selected = city.network().ends_of(0)[1];
+        assert!(points.contains(&selected));
+        city.set_toll_point_cap(selected, Some(50)).unwrap();
+        let changed = city.toll_prices();
+        for (way, (&before, &after)) in uncapped.iter().zip(&changed).enumerate() {
+            let expected = if city.network().ends_of(way)[1] == selected {
+                before.min(0.5)
+            } else {
+                before
+            };
+            assert_eq!(after, expected, "way {way}");
+        }
+        assert_eq!(city.toll_at(selected), Some([0.5, 0.5]));
+        city.set_toll_point_cap(selected, Some(0)).unwrap();
+        assert_eq!(city.toll_at(selected), Some([0.0, 0.0]));
+        assert_eq!(city.tolls().point_cap(selected), Some(0));
+        city.set_toll_point_cap(selected, None).unwrap();
+        assert_eq!(city.tolls().point_cap(selected), None);
+        assert_eq!(city.toll_prices(), uncapped);
+        let invalid = city
+            .roads()
+            .cells()
+            .iter()
+            .position(Option::is_none)
+            .unwrap();
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(city.set_toll_point_cap(invalid, Some(50)).is_err());
+        assert!(city.set_toll_point_cap(selected, Some(4001)).is_err());
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+    }
+
+    #[test]
+    fn point_caps_charge_real_cars_and_settle_the_same_ledger() {
+        let mut city = town();
+        let points: Vec<_> = city.tolls().points().collect();
+        let mut reference = city.clone();
+        reference.set_toll_rate(0.5).unwrap();
+        city.let_tolls_follow_traffic(true);
+        for cell in points.iter().copied() {
+            city.set_toll_point_cap(cell, Some(50)).unwrap();
+        }
+        assert_eq!(city.toll_prices(), reference.toll_prices());
+        let mut continuation = city.clone();
+        let paid = |city: &mut City| {
+            let before = city.tolls().collected();
+            city.step_traffic(city.tick + 1, &[], &Default::default());
+            city.tolls().collected() - before
+        };
+        let from_reference = paid(&mut reference);
+        let from_cap = paid(&mut city);
+        assert!(from_reference > 0.0, "real cars must cross tolls");
+        assert!(
+            (from_cap - from_reference).abs() < 1e-7,
+            "{from_cap} != {from_reference}"
+        );
+        let mut free = city.clone();
+        for cell in points {
+            free.set_toll_point_cap(cell, Some(0)).unwrap();
+        }
+        assert_eq!(free.toll_prices().iter().copied().sum::<f64>(), 0.0);
+        assert_eq!(paid(&mut free), 0.0);
+        let saved = serde_json::to_vec(&continuation.saved()).unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        let mut settlements = 0;
+        for _ in 0..100 {
+            let pending = continuation.tolls().collected();
+            continuation.step().unwrap();
+            loaded.step().unwrap();
+            if continuation.tick.is_multiple_of(50) {
+                let paid = continuation.last_settlement().toll_revenue;
+                assert!(paid >= pending);
+                assert_eq!(continuation.tolls().collected(), 0.0);
+                assert!(
+                    continuation
+                        .treasury
+                        .audit()
+                        .postings
+                        .iter()
+                        .any(|it| it.posting.reason == "Road toll revenue"
+                            && it.posting.amount == paid)
+                        || paid == 0.0
+                );
+                settlements += usize::from(paid > 0.0);
+            }
+        }
+        assert!(
+            settlements > 0,
+            "the capped city must settle actual revenue"
+        );
+        assert_eq!(
+            serde_json::to_vec(&continuation.saved()).unwrap(),
+            serde_json::to_vec(&loaded.saved()).unwrap()
+        );
+    }
+
+    #[test]
+    fn point_caps_save_validation_removal_and_zero_are_distinct() {
+        let mut city = town();
+        let cell = city.tolls().points().next().unwrap();
+        let width = city.world.terrain().grid.width;
+        let name = format!("{},{}", cell % width, cell / width);
+        let mut cap = city.clone();
+        cap.set_toll_point_cap(cell, Some(0)).unwrap();
+        let save = serde_json::to_value(cap.saved()).unwrap();
+        assert_eq!(
+            save["transportation3R"]["tolls"]["pointCaps"],
+            serde_json::json!([{"point":name,"maxCents":0}])
+        );
+        let loaded = City::load(&serde_json::to_vec(&save).unwrap()).unwrap();
+        assert_eq!(loaded.tolls().point_cap(cell), Some(0));
+        assert!(
+            !serde_json::to_string(&city.saved())
+                .unwrap()
+                .contains("pointCaps")
+        );
+        for bad in [
+            serde_json::json!([{"point":name,"maxCents":4001}]),
+            serde_json::json!([{"point":name,"maxCents":-1}]),
+            serde_json::json!([{"point":name,"maxCents":0.5}]),
+            serde_json::json!([{"point":name,"maxCents":0},{"point":name,"maxCents":50}]),
+            serde_json::json!([{"point":"999999,999999","maxCents":50}]),
+        ] {
+            let mut broken = save.clone();
+            broken["transportation3R"]["tolls"]["pointCaps"] = bad;
+            assert!(City::load(&serde_json::to_vec(&broken).unwrap()).is_err());
+        }
+        let mut dangling = save.clone();
+        dangling["transportation3R"]["tolls"]["points"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|point| point.as_str() != Some(&name));
+        assert!(City::load(&serde_json::to_vec(&dangling).unwrap()).is_err());
+        cap.toggle_toll_point(cell).unwrap();
+        assert_eq!(cap.tolls().point_cap(cell), None);
+        cap.toggle_toll_point(cell).unwrap();
+        assert_eq!(cap.tolls().point_cap(cell), None);
+        let mut tolls = Tolls::default();
+        tolls.toggle(0);
+        tolls.set_point_cap(0, Some(0)).unwrap();
+        tolls.follow_roads(&[None]);
+        assert_eq!(tolls, Tolls::default());
+        city.set_toll_point_cap(cell, Some(120)).unwrap();
+        assert_eq!(city.tolls().point_cap(cell), Some(120));
     }
 
     #[test]

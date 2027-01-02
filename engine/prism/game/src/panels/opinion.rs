@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn drawn_area_reports_match_home_and_explain_empty_areas() {
         let mut city = City::living().ok().unwrap();
-        let (cell, opinion) = city.public_opinion().homes[0].clone();
+        let (cell, opinion) = city.public_opinion().homes[0];
         assert!(!html(&city).contains("area-opinion"));
         let number = city.draw_area(None, &[cell]).unwrap();
         let report = html(&city);
