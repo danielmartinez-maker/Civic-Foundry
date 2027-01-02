@@ -20,10 +20,9 @@ impl App {
         let status = if let Some(challenge) = challenge {
             let (id, label) = match challenge.metric {
                 ChallengeMetric::Residents => ("residents", "residents"),
-                ChallengeMetric::RecurringBalance => (
-                    "recurring-balance",
-                    "dollars of monthly recurring balance",
-                ),
+                ChallengeMetric::RecurringBalance => {
+                    ("recurring-balance", "dollars of monthly recurring balance")
+                }
             };
             page::set_value(METRIC, id);
             page::set_value(TARGET, &challenge.target.to_string());
@@ -57,7 +56,9 @@ impl App {
         };
         let (Ok(target), Ok(months)) = (page::value(TARGET).parse(), page::value(MONTHS).parse())
         else {
-            self.tell(Err("Choose a whole-number target and monthly deadline.".to_owned()));
+            self.tell(Err(
+                "Choose a whole-number target and monthly deadline.".to_owned()
+            ));
             return;
         };
         let result = self.city.start_custom_challenge(metric, target, months);

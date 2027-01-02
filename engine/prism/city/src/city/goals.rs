@@ -105,7 +105,8 @@ impl City {
         target: u32,
         months: u32,
     ) -> Result<(), ChallengeRefusal> {
-        self.goals.start_custom_challenge(metric, target, months, self.tick)
+        self.goals
+            .start_custom_challenge(metric, target, months, self.tick)
     }
 
     pub(super) fn do_clear_custom_challenge(&mut self) -> Result<(), ChallengeRefusal> {
