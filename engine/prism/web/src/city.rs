@@ -250,6 +250,10 @@ impl App {
             &family_doctors::referral_status(&self.city),
         );
         page::write("[data-community-status]", &community::status(&self.city));
+        page::refresh_html(
+            "[data-community-area-controls]",
+            &community::area_controls(&self.city),
+        );
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write("[data-medicines-status]", &medicines::status(&self.city));
         page::write(
@@ -661,6 +665,36 @@ impl App {
                         self.edited();
                         self.show_panel();
                     }
+                    page::focus(selector);
+                }
+            }
+            "apply-community-area" => {
+                let selector = "[data-testid=community-area]";
+                if let Some(field) = page::find::<Element>(selector) {
+                    let text = page::value_of(&field);
+                    let parsed = if text.is_empty() {
+                        Ok(None)
+                    } else {
+                        text.parse::<u32>()
+                            .map(Some)
+                            .map_err(|_| "Choose an existing painted policy area.".to_owned())
+                    };
+                    let result = parsed.and_then(|area| self.city.choose_community_area(area));
+                    let changed = result.is_ok();
+                    self.tell(
+                        result.map(|()| "Neighborhood association scope updated.".to_owned()),
+                    );
+                    if changed {
+                        self.edited();
+                        self.show_panel();
+                    }
+                    let current = self
+                        .city
+                        .community()
+                        .area()
+                        .map(|area| area.to_string())
+                        .unwrap_or_default();
+                    page::set_value(selector, &current);
                     page::focus(selector);
                 }
             }
