@@ -396,6 +396,7 @@ edits! {
     SupportOnly support_only do_support_only(families: Families) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();
     SupportGroups support_groups do_support_groups(support: Support) -> ();
+    ChooseCommunityArea choose_community_area do_choose_community_area(area: Option<u32>) -> Result<(), String>;
     TalkWithProtesters talk_with_protesters do_talk_with_protesters() -> Result<March, ProtestRefusal>;
     TaxEmissions tax_emissions do_tax_emissions(rate: EmissionRate) -> ();
     TearDown tear_down do_tear_down(cell: usize) -> Result<Cleared, ClearRefusal>;
