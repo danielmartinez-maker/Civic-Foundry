@@ -36,6 +36,8 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 [Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved.
 
+[Domestic price lock](ECO06_DOMESTIC_PRICE_LOCK.md) optionally saves format-2 `economyDomain.markets.domesticPriceLock` as true and `economyDomain.freightVehicles.vehicles[].shipment.lockedIndex` for a local firm-to-firm shipment. A missing policy is off; missing index means live price at delivery. Locked indices must be finite and in [0.7, 1.4] and are invalid on gateway loads. Disabling the policy does not remove existing in-flight locks. Nondefault policy or any lock in earlier formats is refused. No format bump.
+
 ## When the save format may go up
 
 The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
@@ -519,7 +521,7 @@ Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, resid
 
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
-The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. It persists nothing and makes no reservations.
+The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. The optional Inspector arrival disclosure also reads the current freight route, progress, receiving window and obstruction/junction state on demand. It persists nothing and makes no reservations.
 
 Freight requires a bijection between dispatched orders and vehicles carrying shipments: the order assignment, destination, commodity and quantity must agree; exports must use their named exporter. Each live shipment must have exactly one matching cargo token. Historical delivered or cancelled orders need no truck. A contradictory import is refused instead of silently reconstructing or orphaning cargo. No new fields or save format are required.
 

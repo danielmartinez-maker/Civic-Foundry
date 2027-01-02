@@ -33,6 +33,8 @@ pub struct Shipment {
     pub ends: [usize; 2],
     pub created_tick: u64,
     pub cost: f64,
+    /// The local market index at dispatch, when the forward-only lock was enabled.
+    pub locked_index: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,6 +279,49 @@ impl Truck {
         network.way_through([cells[0], cells[1]])
     }
 
+    /// Optimistic travel time along the current route, assuming free-flow movement.
+    /// A held, blocked or potentially unloading vehicle has no useful road bound.
+    pub(crate) fn optimistic_road_ticks(
+        &self,
+        network: &Network,
+        junctions: &Junctions,
+        effects: &[crate::obstructions::Effect],
+    ) -> Option<u64> {
+        if junctions.holds(&truck_id(self.number)) {
+            return None;
+        }
+        let cells = self.route.get(self.step..)?;
+        if cells.len() < 2 || cells.last() != Some(&self.shipment.ends[1]) {
+            return None;
+        }
+        let mut total = 0_u64;
+        for (index, pair) in cells.windows(2).enumerate() {
+            let way = network.way_through([pair[0], pair[1]])?;
+            let effect = effects.get(way)?;
+            if effect.is_closed() || effect.has_no_lanes || (index > 0 && junctions.is_full(way)) {
+                return None;
+            }
+            // drive increments progress by one and discards it at each new edge.
+            let free = network.road_kind(way).free_flow_ticks();
+            if !free.is_finite() || free <= 0.0 {
+                return None;
+            }
+            let ticks = ((free - 1e-9).ceil() as u64).max(1);
+            let remaining = if index == 0 {
+                // Past free-flow movement, a final bay or other hold cannot be
+                // distinguished from congestion just from the saved progress.
+                if self.progress >= ticks {
+                    return None;
+                }
+                ticks - self.progress
+            } else {
+                ticks
+            };
+            total = total.checked_add(remaining)?;
+        }
+        Some(total)
+    }
+
     /// Drives for a tick. Once it is done, returns how late it is, or `None` if it
     /// is lost.
     fn drive(
@@ -405,7 +450,13 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
     let is_amount = |amount: f64| amount.is_finite() && amount >= 0.0;
     let is_valid = is_on_route
         && amounts.into_iter().all(is_amount)
-        && saved.edge_progress_ticks <= MAX_SAFE_INTEGER as u64;
+        && saved.edge_progress_ticks <= MAX_SAFE_INTEGER as u64
+        && shipment.locked_index.is_none_or(|index| {
+            let [low, high] = super::markets::PRICES;
+            (low..=high).contains(&index)
+                && shipment.origin_kind == prism_domain::economy::PartnerKind::Firm
+                && shipment.destination_kind == prism_domain::economy::PartnerKind::Firm
+        });
     let partner = |kind, id| load_partner(kind, id, grid);
     is_valid.then_some(Truck {
         number: TruckNumber::read(&saved.id)?,
@@ -423,6 +474,7 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
             ],
             created_tick: shipment.created_tick,
             cost: shipment.generalized_cost,
+            locked_index: shipment.locked_index,
         },
         route,
         step,
@@ -458,6 +510,7 @@ fn save_truck(truck: &Truck, network: &Network) -> SavedTruck {
             destination_node_id,
             created_tick: shipment.created_tick,
             generalized_cost: shipment.cost,
+            locked_index: shipment.locked_index,
         },
         route_edge_ids: network.edge_names(&truck.route),
         current_edge_index: truck.step,
@@ -502,6 +555,7 @@ mod tests {
             ends: [3, 1],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(shipment, vec![3, 4, 1], 20.0, 0);
         (network, trucks)
@@ -522,6 +576,52 @@ mod tests {
         truck.route = vec![3, 4];
         truck.progress = rounded_free + LONGEST_WAIT as u64 - 2;
         (grid, network, trucks)
+    }
+
+    #[test]
+    fn remaining_optimistic_road_ticks_use_actual_progress_and_refuse_waits() {
+        let (network, mut trucks) = crossing();
+        let mut junctions = Junctions::default();
+        let effects = vec![crate::obstructions::Effect::NONE; network.carriageways().len()];
+        let first = network.way_through([3, 4]).unwrap();
+        let second = network.way_through([4, 1]).unwrap();
+        let free = |way| network.road_kind(way).free_flow_ticks().ceil() as u64;
+        let expected = free(first) + free(second);
+        let truck = &mut trucks.list[0];
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            Some(expected)
+        );
+        truck.progress = 1;
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            Some(expected - 1)
+        );
+        junctions.enqueue(
+            [3, 4, 1],
+            Queued {
+                vehicle: truck_id(truck.number),
+                weight: truck.shipment.weight,
+                since: 1,
+                is_emergency: false,
+            },
+        );
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            None
+        );
+        let mut closed = effects.clone();
+        closed[second].open_share = 0.0;
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &Junctions::default(), &closed),
+            None
+        );
+        let (_, bay_network, bay) = at_full_loading_bay();
+        let effects = vec![crate::obstructions::Effect::NONE; bay_network.carriageways().len()];
+        assert_eq!(
+            bay.list()[0].optimistic_road_ticks(&bay_network, &Junctions::default(), &effects),
+            None
+        );
     }
 
     #[test]
@@ -710,6 +810,7 @@ mod receiving_windows {
             ends: [1, 1],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(shipment, vec![], 0.0, 0);
         let mut junctions = Junctions::default();
@@ -777,6 +878,7 @@ mod receiving_windows {
             ends: [1, 0],
             created_tick: 0,
             cost: 0.0,
+            locked_index: None,
         };
         trucks.send(s, vec![1, 0], 1.0, 0);
         let costs = vec![1.0; network.carriageways().len()];

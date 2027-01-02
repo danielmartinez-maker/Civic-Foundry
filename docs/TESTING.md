@@ -81,7 +81,9 @@ Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capa
 
 Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload.
 
-For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
+Domestic freight price lock: `cargo test -p prism-city --lib domestic_price_lock` exercises real dispatch and delivery at changed indices, identical firm cost/revenue, return/retry, and invalid saved indices. `python tests/smoke/rust_domestic_price_lock_smoke.py` checks actual dispatched cargo, policy edit/undo, save/reload and continuation in both viewports.
+
+For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery and read-only arrival forecast/reload in the browser at desktop and compact sizes. The native `remaining_optimistic_road_ticks_use_actual_progress_and_refuse_waits` test exercises actual truck progress and queued, closed and dock-wait routes. See [input stock outlook](LOG05_INPUT_STOCK.md). The combined `rust_locked_input_forecast_smoke.py` checks an actual locked domestic cargo in the dispatched-input forecast, snapshot nonmutation and exact reload.
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
@@ -242,3 +244,7 @@ BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_con
 HLT-05: `cargo test -p prism-city --lib counseling_desk` covers bounded actual capacity, invalid identities, unstaffed suspension and exact save continuation. The portable play smoke checks both desktop viewport sizes.
 
 TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and `rust_through_turn_smoke.py` (both viewports) exercise directionality, unchanged in-flight plans, invalid saves, demolition, undo and reload.
+
+### Gateway commuting shed
+
+`cargo test -p prism-city gateway_sweeps_match_legal_directed_routes_and_limits` and `cargo test -p prism-city regional_shed_is_gateway_specific_and_read_only` exercise the route oracle and city sample. `tests/smoke/rust_regional_shed_smoke.py` checks connected, cut-off and opposite gateways in the actual game at both standard sizes; also invoked by portable play acceptance. The native `gateway_shed_obeys_directional_through_bans_on_a_single_corridor` and `rust_regional_through_cross_smoke.py` exercise actual directional disconnection and restoration without changing road geometry or resident records.

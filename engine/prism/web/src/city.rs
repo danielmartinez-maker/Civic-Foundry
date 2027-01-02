@@ -665,7 +665,7 @@ impl App {
                 }
             }
             "road-access-audit" => {
-                let html = budget::road_access(&self.city);
+                let html = budget::road_access_with_shed(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
             }
             "sample-area-opinion" => {

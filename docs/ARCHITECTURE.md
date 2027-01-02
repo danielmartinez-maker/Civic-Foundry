@@ -99,12 +99,14 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
-| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
+| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook and arrival bound](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
 | Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
 | What everyone has in the bank and owes it, and what loans cost firms | nobody: `City::banks` adds it up from the accounts of others, and `city/src/economy/banks.rs` follows from `SectorBooks` | [Banks](FIN01_BANKS.md) |
 | What the city spends on renewals by itself each month | `RenewalBudget`; prices and conditions stay with `Services`, and `Treasury` pays | [Budget for renewals](CIV02_RENEWAL_BUDGET.md) |
 | How worn parks are | `Parks`; `ParkAccess` counts the visitors, and `Treasury` pays | [Parks that wear](PUB01_PARK_WEAR.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
+
+[Domestic price locks](ECO06_DOMESTIC_PRICE_LOCK.md) use Markets for the policy and its existing bounded local index, with one optional snapshot on the actual Shipment. Economy still settles once through the existing matched seller revenue and buyer input cost. No new price source, cash owner or stock.
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
@@ -355,3 +357,7 @@ affects future arrivals only. When all lines are off, the original movement
 and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).
 
 Commissioning holds belong to Buildings, never Property financing; the existing physical opening cache excludes held lots.
+
+### Regional commuting shed
+
+`City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).

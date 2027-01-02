@@ -370,6 +370,7 @@ edits! {
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     StartConstructionClosure start_construction_closure do_start_construction_closure(cells: [usize; 2], duration: f64) -> Result<(), WorksRefusal>;
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
+    SetDomesticPriceLock set_domestic_price_lock do_set_domestic_price_lock(enabled: bool) -> ();
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
     SetDispatchOrdering set_dispatch_ordering do_set_dispatch_ordering(ordering: DispatchOrdering) -> ();

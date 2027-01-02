@@ -107,6 +107,7 @@ fn kept(name: &str) -> Option<String> {
 
 /// Keyboard preferences belong to this browser profile, never a saved city.
 const BINDINGS: &str = "civic-foundry-keybindings-v1";
+const BINDING_LANGUAGE: &str = "civic-foundry-binding-language";
 
 pub fn bindings() -> prism_game::keys::bindings::Bindings {
     kept(BINDINGS)
@@ -194,6 +195,14 @@ pub fn keep_colors(colors: Colors) {
             Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
     }
+}
+
+pub fn binding_language() -> crate::tutorial_language::Language {
+    crate::tutorial_language::Language::from_id(kept(BINDING_LANGUAGE).as_deref().unwrap_or(""))
+}
+
+pub fn keep_binding_language(language: crate::tutorial_language::Language) {
+    keep_choice(BINDING_LANGUAGE, language.id());
 }
 
 pub fn tutorial_language() -> crate::tutorial_language::Language {

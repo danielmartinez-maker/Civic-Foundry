@@ -41,6 +41,7 @@ pub struct Markets {
     pub wages: BySkill,
     /// What came from the region this month, less what went there.
     pub(crate) bought: ByGood,
+    pub(super) domestic_price_lock: bool,
 }
 
 impl Default for Markets {
@@ -50,6 +51,7 @@ impl Default for Markets {
             region: [1.0; GOODS],
             wages: [1.0; SKILLS],
             bought: [0.0; GOODS],
+            domestic_price_lock: false,
         }
     }
 }
@@ -77,6 +79,7 @@ impl Markets {
             region,
             wages,
             bought,
+            domestic_price_lock,
         } = saved;
         // Older cities and those without mods only have the goods of the game.
         let padded = |values: Vec<f64>, usual: f64| {
@@ -100,6 +103,7 @@ impl Markets {
                 region,
                 wages,
                 bought,
+                domestic_price_lock,
             })
             .ok_or(Invalid("markets"))
     }
@@ -116,6 +120,7 @@ impl Markets {
             region: list(self.region, 1.0),
             wages: self.wages,
             bought: list(self.bought, 0.0),
+            domestic_price_lock: self.domestic_price_lock,
         })
     }
 
@@ -228,6 +233,7 @@ mod tests {
             region: vec![0.9; 3],
             wages: [1.2; 3],
             bought: vec![5.0, -3.0, 0.0],
+            domestic_price_lock: false,
         };
         let markets = Markets::load(Some(good.clone())).unwrap();
         assert_eq!(markets.saved(), Some(good.clone()));

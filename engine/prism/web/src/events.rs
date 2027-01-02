@@ -329,6 +329,12 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {
         app.inspect_service_reach(button);
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
+        if let Some(gateway) = get("data-commuting-gate").and_then(|it| it.parse().ok()) {
+            let html = prism_game::panels::budget::commuting_shed(&app.city, gateway);
+            page::write_html("[data-commuting-shed-result]", &html);
+            page::focus("[data-commuting-heading]");
+            return;
+        }
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
             app.look_at((x, y), true);
@@ -355,6 +361,10 @@ fn change(app: &mut App, control: &Element) {
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if list.id() == "binding-language" {
+            app.choose_binding_language(&list.value());
+            return;
+        }
         if list.id() == "binding-action" {
             app.show_current_binding();
             return;

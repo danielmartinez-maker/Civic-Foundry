@@ -69,6 +69,7 @@ pub struct App {
     pub sound: Sound,
     pub reading: Reading,
     pub bindings: prism_game::keys::bindings::Bindings,
+    pub binding_language: crate::tutorial_language::Language,
     /// How often the map was drawn.
     pub frames: u64,
     /// The tick and the edit after which the page last read the city.
@@ -173,6 +174,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         ),
         reading: Reading::kept(),
         bindings: storage::bindings(),
+        binding_language: storage::binding_language(),
         frames: 0,
         read_at: None,
         readings: 0,

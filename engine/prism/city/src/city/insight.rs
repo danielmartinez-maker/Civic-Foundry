@@ -698,3 +698,122 @@ impl City {
         })
     }
 }
+
+/// Mutually reachable local residents and open job capacity, not actual
+/// commuting trips. Four disjoint bands include all local assets exactly once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShedBand {
+    pub residents: f64,
+    pub job_capacity: f64,
+}
+
+/// One gateway's prospective road catchment, with no saved state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommutingShed {
+    pub gateway: usize,
+    pub bands: [ShedBand; 4],
+}
+
+const SHED_MINUTES: [f64; 3] = [5.0, 15.0, 30.0];
+
+impl City {
+    /// Only actual gateway road cells, in a stable order.
+    pub fn commuting_gateways(&self) -> Vec<usize> {
+        let grid = self.world.terrain().grid;
+        let mut gates: Vec<_> = self
+            .economy
+            .gateways()
+            .map(|(place, _)| place.cell(grid.width))
+            .filter(|&cell| self.network.junction_at(cell).is_some())
+            .collect();
+        gates.sort_unstable();
+        gates.dedup();
+        gates
+    }
+
+    /// Finite, mutually legal private-car travel to and from this gateway.
+    /// Costs are a static snapshot of current carriageway costs and legal turns.
+    pub fn commuting_shed(&self, gateway: usize) -> Option<CommutingShed> {
+        if !self.commuting_gateways().contains(&gateway) {
+            return None;
+        }
+        let gate = self.network.junction_at(gateway)?;
+        let costs = self.car_costs();
+        let thresholds = SHED_MINUTES.map(|minutes| minutes * crate::junctions::TICKS_PER_MINUTE);
+        let outbound = self
+            .network
+            .gateway_reach(gate, &costs, thresholds[2], false);
+        let inbound = self
+            .network
+            .gateway_reach(gate, &costs, thresholds[2], true);
+        let streets = self.streets();
+        let band = |cell| {
+            let cost = streets
+                .doors(cell)
+                .into_iter()
+                .map(|door| outbound[door].max(inbound[door]))
+                .fold(f64::INFINITY, f64::min);
+            thresholds
+                .iter()
+                .position(|&threshold| cost <= threshold)
+                .unwrap_or(3)
+        };
+        let mut result = CommutingShed {
+            gateway,
+            bands: [ShedBand::default(); 4],
+        };
+        for (cell, count) in self.residents_by_cell() {
+            result.bands[band(cell)].residents += count;
+        }
+        for firm in self.economy.firms().filter(|firm| firm.is_open()) {
+            result.bands[band(firm.cell)].job_capacity += f64::from(firm.job_capacity);
+        }
+        Some(result)
+    }
+}
+
+#[cfg(test)]
+mod regional_shed_tests {
+    use super::*;
+
+    #[test]
+    fn regional_shed_is_gateway_specific_and_read_only() {
+        let city = City::starter().ok().expect("starter city");
+        let width = city.world.terrain().grid.width;
+        let gate = city
+            .economy
+            .gateways()
+            .next()
+            .expect("starter gateway")
+            .0
+            .cell(width);
+        let before = serde_json::to_vec(&city.saved()).expect("valid save");
+        let report = city.commuting_shed(gate).expect("live gateway");
+        assert_eq!(report.gateway, gate);
+        assert_eq!(
+            report.bands.iter().map(|band| band.residents).sum::<f64>(),
+            city.residents_by_cell()
+                .iter()
+                .map(|(_, count)| count)
+                .sum::<f64>(),
+        );
+        assert_eq!(
+            report
+                .bands
+                .iter()
+                .map(|band| band.job_capacity)
+                .sum::<f64>(),
+            city.economy
+                .firms()
+                .filter(|firm| firm.is_open())
+                .map(|firm| f64::from(firm.job_capacity))
+                .sum::<f64>(),
+        );
+        assert!(city.commuting_shed(usize::MAX).is_none());
+        assert_eq!(report, city.commuting_shed(gate).expect("repeat sample"));
+        assert_eq!(
+            before,
+            serde_json::to_vec(&city.saved()).expect("same save")
+        );
+    }
+}

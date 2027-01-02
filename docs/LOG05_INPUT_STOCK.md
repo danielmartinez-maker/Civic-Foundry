@@ -13,6 +13,10 @@ The outcome is conditional: if all dispatched cargo arrives before any more stoc
 
 This is an on-demand read of the existing active order index in stable order. It does not scan order history, copy the inventory ledger, run a route search, or change a tick or save. Regional price shocks, supplier selection and freight receiving rules retain their existing owners.
 
+## Remaining road travel
+
+Open Input arrival forecast on a firm with an input target. The report is a snapshot of actual dispatched orders matched uniquely to their live cargo trucks. It sums those with usable bounds separately from unknown units. The minimum and maximum are remaining free-flow driving ticks on those trucks' existing routes, not delivered dates. The underlying trucks move one tick at a time and begin each edge at zero progress; the estimate subtracts only progress on the current edge. Junction holds, closed or missing edges, full downstream lanes, closed receiving windows, and trucks already past free-flow progress are unknown. Future traffic, queues, route changes, receiving delays and consumption are not forecast. Close and reopen to refresh. No pending orders are counted and no data is persisted.
+
 ## Regression record
 
 The game records five hashes at each of 490 checkpoints across 21 played cities. Only the Inspector hash moved, in 100 checkpoints across 12 cities. The first change in fixture order is Living City at tick 180. Removing the 170 occurrences of the three new outlook lines from the captured cell text reproduces every pre-feature Inspector hash. All save, panel, overlay and picture hashes match without any filtering.

@@ -44,7 +44,7 @@ From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate 
 
 Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
 
-Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use.
+Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use. Open Input arrival forecast for a current optimistic road-travel bound on dispatched inputs, with unknown shipments identified separately.
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
@@ -451,6 +451,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 
 **Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
 
+**Domestic freight pricing:** Choose between the live local index at delivery or locking the local index when new firm-to-firm freight leaves. See [Domestic price lock](docs/ECO06_DOMESTIC_PRICE_LOCK.md).
+
 ## Street directory
 
 Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.
@@ -470,3 +472,7 @@ the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_MET
 Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
 
 Inspect a road to restrict directional straight private-car movements as well as left turns. Restrictions affect new routes only; [turn policy](docs/TRN02_TURN_RESTRICTIONS.md).
+
+### Regional commuting access
+
+The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
