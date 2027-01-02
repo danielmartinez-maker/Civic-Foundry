@@ -15,8 +15,8 @@ use crate::households::{
     Households, KINDS, MONTH, MOST_MONEY, STUDYING_SHARE, first_savings, habits,
 };
 use crate::people::{
-    Age, BIRTH, EDUCATION, Education, Event, HEALTH, Household, Members, Person, Place, STUDIES,
-    TICKS_PER_YEAR, draw, happens, luck,
+    Age, BIRTH, EDUCATION, Education, Event, HEALTH, HIGH_SCHOOL, Household, Members, Person,
+    Place, STUDIES, TICKS_PER_YEAR, draw, happens, luck,
 };
 
 // Each of these is the chance that it happens to a household or person in a year.
@@ -209,6 +209,7 @@ impl Households {
                 studies: age == Age::Youth && draw(self.seed, number, STUDIES) < STUDYING_SHARE,
                 job: None,
                 since: tick,
+                preparation: None,
             });
         }
         members
@@ -273,6 +274,17 @@ impl Households {
         schooling: impl Fn(Option<Home>) -> f64,
         around: impl Fn(Home) -> Surroundings,
     ) -> BTreeMap<Option<usize>, u32> {
+        self.live_month_with_preparation(tick, room, schooling, around, None)
+    }
+
+    pub(crate) fn live_month_with_preparation(
+        &mut self,
+        tick: u64,
+        room: impl Fn(Address, Tenure) -> f64,
+        schooling: impl Fn(Option<Home>) -> f64,
+        around: impl Fn(Home) -> Surroundings,
+        preparation: Option<&BTreeMap<usize, u16>>,
+    ) -> BTreeMap<Option<usize>, u32> {
         // Months of cities from older saves can be longer or shorter.
         let (before, today) = (self.today(), tick as i64);
         self.last_month_tick = today;
@@ -287,8 +299,27 @@ impl Households {
         for household in self.change_all() {
             let surroundings = household.home().map(&around);
             let schooling = schooling(household.home());
+            let credit = preparation.map(|by_home| {
+                household
+                    .home()
+                    .and_then(|home| by_home.get(&home.address.cell))
+                    .copied()
+                    .unwrap_or(0)
+            });
             for person in household.members.iter_mut() {
-                grow_older(person, seed, before, tick, schooling, &mut events);
+                let learned = if let Some(credit) = credit
+                    && HIGH_SCHOOL.contains(&person.years(before))
+                {
+                    let value = person.preparation.get_or_insert_default();
+                    value.credit(credit);
+                    value.share()
+                } else {
+                    schooling
+                };
+                grow_older(person, seed, before, tick, learned, &mut events);
+                if person.preparation.is_some() && !HIGH_SCHOOL.contains(&person.years(today)) {
+                    person.preparation = None;
+                }
                 follow_health(person, seed, tick, surroundings);
             }
             let before = household.members.len();
@@ -977,6 +1008,36 @@ mod tests {
         };
         let (near, far) = (finished(true), finished(false));
         assert!(near > far + 0.2, "{near} {far}");
+    }
+
+    #[test]
+    fn measured_preparation_changes_the_existing_school_graduation() {
+        let mut high = town(6_000);
+        let mut low = high.clone();
+        let credits = (0..50).map(|cell| (cell, 1000)).collect();
+        let none = BTreeMap::new();
+        for month in 1..=12 {
+            high.live_month_with_preparation(
+                50 * month,
+                |_, _| 0.0,
+                |_| 0.5,
+                |_| GOOD,
+                Some(&credits),
+            );
+            low.live_month_with_preparation(50 * month, |_, _| 0.0, |_| 0.5, |_| GOOD, Some(&none));
+        }
+        let count = |households: &Households| {
+            let today = households.today();
+            let people = households.all().flat_map(|it| it.members.iter());
+            let grown: Vec<_> = people.filter(|it| it.years(today) == 18).collect();
+            assert!(grown.len() > 20);
+            assert!(grown.iter().all(|it| it.preparation.is_none()));
+            grown
+                .iter()
+                .filter(|it| it.education != Education::Basic)
+                .count()
+        };
+        assert!(count(&high) > count(&low) + 10);
     }
 
     #[test]
