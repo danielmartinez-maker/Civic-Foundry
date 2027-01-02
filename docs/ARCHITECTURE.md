@@ -9,7 +9,7 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
-Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md). Automatic backup rotation belongs to `web/src/slots.rs`: two fixed history keys in the same IndexedDB city/metadata transaction, off by default. It copies actual stored bytes and never changes city state or the save schema; see [Save slots](GAM01_SAVE_SLOTS.md).
 
 `City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
 

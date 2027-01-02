@@ -4,7 +4,9 @@ The menu has a list "Saved cities" with five slots and the last autosave. Each s
 
 **Nothing is lost by accident.** Saving to a slot with a city and deleting one ask first, focus “Keep it,” and ignore repeated keyboard activation. Loading does not ask, as with the button Load, and replaces what was not saved. If a slot is damaged, the game says so and the city on the map stays.
 
-**Autosave.** After five minutes, the game keeps the city by itself, if a tick passed or the player changed something since the last successful autosave. A rejected action does not count. A failed write retries at the next interval even if the city remains paused. It has a place of its own and never touches a slot. There is only one, so a new city replaces the autosave of the one before after its first five minutes. It is not made when the page closes: up to five minutes of play can be lost. In a browser on the test machine, it made one frame about 20 ms long in the populated town.
+**Autosave.** After five minutes, the game keeps the city by itself, if a tick passed or the player changed something since the last successful autosave. A rejected action does not count. A failed write retries at the next interval even if the city remains paused. It has a place of its own and never touches a slot. The latest autosave always holds one city, so a new city replaces that copy after its first five minutes. Players can opt in below Saved cities to keep two previous autosaves. It is not made when the page closes: up to five minutes of play can be lost. In a browser on the test machine, it made one frame about 20 ms long in the populated town.
+
+**Previous autosaves.** Toggle “Keep two previous autosaves” in Saved cities (off by default). Each successful automatic save retains the exact previous compressed or plain bytes and its date/tick metadata, shifting the older copy into the second position. At most two historical snapshots remain, even across cities and browser sessions. This uses extra local storage; if a rotated write fails, the entire transaction rolls back and the latest and previous copies remain, with the usual warning and retry. Turning retention off stops rotation and keeps any previous copies; clearing them requires a separate explicit confirmation. Named slots and the top-bar quicksave are not altered. Select a historical row to download its exact bytes, or confirm Load to discard unsaved live progress and recover that snapshot. The chooser refuses changed historical metadata instead of opening a stale selection. These are local browser backups, not archival protection against clearing site data. Export cities you want to keep elsewhere.
 
 **Save and Load** in the top bar work as before and have a place of their own. They do not show in the list. Save (including Ctrl/Cmd+S and named-slot saves) is unavailable until the player starts or loads a city. If several loads are pending, only the newest load can replace the live city.
 
@@ -16,4 +18,4 @@ The menu has a list "Saved cities" with five slots and the last autosave. Each s
 
 **Files.** Each city in a slot has a button that downloads it. See [Saves as files](GAM01_SAVE_FILES.md).
 
-**Not there yet.** Names for slots, saves in a cloud, several autosaves, and scenarios.
+**Not there yet.** Names for slots, saves in a cloud, and scenarios.
