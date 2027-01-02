@@ -3010,8 +3010,12 @@ mod supplier_index_tests {
             let cell = economy.firms[number].cell;
             assert_eq!(economy.firms[number].trade().consumes.commodity, good);
             let source = FirmNumber::new(1);
-            let mut producer =
-                Firm::forming(source, economy.firms[source].cell, FirmKind::LightManufacturing, 0);
+            let mut producer = Firm::forming(
+                source,
+                economy.firms[source].cell,
+                FirmKind::LightManufacturing,
+                0,
+            );
             producer.status = FirmStatus::Operating;
             producer.account = Some(Account::open(producer.sector(), producer.job_capacity));
             producer.stocks.prepare(producer.trade());
