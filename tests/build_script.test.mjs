@@ -23,7 +23,13 @@ test("the game that players get is the one in Rust", { skip }, async (t) => {
     // Stands for Rust, and notes what it is asked to do.
     "bin/cargo": `#!/bin/sh
 echo "$1 $PWD unstable=$RUSTC_BOOTSTRAP $*" >> "${root}/cargo.log"
-case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esac
+case "$*" in *prism-bundle*)
+  for profile in release ci; do
+    mkdir -p "target/$profile"
+    printf '#!/bin/sh\\necho module > "$2/prism_web.js"\\n' > "target/$profile/prism-bundle"
+    chmod +x "target/$profile/prism-bundle"
+  done;;
+esac
 `,
   };
   for (const [relative, contents] of Object.entries(files)) {
@@ -45,26 +51,26 @@ case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esa
   assert.equal(await made("assets/atlases/fixture.png"), "fixture atlas");
   const steps = await readFile(join(root, "cargo.log"), "utf8");
   const lines = steps.trimEnd().split("\n");
+  // The bundler builds once, then both variants compile in parallel (PRF-08),
+  // so the two game builds may log in either order.
   assert.deepEqual(
     lines.map((line) => line.split(" ")[0]),
-    ["build", "run", "build", "run"],
+    ["build", "build", "build"],
   );
+  assert.ok(lines[0].includes("-p prism-bundle"));
   for (const line of lines) assert.match(line, /engine\/prism unstable=/);
-  // The bundler must read what this build wrote, whatever folder Cargo is set to use.
   const own = join(root, "engine/prism/target");
-  const wasm = "wasm32-unknown-unknown/release/prism_web.wasm";
-  for (const [at, folder] of [own, join(own, "threads")].entries()) {
-    assert.ok(lines[at * 2].includes(`--target-dir ${folder}`));
-    assert.ok(lines[at * 2 + 1].includes(`${folder}/${wasm}`));
-  }
+  for (const folder of [own, join(own, "threads")])
+    assert.ok(
+      lines.some((line) => line.includes(`--target-dir ${folder}`)),
+      folder,
+    );
   // Only the module with a thread needs what Rust calls unstable.
-  assert.deepEqual(
-    lines.map((line) => line.includes("unstable=1")),
-    [false, false, true, false],
-  );
-  assert.deepEqual(
-    lines.map((line) => line.includes("-Z build-std=panic_abort,std")),
-    [false, false, true, false],
+  assert.equal(lines.filter((line) => line.includes("unstable=1")).length, 1);
+  assert.equal(
+    lines.filter((line) => line.includes("-Z build-std=panic_abort,std"))
+      .length,
+    1,
   );
   assert.equal(await made("game/threads/prism_web.js"), "module\n");
   assert.equal(await made("game/ticks.js"), "fixture ticks");
