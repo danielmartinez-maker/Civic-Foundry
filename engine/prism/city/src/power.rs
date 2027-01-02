@@ -57,6 +57,8 @@ pub enum StationStatus {
     Deferred,
     /// Not beside a road.
     Disconnected,
+    /// The primary switch leaves no usable feeder of this station.
+    PrimaryIsolated,
     /// Broken down.
     Broken,
 }
@@ -107,7 +109,7 @@ pub fn rate(
     let mut power = Network::new(groups);
     let mut water = Network::new(groups);
     for (station, row) in &stations {
-        if let Some(&group) = groups.beside(station.cell).first() {
+        if let Some(&group) = active_feeders(station, groups).first() {
             power.capacity[group] += row.capacity;
             if station.source.is_clean() {
                 power.clean[group] += row.capacity - row.battery;
@@ -138,7 +140,7 @@ pub fn rate(
     // Otherwise two generators can share home demand, overfill one with exports,
     // and silently lose the overflow when its utilization is clamped to 100%.
     for (station, row) in &stations {
-        if let Some(&group) = groups.beside(station.cell).first() {
+        if let Some(&group) = active_feeders(station, groups).first() {
             let is_clean = station.source.is_clean();
             for (all, sent) in power.exported[group].iter_mut().zip(row.sent(is_clean)) {
                 *all += sent;
@@ -166,7 +168,7 @@ pub fn rate(
     power.deliver(&loads, &carried.shares, &carried.lost);
 
     for (station, row) in &mut stations {
-        if let Some(&group) = groups.beside(station.cell).first() {
+        if let Some(&group) = active_feeders(station, groups).first() {
             power.use_station(group, row, station.source.is_clean());
         }
     }
@@ -208,6 +210,20 @@ pub fn rate(
     }
 }
 
+/// Available road groups for this station alone; physical topology never changes.
+/// The existing alternate switch still governs exports when the primary is connected.
+fn active_feeders(station: &Utility, groups: &RoadGroups) -> Vec<usize> {
+    let mut beside = groups.beside(station.cell);
+    if station.is_primary_isolated {
+        if station.is_isolated {
+            beside.clear();
+        } else if !beside.is_empty() {
+            beside.remove(0);
+        }
+    }
+    beside
+}
+
 /// Works out which station is out for maintenance. There is one at most.
 fn maintain<'a>(
     stations: &[&'a Utility],
@@ -217,7 +233,7 @@ fn maintain<'a>(
 ) -> Vec<(&'a Utility, Station)> {
     let placed: Vec<_> = stations
         .iter()
-        .map(|station| (*station, groups.beside(station.cell)))
+        .map(|station| (*station, active_feeders(station, groups)))
         .collect();
     let mut is_one_out = false;
     placed
@@ -237,7 +253,9 @@ fn maintain<'a>(
                         || beside.len() == 1
                         || !other.is_isolated && beside.iter().all(|group| others.contains(group)))
             };
-            let status = if beside.is_empty() {
+            let status = if beside.is_empty() && station.is_primary_isolated {
+                StationStatus::PrimaryIsolated
+            } else if beside.is_empty() {
                 StationStatus::Disconnected
             } else if station.health.is_broken() {
                 StationStatus::Broken
@@ -296,7 +314,7 @@ fn share_spare_power(
         .map(|(has, needs)| hundredths(needs - has))
         .collect();
     for (station, row) in stations {
-        let beside = groups.beside(station.cell);
+        let beside = active_feeders(station, groups);
         let Some((&home, others)) = beside.split_first() else {
             continue;
         };
@@ -321,7 +339,7 @@ fn share_spare_power(
 fn feeds(stations: &[(&Utility, Station)], groups: &RoadGroups) -> Vec<Feed> {
     let mut feeds = Vec::new();
     for (station, row) in stations {
-        let beside = groups.beside(station.cell);
+        let beside = active_feeders(station, groups);
         let Some((&home, others)) = beside.split_first() else {
             continue;
         };
@@ -350,7 +368,7 @@ fn charge(stations: &mut [(&Utility, Station)], groups: &RoadGroups, count: usiz
         let battery = station.battery.filter(|_| is_on);
         battery.map_or(0.0, batteries::input)
     };
-    let home = |station: &Utility| groups.beside(station.cell).first().copied();
+    let home = |station: &Utility| active_feeders(station, groups).first().copied();
     for (station, row) in stations.iter() {
         if let Some(group) = home(station) {
             surplus[group] += row.surplus;
