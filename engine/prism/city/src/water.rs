@@ -735,4 +735,53 @@ mod tests {
             "fixture must have a genuinely shared nonempty source"
         );
     }
+    #[test]
+    fn drought_source_reserve_leaves_ordinary_and_deep_wells_unchanged() {
+        use prism_domain::world::{raster::TerrainRaster, types::SurfaceWaterClass};
+        let terrain = TerrainRaster {
+            seed: 42,
+            width: 24,
+            height: 16,
+            meters_per_cell: 30.0,
+            elevation: vec![100.0; 24 * 16],
+            water: vec![SurfaceWaterClass::None; 24 * 16],
+        };
+        let world = World::import(&terrain).unwrap();
+        let mut city = crate::city::City::found_on_import(&terrain).unwrap();
+        let grid = world.terrain().grid;
+        let source = Sources::of(&world, 1.0);
+        let site = (3..13)
+            .flat_map(|y| (3..21).map(move |x| (x, y)))
+            .find(|&(x, y)| source.best_near(y * grid.width + x).is_none())
+            .expect("flat waterless raster has a site without a mapped intake");
+        let (x, y) = (site.0 as f64, site.1 as f64);
+        city.build_road(&[(x - 1.0, y - 1.0), (x + 1.0, y - 1.0)], RoadKind::Local)
+            .unwrap();
+        city.place_utility(UtilityKind::Water, x, y).unwrap();
+        let groups = RoadGroups::build(city.roads(), grid);
+        let run = |dryness, reserve, wells| {
+            let sources = Sources::of(&world, dryness)
+                .with_wells(wells)
+                .with_drought_reserve(reserve);
+            plan(
+                city.utilities(),
+                (city.roads(), &groups),
+                &sources,
+                &[],
+                &mut LastFlow::default(),
+            )
+        };
+        for dryness in [0.0, 1.0] {
+            for wells in [0, 60] {
+                let ordinary = run(dryness, false, wells);
+                let protected = run(dryness, true, wells);
+                assert_eq!(ordinary.facilities.len(), 1);
+                let plant = &ordinary.facilities[0];
+                assert!(plant.connected && plant.intake.is_none());
+                assert!(plant.intake_units() > 0);
+                assert_eq!(plant.well_units, wells);
+                assert_eq!(ordinary, protected);
+            }
+        }
+    }
 }
