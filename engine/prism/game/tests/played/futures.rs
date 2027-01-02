@@ -188,6 +188,93 @@ fn read_marks(text: &str) -> BTreeMap<&str, Vec<&str>> {
     marks
 }
 
+/// One report per city, in checkpoint order, even if the actual run ends early.
+fn replay_difference(name: &str, before: &[&str], after: &[String]) -> Option<String> {
+    let at = (0..before.len().max(after.len()))
+        .find(|&at| before.get(at).copied() != after.get(at).map(String::as_str))?;
+    let was = before.get(at).copied();
+    let now = after.get(at).map(String::as_str);
+    let tick = now
+        .or(was)
+        .and_then(|mark| mark.split_whitespace().next())
+        .unwrap_or("unknown");
+    let reason = match (was, now) {
+        (Some(was), Some(now)) => {
+            let was: Vec<_> = was.split_whitespace().collect();
+            let now: Vec<_> = now.split_whitespace().collect();
+            let labels = ["tick", "save", "panels", "cells", "overlays", "picture"];
+            let mut changed: Vec<_> = labels
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| was.get(*at) != now.get(*at))
+                .map(|(_, label)| *label)
+                .collect();
+            if changed.is_empty() || was.len() != labels.len() || now.len() != labels.len() {
+                changed.push("record format");
+            }
+            format!("changed: {}", changed.join(", "))
+        }
+        (Some(_), None) => format!("missing actual checkpoint at tick {tick}"),
+        (None, Some(_)) => format!("unexpected actual checkpoint at tick {tick}"),
+        (None, None) => return None,
+    };
+    Some(format!(
+        "{name}, checkpoint {} (tick {tick})\n  {reason}\n  was {}\n  is  {}",
+        at + 1,
+        was.unwrap_or("nothing"),
+        now.unwrap_or("nothing"),
+    ))
+}
+
+#[test]
+fn replay_diagnostics_name_changed_outputs_and_tick() {
+    let before = ["60 a b c d e", "120 f g h i j"];
+    let after = ["60 a b c d e".to_owned(), "120 F g H i j".to_owned()];
+    let report = replay_difference("starter", &before, &after).expect("changed outputs");
+    assert!(report.contains("starter, checkpoint 2"));
+    assert!(report.contains("tick 120"));
+    assert!(report.contains("changed: save, cells"));
+    assert!(report.contains("was 120 f g h i j"));
+    assert!(report.contains("is  120 F g H i j"));
+    assert!(!report.contains("changed: panels"));
+}
+
+#[test]
+fn replay_diagnostics_detect_missing_and_extra_checkpoints() {
+    let recorded = ["60 a b c d e", "120 f g h i j"];
+    let empty = replay_difference("starter", &recorded, &[]).expect("no checkpoints");
+    assert!(empty.contains("missing actual checkpoint at tick 60"));
+    let actual = ["60 a b c d e".to_owned()];
+    let report = replay_difference("starter", &recorded, &actual).expect("missing checkpoint");
+    assert!(report.contains("checkpoint 2"));
+    assert!(report.contains("missing actual checkpoint at tick 120"));
+    let report = replay_difference("starter", &recorded[..1], &recorded.map(str::to_owned))
+        .expect("extra checkpoint");
+    assert!(report.contains("unexpected actual checkpoint at tick 120"));
+}
+
+#[test]
+fn replay_diagnostics_accept_identical_and_empty_recordings() {
+    assert_eq!(replay_difference("empty", &[], &[]), None);
+    let before = ["60 a b c d e"];
+    assert_eq!(
+        replay_difference("same", &before, &before.map(str::to_owned)),
+        None
+    );
+}
+
+#[test]
+fn replay_diagnostics_show_tick_changes_and_bound_the_report() {
+    let report = replay_difference("city", &["60 a b c d e"], &["120 a b c d e".to_owned()])
+        .expect("tick differs");
+    assert!(report.contains("changed: tick"));
+    let after = vec!["60 A b c d e".to_owned(); 1000];
+    let report = replay_difference("city", &["60 a b c d e"], &after).expect("first difference");
+    assert!(report.contains("checkpoint 1"));
+    assert!(!report.contains("checkpoint 2"));
+    assert!(report.len() < 300);
+}
+
 #[test]
 fn cities_have_the_futures_that_they_had() {
     let texts_in = std::env::var_os("PRISM_TEXTS").map(PathBuf::from);
@@ -234,10 +321,8 @@ fn cities_have_the_futures_that_they_had() {
     for (at, played) in &played {
         let name = games[*at].name.as_str();
         let before = marks.get(name).cloned().unwrap_or_default();
-        let is_other = |(at, mark): &(usize, &String)| before.get(*at) != Some(&mark.as_str());
-        if let Some((at, mark)) = played.marks.iter().enumerate().find(is_other) {
-            let was = before.get(at).unwrap_or(&"nothing");
-            changed.push(format!("{name}\n  was {was}\n  is  {mark}"));
+        if let Some(report) = replay_difference(name, &before, &played.marks) {
+            changed.push(report);
         }
     }
     assert!(

@@ -639,6 +639,9 @@ impl App {
                 let html = budget::road_access(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
             }
+            "sample-area-opinion" => {
+                page::write_html("[data-area-opinion]", &opinion::areas_html(&self.city));
+            }
             "sample-service-reach" => {
                 let selected = page::find::<Element>("[data-service-reach-department]")
                     .and_then(|field| page::value_of(&field).parse::<u32>().ok())
@@ -997,6 +1000,7 @@ impl App {
 
     /// Puts another city in the place of this one, and forgets what was about this one.
     fn replace_city(&mut self, city: City) {
+        page::write("[data-area-opinion]", "No opinion area sampled yet.");
         page::write("[data-service-reach-audit]", "No snapshot sampled yet.");
         self.cancel_gesture();
         self.show.close();

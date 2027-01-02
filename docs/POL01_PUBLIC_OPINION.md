@@ -21,7 +21,7 @@ Residents judge the city by ten things, and approve of it if it gives them what 
 
 **Districts** are the service districts of the map, with the numbers that the district report uses. A home outside of any district counts for the city only. So does someone without a home.
 
-**Player-drawn opinion areas.** Draw an ordinary Policy Area over homes to see a separate report of the actual adults living on its cells, their adult-weighted approval and main concern in the City panel. Empty areas report no measured adult opinion; people without a home count only in the citywide report. These reports use the existing area IDs (a cell belongs to at most one area), not electoral constituencies or service district boundaries. Redrawing or removing the area changes the report immediately.
+**Player-drawn opinion areas.** Draw an ordinary Policy Area over homes and select **Sample drawn areas** in the City panel to see a separate snapshot report of the actual adults living on its cells, their adult-weighted approval and main concern in the City panel. Empty areas report no measured adult opinion; people without a home count only in the citywide report. These reports use the existing area IDs (a cell belongs to at most one area), not electoral constituencies or service district boundaries. Sample again after redrawing or removing areas; the report labels its sampling tick and resets when another city is loaded.
 
 **Who owns it.** Nobody: `engine/prism/city/src/city/opinion.rs` works it out from what other systems own, whenever someone asks. The panel aggregates the very same home tallies into the existing area geometry; no separate poll or saved fields. Opinion itself changes nothing and is not saved. Residents vote by it in [elections](POL02_ELECTIONS.md).
 

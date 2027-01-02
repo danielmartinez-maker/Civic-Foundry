@@ -13,7 +13,7 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_college_cluster` for range, staffed jobs, deduplication and the monthly specialties learning comparison. `python tests/smoke/rust_college_clusters_smoke.py` exercises the actual college Inspector and Economy promotion, same-save continuation and withdrawal at two viewport sizes.
 
-For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, and reload/removal at both viewport sizes.
+For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, explicit sampling, reload reset and removal at both viewport sizes.
 
 ## Where tests go
 
@@ -53,6 +53,10 @@ done. Never weaken, skip or delete a test to get a change through.
 when anything changes that those cities reach. If that was not the intention, it is a bug. If it
 was, record them again and explain it in the pull request. [Prism in Rust](PRISM_RUST.md#tests)
 says how to record them and how to see what differs.
+
+A replay failure names the first differing checkpoint and tick in each city, followed by the changed outputs in file order: save, panels, cells (Inspector), overlays and picture. It also reports missing or extra checkpoints. The raw recorded and actual rows remain below the explanation. A change confined to cells directs investigation to Inspector text, while a changed save calls for checking city state. These categories locate the evidence, and do not establish the cause.
+
+Run `cargo test -p prism-game --test played replay_diagnostics` from `engine/prism` to check these reports. To investigate a full replay failure, set `PRISM_TEXTS=<folder>` when running `cargo test -p prism-game --test played cities_have_the_futures`. Compare the named output in that city's tick folder with a run from the recorded revision.
 
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.

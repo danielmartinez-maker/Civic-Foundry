@@ -34,6 +34,11 @@ def check(width, height):
         assert len(before["areas"]) == 2
         page.get_by_test_id("tab-city").click()
         report = page.get_by_test_id("area-opinion")
+        sample = page.get_by_test_id("sample-area-opinion")
+        expect(report).to_contain_text("No opinion area sampled yet.")
+        sample.press("Enter")
+        expect(sample).to_be_focused()
+        expect(report).to_contain_text(f"Opinion at tick {before['clock']['tick']}")
         active = report.locator(".economy-row").filter(has_text="Policy area 1:")
         expect(active.locator("span")).to_have_text(f"Policy area 1: {adults}, {concern}")
         expect(active.locator("strong")).to_have_text(approval)
@@ -43,10 +48,15 @@ def check(width, height):
         game.load(before)
         if not report.is_visible():
             page.get_by_test_id("tab-city").click()
+        expect(report).to_contain_text("No opinion area sampled yet.")
+        sample.press("Enter")
         expect(active).to_contain_text(adults)
         expect(report).to_contain_text("Policy area 2: no measured adult opinion")
         game.call("inspect", *home)
         page.get_by_test_id("area-remove").click()
+        if not report.is_visible():
+            page.get_by_test_id("tab-city").click()
+        sample.press("Enter")
         expect(report).not_to_contain_text("Policy area 1:")
         expect(report).to_contain_text("Policy area 2: no measured adult opinion")
         assert not game.errors, game.errors
