@@ -9,7 +9,7 @@ use crate::network::Network;
 use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
-use crate::pavement::{Pavement, Resurfacing};
+use crate::pavement::{BridgeSpanQuote, BridgeUpkeepRefusal, Pavement, Resurfacing};
 use crate::storms::Storm;
 use crate::travel::USUAL_MONEY_WEIGHT;
 
@@ -220,6 +220,33 @@ impl City {
             .map_err(|_| ResurfaceRefusal::InsufficientFunds { cost })?;
         self.pavement.resurface(cell);
         Ok(cost)
+    }
+
+    pub fn bridge_upkeep_quote(&self, cell: usize) -> Result<BridgeSpanQuote, BridgeUpkeepRefusal> {
+        if cell >= self.roads.cells().len() || !self.is_bridge(cell) {
+            return Err(BridgeUpkeepRefusal::NotBridge);
+        }
+        self.pavement
+            .bridge_span(&self.network, cell, |at| self.is_bridge(at))
+    }
+
+    pub(super) fn do_resurface_bridge(
+        &mut self,
+        cell: usize,
+        fingerprint: &str,
+    ) -> Result<u32, BridgeUpkeepRefusal> {
+        let quote = self.bridge_upkeep_quote(cell)?;
+        if quote.fingerprint() != fingerprint {
+            return Err(BridgeUpkeepRefusal::QuoteChanged);
+        }
+        if quote.cost == 0 {
+            return Err(BridgeUpkeepRefusal::NotWorn);
+        }
+        self.treasury
+            .try_debit(f64::from(quote.cost), "bridge pavement upkeep".into())
+            .map_err(|_| BridgeUpkeepRefusal::InsufficientFunds)?;
+        self.pavement.resurface_bridge_span(&quote);
+        Ok(quote.cost)
     }
 
     /// The streets at a cell, where there can be road works.

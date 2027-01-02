@@ -287,6 +287,9 @@ impl App {
             html += &closed("service-districts", "Service district comparison");
         }
         html += &controls::resurfacing(&self.city, at);
+        if self.city.is_bridge(at) {
+            html += &controls::bridge_upkeep(&self.city, at);
+        }
         self.offers.resurfacing = self.city.resurfacing(at).map(|it| it.cost);
         html += &self.works_html(at);
         html += &editors::signals(&self.city, at);
@@ -815,6 +818,7 @@ impl App {
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
+            "resurface-bridge-span" => self.resurface_bridge_span(at, button),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
@@ -1174,6 +1178,45 @@ impl App {
         let done = |()| "Empty landfill decommissioned.".to_owned();
         self.after_edit(result.map(done), &[]);
         focus_inspector();
+    }
+
+    fn resurface_bridge_span(&mut self, at: usize, button: &Element) {
+        use prism_city::pavement::BridgeUpkeepRefusal;
+        let Some(quote) = button.get_attribute("data-quote") else {
+            return;
+        };
+        let result = self
+            .city
+            .resurface_bridge(at, &quote)
+            .map(|cost| {
+                format!(
+                    "Bridge span resurfaced for {}.",
+                    controls::short_dollars(cost.into())
+                )
+            })
+            .map_err(|reason| {
+                match reason {
+                    BridgeUpkeepRefusal::NotBridge => "This is no longer a bridge.",
+                    BridgeUpkeepRefusal::NoLinks => "The bridge has no connected pavement links.",
+                    BridgeUpkeepRefusal::TooLarge => "Bridge span exceeds 32 deck cells.",
+                    BridgeUpkeepRefusal::NotWorn => "The bridge span is already pristine.",
+                    BridgeUpkeepRefusal::QuoteChanged => {
+                        "The bridge span or pavement condition changed. Review the new quote."
+                    }
+                    BridgeUpkeepRefusal::InsufficientFunds => {
+                        "The city cannot pay for bridge resurfacing."
+                    }
+                }
+                .to_owned()
+            });
+        let focus = &["#bridge-upkeep-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
     }
 
     fn resurface(&mut self, at: usize) {

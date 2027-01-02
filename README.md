@@ -470,3 +470,5 @@ limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
 
 Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
+
+Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).

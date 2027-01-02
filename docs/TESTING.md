@@ -238,3 +238,5 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
 
 BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.
+
+BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.

@@ -454,6 +454,39 @@ pub fn resurfacing(city: &City, cell: usize) -> String {
     }
 }
 
+/// Bridge-specific upkeep uses the same actual pavement and treasury as local resurfacing.
+pub fn bridge_upkeep(city: &City, cell: usize) -> String {
+    use prism_city::pavement::BridgeUpkeepRefusal;
+    match city.bridge_upkeep_quote(cell) {
+        Ok(quote) => {
+            let mut html = format!(
+                r#"<section data-testid="bridge-upkeep"><h4 id="bridge-upkeep-heading" tabindex="-1">Bridge span upkeep</h4><p>{} deck cells, {} of {} links worn. Worst pavement condition: {}%.</p>"#,
+                quote.deck_cells,
+                quote.worn_segments,
+                quote.linked_segments,
+                fixed(quote.condition * 100.0, 1)
+            );
+            if quote.cost > 0 {
+                html.push_str(&format!(
+                    r#"<button type="button" class="plate-btn" data-testid="resurface-bridge-span" data-quote="{}">Repair bridge span for ${}</button>"#,
+                    quote.fingerprint(), grouped(f64::from(quote.cost), 0, 0)
+                ));
+            } else {
+                html.push_str("<p>The bridge deck and ramps need no resurfacing.</p>");
+            }
+            html.push_str("</section>");
+            html
+        }
+        Err(BridgeUpkeepRefusal::TooLarge) => {
+            "<p>Bridge span exceeds 32 deck cells; use local resurfacing.</p>".to_owned()
+        }
+        Err(BridgeUpkeepRefusal::NoLinks) => {
+            "<p>This bridge has no connected pavement links.</p>".to_owned()
+        }
+        Err(_) => String::new(),
+    }
+}
+
 /// Road works on the streets at a cell.
 pub fn road_works(city: &City, cell: usize) -> String {
     let sites = city.work_sites(cell);

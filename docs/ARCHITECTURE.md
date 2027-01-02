@@ -357,3 +357,5 @@ affects future arrivals only. When all lines are off, the original movement
 and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).
 
 Commissioning holds belong to Buildings, never Property financing; the existing physical opening cache excludes held lots.
+
+Bridge-span resurfacing is a bounded read and selective edit of existing Pavement physical links, with Treasury as the single cash owner.

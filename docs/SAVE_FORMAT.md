@@ -1334,7 +1334,7 @@ V9 persistence is covered by tests requiring:
 
 ### V28: pavement wear
 
-`0.28.0-pavement-maintenance` adds required top-level `pavementWear`, a sparse array of `{ segmentId, wearBasisPoints }` sorted by segment ID. Omitted segment rows mean pristine pavement, so serialized rows must have integer wear from 1 to 6,000 inclusive. Duplicate IDs, invalid values and IDs absent from the rebuilt road network cause atomic rejection. V27 and older envelopes migrate to an empty book; any forged wear field on an older envelope is ignored. The V27 wastewater envelope and compatibility rules are unchanged. Resurfacing charges are ordinary treasury transactions and need no second history.
+`0.28.0-pavement-maintenance` adds required top-level `pavementWear`, a sparse array of `{ segmentId, wearBasisPoints }` sorted by segment ID. Omitted segment rows mean pristine pavement, so serialized rows must have integer wear from 1 to 6,000 inclusive. Duplicate IDs, invalid values and IDs absent from the rebuilt road network cause atomic rejection. V27 and older envelopes migrate to an empty book; any forged wear field on an older envelope is ignored. The V27 wastewater envelope and compatibility rules are unchanged. Resurfacing charges are ordinary treasury transactions and need no second history. Bridge-span resurfacing uses these same physical segment entries and ordinary treasury transaction, with no additional saved field or format change.
 
 ## WLD-02 derived surveys
 

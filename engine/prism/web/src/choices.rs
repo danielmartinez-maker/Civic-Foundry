@@ -122,6 +122,10 @@ const DEEDS: &[(&str, &str)] = &[
         "Reconstruction change order",
     ),
     (r#"[data-testid="resurface-road"]"#, "New pavement"),
+    (
+        r#"[data-testid="resurface-bridge-span"]"#,
+        "Bridge span resurfacing",
+    ),
     (r#"[data-testid="utility-rush"]"#, "Extra repair crew"),
     (r#"[data-testid="utility-overhaul"]"#, "Overhaul"),
     (r#"[data-testid="park-renew"]"#, "Renewal"),

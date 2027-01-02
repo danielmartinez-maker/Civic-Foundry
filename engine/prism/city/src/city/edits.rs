@@ -329,6 +329,7 @@ edits! {
     RequireFactoryFilters require_factory_filters do_require_factory_filters(required: bool) -> ();
     RequireStrongBuildings require_strong_buildings do_require_strong_buildings(is_strict: bool) -> ();
     Resurface resurface do_resurface(cell: usize) -> Result<u32, ResurfaceRefusal>;
+    ResurfaceBridge resurface_bridge do_resurface_bridge(cell: usize, fingerprint: &str => String) -> Result<u32, crate::pavement::BridgeUpkeepRefusal>;
     RuleEvictions rule_evictions do_rule_evictions(rule: Option<Rule>) -> ();
     RemoveArea remove_area do_remove_area(area: u32) -> Result<(), AreaRefusal>;
     RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();
