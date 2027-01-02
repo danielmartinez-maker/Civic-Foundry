@@ -160,6 +160,10 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-testid="release-utility-corridor"]"#,
         "Release utility corridor",
     ),
+    (
+        r#"[data-testid="site-commissioning-toggle"]"#,
+        "Construction commissioning",
+    ),
     (r#"[data-testid="treat-soil"]"#, "Municipal soil treatment"),
     (
         r#"[data-testid="relocate-utility-corridor"]"#,

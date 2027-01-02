@@ -73,6 +73,7 @@ impl City {
                 status: LotBuildingStatus::Construction,
                 construction_started_tick: self.tick,
                 completion_tick: self.tick + u64::from(plan.definition.construction_ticks),
+                commissioning_required: false,
                 terms: ProjectTerms::default(),
             },
         );

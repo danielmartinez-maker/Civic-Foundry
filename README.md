@@ -106,7 +106,7 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 ## Droughts
 
-In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md).
+In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md). City → Water and droughts also offers an optional [drought source reserve](docs/UTL03_DROUGHT_SOURCE_RESERVE.md) leaving one fifth of modeled mapped surface yield unextracted, without reducing wells or stored water.
 
 ## Storms
 
@@ -466,3 +466,5 @@ policy](docs/MOB10_INTEGRATED_FARES.md).
 In Transit, choose a receiving metro line and apply a **Timed metro connection**
 limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
+
+Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).

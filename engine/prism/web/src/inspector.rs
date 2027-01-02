@@ -212,6 +212,7 @@ impl App {
         }
         html += &html_of(&inspection);
         html += &self.planning_ruler();
+        html += &prism_game::panels::commissioning::site_controls(&self.city, at);
         html += &soil_treatment::controls(&self.city, at);
         self.offers.site_order = self.city.site_order_at(at);
         if let Some(order) = self.offers.site_order {
@@ -773,8 +774,43 @@ impl App {
         }
     }
 
+    fn set_site_commissioning(&mut self, at: usize, button: &Element) {
+        let Some(identity) = button
+            .get_attribute("data-identity")
+            .and_then(|v| v.parse().ok())
+        else {
+            return;
+        };
+        let Some(required) = button
+            .get_attribute("data-required")
+            .and_then(|v| v.parse::<bool>().ok())
+        else {
+            return;
+        };
+        let result = self
+            .city
+            .set_site_commissioning(at, identity, required)
+            .map(|()| {
+                if required {
+                    "Commissioning hold required."
+                } else {
+                    "Commissioning cleared; site may open on the next tick."
+                }
+                .to_owned()
+            });
+        let focus = &["#site-commissioning-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
+            "site-commissioning-toggle" => self.set_site_commissioning(at, button),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),

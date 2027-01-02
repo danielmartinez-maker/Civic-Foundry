@@ -44,6 +44,7 @@ pub struct LotBuilding {
     pub status: LotBuildingStatus,
     pub construction_started_tick: u64,
     pub completion_tick: u64,
+    pub commissioning_required: bool,
     pub terms: ProjectTerms,
 }
 
@@ -322,6 +323,7 @@ impl Buildings {
                     status: building.status,
                     construction_started_tick: building.construction_started_tick,
                     completion_tick: building.completion_tick,
+                    commissioning_required: building.commissioning_required,
                     terms: building.terms.clone(),
                 }
             })
@@ -413,11 +415,44 @@ impl Buildings {
         Arc::make_mut(&mut self.on_lots).insert(cell, building)
     }
 
-    /// Opens buildings that are finished.
+    /// Changes a commissioning hold on the exact construction site. An inspection
+    /// cannot clear a site before its original physical completion date.
+    pub fn set_commissioning_required(
+        &mut self,
+        cell: usize,
+        expected: BuildingId,
+        tick: u64,
+        required: bool,
+    ) -> Result<(), &'static str> {
+        if self.id_at(cell) != Some(expected) {
+            return Err("The selected construction site has changed.");
+        }
+        let Some(building) = self.on_lots.get(&cell) else {
+            return Err("The selected construction site has changed.");
+        };
+        if building.status != LotBuildingStatus::Construction {
+            return Err("This building is no longer under construction.");
+        }
+        if building.commissioning_required == required {
+            return Err("That commissioning setting is already in force.");
+        }
+        if !required && tick < building.completion_tick {
+            return Err("Clearance is only available when physical construction is due.");
+        }
+        if let Some(building) = Arc::make_mut(&mut self.on_lots).get_mut(&cell) {
+            building.commissioning_required = required;
+        }
+        self.positions.next_opening = OnceLock::new();
+        Ok(())
+    }
+
+    /// Opens buildings that are finished and do not require commissioning clearance.
     pub fn open(&mut self, tick: u64) {
         let next = *self.positions.next_opening.get_or_init(|| {
             let sites = self.on_lots.values();
-            let sites = sites.filter(|it| it.status == LotBuildingStatus::Construction);
+            let sites = sites.filter(|it| {
+                it.status == LotBuildingStatus::Construction && !it.commissioning_required
+            });
             sites.map(|it| it.completion_tick).min()
         });
         if next.is_none_or(|next| tick < next) {
@@ -425,7 +460,9 @@ impl Buildings {
         }
         self.positions.next_opening = OnceLock::new();
         let is_built = |it: &LotBuilding| {
-            it.status == LotBuildingStatus::Construction && tick >= it.completion_tick
+            it.status == LotBuildingStatus::Construction
+                && !it.commissioning_required
+                && tick >= it.completion_tick
         };
         if !self.on_lots.values().any(is_built) {
             return;
@@ -556,7 +593,8 @@ fn load_lot_building(
     let lot_id = lot_id(cell, grid.width);
     let is_valid = definition.zone == saved.zone.into()
         && saved.id.strip_prefix("building:") == Some(&lot_id)
-        && saved.lot_id == lot_id;
+        && saved.lot_id == lot_id
+        && (!saved.commissioning_required || saved.status == LotBuildingStatus::Construction);
     is_valid.then_some((
         cell,
         LotBuilding {
@@ -564,6 +602,7 @@ fn load_lot_building(
             status: saved.status,
             construction_started_tick: saved.construction_started_tick,
             completion_tick: saved.completion_tick,
+            commissioning_required: saved.commissioning_required,
             terms: saved.terms,
         },
     ))
@@ -814,6 +853,7 @@ mod tests {
             status: LotBuildingStatus::Occupied,
             construction_started_tick: 0,
             completion_tick: 0,
+            commissioning_required: false,
             terms: ProjectTerms::default(),
         }
     }
@@ -834,6 +874,46 @@ mod tests {
             "stale reference must not bind"
         );
         assert!(buildings.by_id(second).is_some());
+    }
+
+    #[test]
+    fn commissioning_hold_blocks_only_the_exact_site_until_due_clearance() {
+        let site = |completion_tick| LotBuilding {
+            status: LotBuildingStatus::Construction,
+            completion_tick,
+            ..home()
+        };
+        let mut buildings = Buildings::default();
+        buildings.put(1, site(5));
+        buildings.put(2, site(6));
+        let held = buildings.id_at(1).unwrap();
+        buildings
+            .set_commissioning_required(1, held, 0, true)
+            .unwrap();
+        assert!(
+            buildings
+                .set_commissioning_required(1, held, 4, false)
+                .is_err()
+        );
+        buildings.open(5);
+        assert!(!buildings.in_use(1));
+        buildings.open(6);
+        assert!(!buildings.in_use(1));
+        assert!(buildings.in_use(2));
+        buildings
+            .set_commissioning_required(1, held, 6, false)
+            .unwrap();
+        buildings.open(6);
+        assert!(buildings.in_use(1));
+        buildings.remove(1);
+        buildings.put(1, site(12));
+        assert!(
+            buildings
+                .set_commissioning_required(1, held, 7, true)
+                .is_err()
+        );
+        buildings.open(12);
+        assert!(buildings.in_use(1));
     }
 
     #[test]
@@ -863,6 +943,35 @@ mod tests {
             }
         }
         assert_eq!(opened, [5, 11, 12]);
+    }
+
+    #[test]
+    fn commissioning_round_trip_and_corrupt_occupied_hold() {
+        let mut buildings = Buildings::default();
+        buildings.put(
+            1,
+            LotBuilding {
+                status: LotBuildingStatus::Construction,
+                completion_tick: 5,
+                ..home()
+            },
+        );
+        let id = buildings.id_at(1).unwrap();
+        buildings
+            .set_commissioning_required(1, id, 0, true)
+            .unwrap();
+        let saved = buildings.saved_on_lots(20);
+        let mut loaded = open(saved.clone(), buildings.saved_identity()).unwrap();
+        loaded.open(10);
+        assert!(!loaded.in_use(1));
+        assert_eq!(loaded.saved_on_lots(20), saved);
+        loaded.set_commissioning_required(1, id, 10, false).unwrap();
+        loaded.open(10);
+        assert!(loaded.in_use(1));
+        assert!(!loaded.saved_on_lots(20)[0].commissioning_required);
+        let mut invalid = saved;
+        invalid[0].status = LotBuildingStatus::Occupied;
+        assert!(open(invalid, buildings.saved_identity()).is_err());
     }
 
     fn open(

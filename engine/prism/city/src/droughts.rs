@@ -197,4 +197,36 @@ mod tests {
         wrong["waterSaving"] = 1.into();
         assert!(City::load(wrong.to_string().as_bytes()).is_err());
     }
+    #[test]
+    fn drought_source_reserve_round_trip_and_reduces_live_surface_forecast() {
+        // Use a valid live save, not dry_town's artificial clock jump with old
+        // in-flight travel crossings. Forecasts take explicit drought conditions.
+        let mut city = City::living().ok().unwrap();
+        let save = |city: &City| serde_json::to_value(city.saved()).unwrap();
+        assert!(save(&city).get("droughtSourceReserve").is_none());
+        let worst = city.water_outlook(Some(1.0));
+        let usual = city.water_outlook(Some(0.0));
+        city.reserve_drought_sources(true);
+        assert!(city.is_reserving_drought_sources());
+        assert_eq!(save(&city)["droughtSourceReserve"], true);
+        assert_eq!(city.water_outlook(Some(0.0)), usual);
+        // The living coastal city actually uses mapped surface intakes.
+        let restricted = city.water_outlook(Some(1.0));
+        assert_eq!(restricted.makes, 144);
+        assert_eq!(worst.makes, 180);
+        assert_eq!(restricted.needs, worst.needs);
+        let mut loaded = City::load(&city.save_file().unwrap()).unwrap();
+        assert!(loaded.is_reserving_drought_sources());
+        assert_eq!(save(&loaded), save(&city));
+        for _ in 0..60 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        assert_eq!(save(&loaded), save(&city));
+        let mut wrong = save(&city);
+        wrong["droughtSourceReserve"] = 1.into();
+        assert!(City::load(wrong.to_string().as_bytes()).is_err());
+        city.reserve_drought_sources(false);
+        assert!(save(&city).get("droughtSourceReserve").is_none());
+    }
 }
