@@ -1045,6 +1045,62 @@ mod tests {
     }
 
     #[test]
+    fn network_incident_report_observes_overlap_and_direction() {
+        let network = block();
+        let mut incidents = Obstructions::default();
+        let selected = way(&network, 0, 1);
+        let closed = way(&network, 0, 4);
+        incidents.start_works(&network, selected, 5, 20.0).unwrap();
+        incidents
+            .start_complete_works(&network, closed, 5, 10.0)
+            .unwrap();
+        let segment = network.segment_name(selected);
+        incidents.insert(Obstruction {
+            id: "test:hazard".to_owned(),
+            kind: ObstructionKind::Hazard,
+            segment_id: segment.clone(),
+            lane_ids: network.lane_names(selected).collect(),
+            start_tick: 5,
+            end_tick: 20,
+            capacity_multiplier: 0.5,
+            traversal_penalty_ticks: 4.0,
+            required_response: NeededHelp::None,
+        });
+        let snapshot = incidents.clone();
+        let report = incidents.network_report(&network, 6);
+        assert_eq!(report.active_records, 3);
+        assert_eq!(report.by_kind, [0, 0, 2, 1]);
+        assert_eq!(report.affected_links, 2);
+        assert_eq!(report.capacity_closed_directions, 2);
+        assert_eq!(report.lane_only_directions, 1);
+        assert_eq!(report.next_end_tick, Some(15));
+        assert_eq!(report.worst[0].segment_id, network.segment_name(closed));
+        let partial = report
+            .worst
+            .iter()
+            .find(|r| r.segment_id == segment)
+            .unwrap();
+        assert_eq!(partial.effects[0].open_share, 0.3);
+        assert_eq!(partial.effects[1].open_share, 0.3);
+        assert_eq!(partial.effects[0].delay, 12.0);
+        assert_eq!(partial.effects[1].delay, 12.0);
+        assert_ne!(
+            partial.effects[0].has_no_lanes,
+            partial.effects[1].has_no_lanes
+        );
+        assert_eq!(incidents, snapshot);
+
+        incidents.stop_works(&network, closed, 8).unwrap();
+        let cleared = incidents.network_report(&network, 8);
+        assert_eq!(cleared.active_records, 2);
+        assert_eq!(cleared.capacity_closed_directions, 0);
+        let expired = incidents.network_report(&network, 25);
+        assert_eq!(expired.active_records, 0);
+        assert_eq!(expired.next_end_tick, None);
+        assert!(expired.worst.is_empty());
+    }
+
+    #[test]
     fn sparse_closure_preview_agrees_with_dense_effects() {
         let network = block();
         let mut obstructions = Obstructions::default();
