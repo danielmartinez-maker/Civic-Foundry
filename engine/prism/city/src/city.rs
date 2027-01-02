@@ -781,6 +781,12 @@ impl City {
             features.counselors.set_desk(Some(desk));
         }
         let areas = Areas::load(saved.areas, grid.len())?;
+        if let Some(area) = saved.community_area {
+            if !areas.list().contains_key(&area) {
+                return Err(CityError::Damaged("communityArea"));
+            }
+            features.community.set_area(Some(area));
+        }
         let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
             let permitted = !check_school_boundary
