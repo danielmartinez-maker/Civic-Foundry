@@ -492,6 +492,7 @@ struct WaterBasis {
     soil: Soil,
     dryness: f64,
     groundwater: u64,
+    site_rated_wells: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1501,6 +1502,10 @@ impl City {
             soil: self.soil.clone(),
             dryness: self.dryness(),
             groundwater: self.groundwater().units(),
+            site_rated_wells: self
+                .groundwater()
+                .site_rated()
+                .then(|| self.groundwater().has_wells()),
         }
     }
 
