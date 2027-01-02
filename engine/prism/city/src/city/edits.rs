@@ -87,7 +87,10 @@ use crate::public_homes::{HomesRefusal, Plan, PublicRent};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
-use crate::research::{ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage};
+use crate::research::{
+    ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage, PrivateResearchQuote,
+    PrivateResearchRefusal,
+};
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, FleetRefusal, ServiceKind};
@@ -256,6 +259,7 @@ edits! {
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
     FileResearchPatent file_research_patent do_file_research_patent(stage: PatentStage) -> Result<f64, PatentRefusal>;
     CommissionClinicalStudy commission_clinical_study do_commission_clinical_study(cell: usize, cases: u64) -> Result<ClinicalQuote, ClinicalRefusal>;
+    CommissionPrivateResearch commission_private_research do_commission_private_research(cell: usize, firm_id: &str => String, staff: u32, fee_cents: i64) -> Result<PrivateResearchQuote, PrivateResearchRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
