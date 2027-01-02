@@ -200,7 +200,14 @@ fn source(city: &City, name: &str, tick: u64, connected: bool, produced: u64) ->
     } else {
         "This pump was disconnected in that pass and used none of the source budget.".to_owned()
     };
-    vec![all, own]
+    let mut lines = vec![all, own];
+    if share.reserved_units > 0 {
+        lines.push(format!(
+            "Drought reserve at tick {tick}: {} source units withheld once, outside the available cap.",
+            share.reserved_units
+        ));
+    }
+    lines
 }
 
 #[cfg(test)]

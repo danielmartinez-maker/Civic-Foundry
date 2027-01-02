@@ -5,6 +5,7 @@ from __future__ import annotations
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from rust_drought_reserve_smoke import check as check_drought_reserve
 from rust_market_charter_smoke import main as check_market_charter
 
 ROAD = 45
@@ -42,6 +43,8 @@ def main() -> None:
         page.locator('[data-do="menu"]').first.click()
         expect(page.locator('#city-menu [data-do="play-valley"]')).not_to_be_visible()
     check_market_charter()
+    for viewport in ((1600, 1000), (1024, 650)):
+        check_drought_reserve(*viewport)
     print("RUST_MAPS_SMOKE_PASS")
 
 

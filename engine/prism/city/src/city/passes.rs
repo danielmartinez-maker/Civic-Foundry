@@ -59,6 +59,8 @@ pub struct PlantView<'a> {
 pub struct SourceShare {
     pub kind: SourceKind,
     pub yield_units: u64,
+    /// Amount withheld from the source budget, in the recorded pass.
+    pub reserved_units: u64,
     pub used_units: u64,
     /// Plants beside roads.
     pub pumps: usize,
@@ -206,6 +208,7 @@ impl City {
         let mut share = SourceShare {
             kind: intake.kind,
             yield_units: intake.source_yield_units,
+            reserved_units: intake.reserved_units,
             used_units: 0,
             pumps: 0,
             available_units: intake.source_yield_units,

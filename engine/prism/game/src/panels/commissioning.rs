@@ -65,7 +65,9 @@ fn write_site(out: &mut String, city: &City, cell: usize, b: &LotBuilding) {
         cell % w,
         cell / w
     );
-    if open <= city.tick {
+    if b.commissioning_required && open <= city.tick {
+        out.push_str("Awaiting commissioning clearance");
+    } else if open <= city.tick {
         out.push_str("Opening due");
     } else {
         let left = open - city.tick;
@@ -77,6 +79,11 @@ fn write_site(out: &mut String, city: &City, cell: usize, b: &LotBuilding) {
         "</summary><p>Started at tick {start}. Physical opening: tick {open}. Planned capacity: {} resident places and {} jobs.</p>",
         b.definition.resident_capacity, b.definition.job_capacity
     );
+    if b.commissioning_required {
+        out.push_str(
+            "<p>Commissioning hold prevents physical opening until clearance in the Inspector.</p>",
+        );
+    }
     if let Some(p) = city.works_at(cell).project {
         let _ = write!(
             out,
@@ -90,4 +97,43 @@ fn write_site(out: &mut String, city: &City, cell: usize, b: &LotBuilding) {
         out.push_str("<p>No linked construction loan on record.</p>");
     }
     out.push_str("</details>");
+}
+
+/// Controls for the currently inspected, genuine construction site.
+pub fn site_controls(city: &City, cell: usize) -> String {
+    let Some(site) = city.buildings().on_lots().get(&cell) else {
+        return String::new();
+    };
+    let Some(id) = city.buildings().id_at(cell) else {
+        return String::new();
+    };
+    if site.status != LotBuildingStatus::Construction {
+        return String::new();
+    }
+    let (name, detail, disabled) = if site.commissioning_required {
+        if city.tick >= site.completion_tick {
+            (
+                "Clear commissioning inspection",
+                "Physical construction is due. Clearance allows opening on the next simulation tick.",
+                "",
+            )
+        } else {
+            (
+                "Clear commissioning inspection",
+                "The site is held. Clearance is available only at its physical completion date.",
+                " disabled",
+            )
+        }
+    } else {
+        (
+            "Require commissioning inspection",
+            "The site will remain closed until explicitly cleared, regardless of financing.",
+            "",
+        )
+    };
+    format!(
+        r#"<section data-testid="site-commissioning"><h4 id="site-commissioning-heading" tabindex="-1">Construction commissioning</h4><p>{detail}</p><button type="button" data-testid="site-commissioning-toggle" data-identity="{}" data-required="{}"{disabled}>{name}</button></section>"#,
+        id.packed(),
+        !site.commissioning_required
+    )
 }
