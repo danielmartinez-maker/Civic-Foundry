@@ -31,4 +31,6 @@ There are at most three filings, in order and at distinct ticks. Patent status l
 
 **Saves.** The optional field [`research`](SAVE_FORMAT.md#research). Older cities know nothing yet.
 
-**Not there yet.** Commercial licensing, patent royalties, competing firms' patents, firms that pay for research, laboratories as buildings, and a choice of what to look into. The prices and gains are first guesses.
+**Private research.** An operating manufacturer may [sponsor a bounded college research contract](EDU03_PRIVATE_RESEARCH.md) using actual firm cash.
+
+**Not there yet.** Commercial licensing, patent royalties, competing firms' patents, laboratories as buildings, and a choice of what to look into. The prices and gains are first guesses.

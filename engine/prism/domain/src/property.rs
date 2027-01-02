@@ -200,6 +200,8 @@ pub struct SavedPermit {
     pub zone: SavedZoneKind,
     pub variance: bool,
     pub filed_tick: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_hearing_tick: Option<i64>,
     pub zoning_tick: i64,
     pub review_tick: i64,
     pub permit_tick: i64,

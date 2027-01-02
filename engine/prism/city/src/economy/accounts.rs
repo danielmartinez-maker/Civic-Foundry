@@ -112,6 +112,7 @@ impl Ledger {
                     .into_iter()
                     .all(is_amount)
                 && lines(&saved.last).into_iter().all(is_amount)
+                && saved.last.research == 0
                 && is_safe(saved.cumulative_profit)
                 && is_safe(saved.last.stocked)
                 && saved.stock.is_none_or(is_amount)
@@ -224,6 +225,7 @@ impl Ledger {
             emission_tax: cents(values.emission_cost),
             interest: round(account.debt as f64 * interest) as i64,
             capex: 0,
+            research: 0,
         };
         lines.subsidy = support.due(&lines, firm.kind);
         let assessment = profit_rate.assess(&lines, account.settlements, account.losses);
@@ -428,7 +430,7 @@ pub fn profit(lines: &Statement) -> i64 {
 }
 
 /// All that cannot be below zero.
-fn lines(statement: &Statement) -> [i64; 14] {
+fn lines(statement: &Statement) -> [i64; 15] {
     let Statement {
         revenue,
         inputs,
@@ -445,6 +447,7 @@ fn lines(statement: &Statement) -> [i64; 14] {
         emission_tax,
         interest,
         capex,
+        research,
     } = *statement;
     [
         revenue,
@@ -461,6 +464,7 @@ fn lines(statement: &Statement) -> [i64; 14] {
         emission_tax,
         interest,
         capex,
+        research,
     ]
 }
 
@@ -480,6 +484,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.emission_tax += lines.emission_tax;
     sum.interest += lines.interest;
     sum.capex += lines.capex;
+    sum.research += lines.research;
 }
 
 #[cfg(test)]

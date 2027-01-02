@@ -18,6 +18,7 @@ pub mod heritage;
 mod homes;
 mod hotel;
 pub mod household;
+pub mod incidents;
 pub mod journey;
 pub mod land;
 pub mod library;

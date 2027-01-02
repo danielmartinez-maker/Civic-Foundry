@@ -783,6 +783,12 @@ impl City {
             features.counselors.set_desk(Some(desk));
         }
         let areas = Areas::load(saved.areas, grid.len())?;
+        if let Some(area) = saved.community_area {
+            if !areas.list().contains_key(&area) {
+                return Err(CityError::Damaged("communityArea"));
+            }
+            features.community.set_area(Some(area));
+        }
         let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
             let permitted = !check_school_boundary
@@ -950,6 +956,13 @@ impl City {
             services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
             definitions,
         )?;
+        let paid = economy.ledger().flows.research;
+        if research
+            .private_contract()
+            .map_or(paid != 0, |record| paid < record.fee_cents)
+        {
+            return Err(CityError::Damaged("private research accounting"));
+        }
         let appeals = Appeals::load(saved.appeals, saved.land.tick, economy.freight())?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
@@ -2085,6 +2098,14 @@ impl City {
         overflow: prism_domain::economy::LoadingOverflow,
     ) {
         self.economy.set_loading_overflow(overflow);
+    }
+
+    pub(super) fn do_set_gateway_import_quota(
+        &mut self,
+        cell: usize,
+        units: Option<u32>,
+    ) -> Result<(), economy::GatewayQuotaRefusal> {
+        self.economy.set_gateway_import_quota(cell, units)
     }
 
     pub fn economy(&self) -> &Economy {

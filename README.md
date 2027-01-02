@@ -203,7 +203,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, or opt into a finite staffed single-site desk for stressed households. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
-- Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
+- Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. The City panel can also schedule a single hearing for an eligible actual pending permit near an occupied home. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
@@ -238,7 +238,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
 - Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
-- Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
+- Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. Support can be citywide or localized to a painted policy area. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 
 - Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
@@ -479,3 +479,9 @@ Inspect a road to restrict directional straight private-car movements as well as
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
 
 Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).
+
+### Regional gateway import quotas
+
+Select an existing outside road connection to set a new import booking quota or restore legacy operation. See [Regional import quotas](docs/REG02_GATEWAY_IMPORT_QUOTA.md).
+
+Inspect any road and open **Network incident report** for an on-demand snapshot of live incident counts and affected links, actual combined capacity, lane loss and delay. [Road works and incident report](docs/TRN06_TEMPORARY_ROAD_WORKS.md).

@@ -190,6 +190,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Groups of neighbors.** `community` has how the city helps them, `support`, which is `rooms` or `staff` and absent for no help, and the share of residents who are `members`, from 0.001 to 1, or 0. It is absent if there are no groups and the city helps none. Another share, or a field that says nothing, makes a save invalid. See [Groups of neighbors](SOC06_COMMUNITY.md).
 
+The optional current-format `communityArea` is the selected existing numbered policy area for local Community support. It must resolve to an area in the same save. No separate membership stock is persisted; removal clears it.
+
 <a id="step-free"></a>
 
 **Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md). The on-demand service reach audit uses existing resident and building access observations and stores no additional save fields.
@@ -297,7 +299,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="hearings"></a>
 
-**Hearings.** `hearings` has `since`, the tick from which the city holds them, only if it does, and what it has `owed` for them since the last settlement, only if that is above 0. A later tick than now, other numbers, or a field without either make a save invalid. See [Public hearings](LAW01_HEARINGS.md).
+**Hearings.** `hearings` has `since`, the tick from which the city holds them, only if it does, and what it has `owed` for them since the last settlement, only if that is above 0. A later tick than now, other numbers, or a field without either make a save invalid. Current-format planning entitlements can additionally store optional `siteHearingTick` for the one individual hearing. It must be within the original pre-zoning window, no later than the saved tick, with ordinary non-variance extended dates; default omitted, no format bump. See [Public hearings](LAW01_HEARINGS.md).
 
 <a id="chronicle"></a>
 
@@ -1405,3 +1407,9 @@ fields when resaving. Keep a backup before downgrading.
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
 
 Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.
+
+### Regional gateway import quotas
+
+Optional format 2 `economyDomain.gatewayImportQuotas` entries hold an existing gateway ID and hard quota 0, 15, 30 or 60. Absent or empty means legacy; duplicate/invalid/missing gateway IDs and nonempty earlier-format fields are rejected. Existing `trade.gateways` records remain unchanged.
+
+The TRN-06 network incident report is a read-only snapshot of existing obstruction records and their current effects. It adds no persisted fields, history or migration.

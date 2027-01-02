@@ -250,6 +250,10 @@ impl App {
             &family_doctors::referral_status(&self.city),
         );
         page::write("[data-community-status]", &community::status(&self.city));
+        page::refresh_html(
+            "[data-community-area-controls]",
+            &community::area_controls(&self.city),
+        );
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write("[data-medicines-status]", &medicines::status(&self.city));
         page::write(
@@ -439,6 +443,34 @@ impl App {
         self.edited();
         self.show_mood();
         self.show_books();
+    }
+
+    fn sample_site_hearings(&self) {
+        page::write_html("[data-site-hearings]", &hearings::site_options(&self.city));
+    }
+
+    fn hold_site_hearing(&mut self) {
+        let value = page::value(r#"[data-testid="site-hearing-permit"]"#);
+        let Some((key, filed)) = value
+            .rsplit_once('|')
+            .and_then(|(key, filed)| Some((key, filed.parse::<i64>().ok()?)))
+        else {
+            self.tell(Err::<String, _>("Choose a pending permit."));
+            return;
+        };
+        let result = self.city.hold_site_hearing(key, filed);
+        if result.is_ok() {
+            self.edited();
+            self.show_panel();
+            self.show_books();
+        }
+        self.tell(
+            result
+                .map(|delay| format!("Site hearing scheduled: {delay} more ticks."))
+                .map_err(hearings::site_refusal),
+        );
+        self.sample_site_hearings();
+        page::focus(r#"[data-testid="sample-site-hearings"]"#);
     }
 
     fn expand_freight_slots(&mut self) {
@@ -682,6 +714,36 @@ impl App {
                     page::focus(selector);
                 }
             }
+            "apply-community-area" => {
+                let selector = "[data-testid=community-area]";
+                if let Some(field) = page::find::<Element>(selector) {
+                    let text = page::value_of(&field);
+                    let parsed = if text.is_empty() {
+                        Ok(None)
+                    } else {
+                        text.parse::<u32>()
+                            .map(Some)
+                            .map_err(|_| "Choose an existing painted policy area.".to_owned())
+                    };
+                    let result = parsed.and_then(|area| self.city.choose_community_area(area));
+                    let changed = result.is_ok();
+                    self.tell(
+                        result.map(|()| "Neighborhood association scope updated.".to_owned()),
+                    );
+                    if changed {
+                        self.edited();
+                        self.show_panel();
+                    }
+                    let current = self
+                        .city
+                        .community()
+                        .area()
+                        .map(|area| area.to_string())
+                        .unwrap_or_default();
+                    page::set_value(selector, &current);
+                    page::focus(selector);
+                }
+            }
             "road-access-audit" => {
                 let html = budget::road_access_with_shed(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
@@ -737,6 +799,8 @@ impl App {
             "promise-appeal" => self.answer_firms(true),
             "decline-appeal" => self.answer_firms(false),
             "continue-appeal" => self.continue_firm_appeal(),
+            "sample-site-hearings" => self.sample_site_hearings(),
+            "apply-site-hearing" => self.hold_site_hearing(),
             "expand-freight-slots" => self.expand_freight_slots(),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
@@ -1049,6 +1113,7 @@ impl App {
     /// Puts another city in the place of this one, and forgets what was about this one.
     fn replace_city(&mut self, city: City) {
         page::write("[data-area-opinion]", "No opinion area sampled yet.");
+        page::write("[data-site-hearings]", "No permits sampled yet.");
         page::write("[data-service-reach-audit]", "No snapshot sampled yet.");
         self.cancel_gesture();
         self.show.close();

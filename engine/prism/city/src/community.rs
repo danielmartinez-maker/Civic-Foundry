@@ -20,6 +20,7 @@ pub struct Community {
     support: Support,
     /// From 0 to 1.
     members: f64,
+    area: Option<u32>,
 }
 
 /// Each month for each resident.
@@ -61,12 +62,22 @@ impl Feature for Community {
 
     fn of_saved(saved: Self::Saved) -> Self {
         let SavedCommunity { support, members } = saved;
-        Self { support, members }
+        Self {
+            support,
+            members,
+            area: None,
+        }
     }
 
     fn to_saved(&self) -> Self::Saved {
-        let Self { support, members } = *self;
+        let Self {
+            support, members, ..
+        } = *self;
         SavedCommunity { support, members }
+    }
+
+    fn saved(&self) -> Option<SavedCommunity> {
+        (self.support != Support::None || self.members != 0.0).then(|| self.to_saved())
     }
 
     fn can_be(&self, _: u64) -> bool {
@@ -74,6 +85,10 @@ impl Feature for Community {
     }
 
     fn pass_month(&mut self, neighbors: Neighbors) -> f64 {
+        if self.area.is_some() && neighbors.residents <= 0.0 {
+            self.members = 0.0;
+            return 0.0;
+        }
         let goal = would_join(self.support, neighbors.stressed);
         let next = clamp01(self.members + JOINING * (goal - self.members));
         self.members = if next < LEAST { 0.0 } else { next };
@@ -82,6 +97,30 @@ impl Feature for Community {
 }
 
 impl Community {
+    pub fn area(&self) -> Option<u32> {
+        self.area
+    }
+
+    pub(crate) fn set_area(&mut self, area: Option<u32>) {
+        self.area = area;
+    }
+
+    pub(crate) fn clear_area(&mut self) {
+        self.area = None;
+        self.members = 0.0;
+        self.support = Support::None;
+    }
+
+    /// Model the surviving share only over overlapping residents after a boundary change.
+    pub(crate) fn rebase(&mut self, overlap: f64, residents: f64) {
+        let share = if residents > 0.0 {
+            self.members * clamp01(overlap / residents)
+        } else {
+            0.0
+        };
+        self.members = if share < LEAST { 0.0 } else { share };
+    }
+
     pub fn support(&self) -> Support {
         self.support
     }
@@ -115,6 +154,7 @@ mod tests {
         Community {
             support,
             members: 0.0,
+            area: None,
         }
     }
 

@@ -21,3 +21,25 @@ If half of the households are under stress, half as many join. Each month the sh
 **Saves.** The optional field [`community`](SAVE_FORMAT.md#community), absent if there are no groups and the city helps none.
 
 **Not there yet.** Who knows whom, groups with a place on the map, groups that differ by district, and what groups ask of the mayor. The numbers are first guesses.
+
+## Localized neighborhood association (SOC-06 PIN 72768)
+
+In City → Groups of neighbors, select an existing numbered Policy area and
+Apply scope. The same Community owner continues to model one aggregate membership
+share. When localized, the monthly bill and participation target use actual
+residents and measured household stress only at homes inside the painted area;
+the stress relief reaches only those homes. The percentages are modeled group
+participation, not named memberships or a claim that individual residents know
+one another.
+
+To change scopes, turn off support and let the existing share gradually reach
+zero; this avoids transferring memberships from the whole city or another area.
+When a boundary expands, the modeled membership of residents in the overlapping
+cells is preserved and new cells add no inherited members; when cells leave,
+their share is discarded. The existing aggregate model applies its bounded share
+to the currently housed population, not individual migration histories. Removing
+the selected area clears the scope, support and membership in the same edit;
+number reuse cannot inherit a program. A current-format optional
+`communityArea` contains the existing area number; unknown IDs are invalid.
+No new membership stock or save-format bump. Missing scope preserves the ordinary
+citywide policy.

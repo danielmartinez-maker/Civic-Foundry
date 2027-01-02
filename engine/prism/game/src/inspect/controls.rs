@@ -487,6 +487,35 @@ pub fn bridge_upkeep(city: &City, cell: usize) -> String {
     }
 }
 
+/// Explicit web Inspector control, outside the default road snapshot.
+pub fn gateway_import_quota(city: &City, cell: usize) -> String {
+    let Some(quota) = city.economy().gateway_import_quota(cell) else {
+        return String::new();
+    };
+    let options = [None, Some(0), Some(15), Some(30), Some(60)]
+        .map(|choice| {
+            let value = choice.map_or_else(|| "legacy".to_owned(), |n| n.to_string());
+            let label =
+                choice.map_or_else(|| "Legacy / default".to_owned(), |n| format!("{n} units"));
+            option(&value, &label, choice == quota)
+        })
+        .concat();
+    let configured = quota.map_or_else(
+        || "Legacy / default (no general booking cap)".to_owned(),
+        |n| format!("{n} units per dispatch pass"),
+    );
+    let effective = city
+        .import_limit(cell, f64::from(quota.unwrap_or(60)))
+        .or(quota.map(f64::from))
+        .map_or_else(
+            || "No general booking cap".to_owned(),
+            |n| format!("{} units per dispatch pass", plain(n)),
+        );
+    format!(
+        r#"<section data-testid="gateway-import-quota"><h4>Regional import quota</h4><p role="status" data-testid="gateway-quota-status">Configured: {configured}. Effective: {effective}.</p><label for="gateway-import-quota">New import bookings</label><select id="gateway-import-quota" data-testid="gateway-quota-choice">{options}</select><button type="button" class="action-btn" data-testid="apply-gateway-import-quota" data-action="apply-gateway-import-quota">Apply quota</button><p>Existing freight may finish; exports are unchanged. Legacy uses nominal 60 only when the existing road-work restriction applies.</p></section>"#
+    )
+}
+
 /// Road works on the streets at a cell.
 pub fn road_works(city: &City, cell: usize) -> String {
     let sites = city.work_sites(cell);

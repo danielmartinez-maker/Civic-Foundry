@@ -15,6 +15,8 @@ College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_c
 
 For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, explicit sampling, reload reset and removal at both viewport sizes.
 
+For [site-specific hearings](LAW01_HEARINGS.md), run `cargo test -p prism-city site_hearing`; the actual packaged smoke `python tests/smoke/rust_site_hearing_smoke.py` verifies both viewport sizes, an eligible pending permit, one fee, undo/redo, reload and the actual dates without a blanket policy.
+
 ## Where tests go
 
 | What changed | Test |
@@ -256,3 +258,11 @@ TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and 
 BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.
 
 Bridge upkeep / primary feeder cross-test: actual Mountain Valley bridge and a power station, independent journaled edits, exact cash and save/undo/redo/reload at both standard viewports.
+
+### Regional gateway import quotas
+
+`cargo test -p prism-city gateway_import_quota_is_bounded_and_journaled` and `gateway_quota_limits_real_dispatch_and_preserves_existing_cargo` exercise the save and real freight owners. `tests/smoke/rust_gateway_import_quota_smoke.py` covers actual new imports and legacy restore in both standard viewports.
+
+SOC-06: `cargo test -p prism-city --lib district_association` exercises actual area resident billing, one membership share, scope refusal, overlap rebasing and removal/reuse. Portable play acceptance exercises both viewports, undo/redo and reload.
+
+TRN-06 active network incident report: native `network_incident_report` regressions cover real overlap, lane-only versus capacity closure, expiry and bounded rankings; packaged `rust_incident_report_smoke.py` covers work starts/clearance/expiry, two viewports, exact reload and no report mutations.

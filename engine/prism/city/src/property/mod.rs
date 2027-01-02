@@ -63,6 +63,9 @@ impl Property {
             permits: Permits::load(saved.permits.unwrap_or_default())?,
             displacements: Displacements::load(saved.displacements)?,
         };
+        if !property.permits.site_hearings_at(tick) {
+            return Err(Invalid("property"));
+        }
         let last_month = tick - tick % TICKS_PER_MONTH;
         let Self {
             ledger,

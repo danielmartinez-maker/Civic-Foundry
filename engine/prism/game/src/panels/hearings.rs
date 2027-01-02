@@ -3,7 +3,7 @@
 use prism_city::city::City;
 use prism_city::city::hearings::HEARD;
 use prism_city::hearings::{PRICE, TRUST_TICKS};
-use prism_city::property::permits::Stage;
+use prism_city::property::permits::{SiteHearingRefusal, Stage};
 use prism_city::protests::USUAL;
 
 use super::budget::plural;
@@ -47,6 +47,43 @@ pub fn status(city: &City) -> String {
     format!(
         "{waiting} for a permit now. New ones wait {longer} longer than without hearings. {effect} Not paid yet: {}.",
         money(hearings.owed())
+    )
+}
+
+pub fn site_refusal(reason: SiteHearingRefusal) -> &'static str {
+    match reason {
+        SiteHearingRefusal::Stale => "That permit is no longer the same request.",
+        SiteHearingRefusal::AlreadyHeard => "This permit already has a site-specific hearing.",
+        SiteHearingRefusal::TooLate => "The zoning decision is already due.",
+        SiteHearingRefusal::NotOrdinary => "This permit has another hearing or variance.",
+        SiteHearingRefusal::NoNeighbor => "No occupied neighboring home or valid lot remains.",
+        SiteHearingRefusal::Overflow => "The permit dates cannot be extended.",
+    }
+}
+
+pub fn site_options(city: &City) -> String {
+    let sites = city.site_hearings();
+    if sites.is_empty() {
+        return r#"<p class="legend">No eligible pending permits beside an occupied home. Sample again after new filings.</p>"#.to_owned();
+    }
+    let width = city.world.terrain().grid.width;
+    let position = |cell: usize| format!("({}, {})", cell % width, cell / width);
+    let mut options = String::from(r#"<option value="">Choose a permit</option>"#);
+    for site in sites {
+        let value = super::escape(&format!("{}|{}", site.key, site.filed_tick));
+        let label = super::escape(&format!(
+            "{}: lot {}, neighbor {}, +{} ticks",
+            site.key,
+            position(site.cell),
+            position(site.neighbor),
+            site.delay
+        ));
+        options += &format!(r#"<option value="{value}">{label}</option>"#);
+    }
+    format!(
+        r#"<p class="legend">Pending permits at tick {} (up to 16). One hearing costs {} at the next service settlement; it does not start the blanket policy. Sample again after time or construction changes.</p><label class="field-row"><span>Pending permit</span><select data-testid="site-hearing-permit">{options}</select></label><button class="panel-btn" type="button" data-action="apply-site-hearing" data-testid="apply-site-hearing">Hold site hearing</button>"#,
+        city.tick,
+        money(PRICE),
     )
 }
 

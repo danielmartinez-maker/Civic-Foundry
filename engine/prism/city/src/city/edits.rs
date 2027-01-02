@@ -87,7 +87,10 @@ use crate::public_homes::{HomesRefusal, Plan, PublicRent};
 use crate::referendums::ReferendumRefusal;
 use crate::renewables::{Source, SourceRefusal};
 use crate::rescue::RescueRefusal;
-use crate::research::{ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage};
+use crate::research::{
+    ClinicalQuote, ClinicalRefusal, NoCollege, PatentRefusal, PatentStage, PrivateResearchQuote,
+    PrivateResearchRefusal,
+};
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, FleetRefusal, ServiceKind};
@@ -256,9 +259,11 @@ edits! {
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
     FileResearchPatent file_research_patent do_file_research_patent(stage: PatentStage) -> Result<f64, PatentRefusal>;
     CommissionClinicalStudy commission_clinical_study do_commission_clinical_study(cell: usize, cases: u64) -> Result<ClinicalQuote, ClinicalRefusal>;
+    CommissionPrivateResearch commission_private_research do_commission_private_research(cell: usize, firm_id: &str => String, staff: u32, fee_cents: i64) -> Result<PrivateResearchQuote, PrivateResearchRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
+    HoldSiteHearing hold_site_hearing do_hold_site_hearing(key: &str => String, filed: i64) -> Result<i64, crate::property::permits::SiteHearingRefusal>;
     SetSeasonalPricing set_seasonal_pricing do_set_seasonal_pricing(enabled: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
@@ -379,6 +384,7 @@ edits! {
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
     SetDispatchOrdering set_dispatch_ordering do_set_dispatch_ordering(ordering: DispatchOrdering) -> ();
     SetLoadingOverflow set_loading_overflow do_set_loading_overflow(overflow: LoadingOverflow) -> ();
+    SetGatewayImportQuota set_gateway_import_quota do_set_gateway_import_quota(cell: usize, units: Option<u32>) -> Result<(), crate::economy::GatewayQuotaRefusal>;
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
@@ -400,6 +406,7 @@ edits! {
     SupportOnly support_only do_support_only(families: Families) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();
     SupportGroups support_groups do_support_groups(support: Support) -> ();
+    ChooseCommunityArea choose_community_area do_choose_community_area(area: Option<u32>) -> Result<(), String>;
     TalkWithProtesters talk_with_protesters do_talk_with_protesters() -> Result<March, ProtestRefusal>;
     TaxEmissions tax_emissions do_tax_emissions(rate: EmissionRate) -> ();
     TearDown tear_down do_tear_down(cell: usize) -> Result<Cleared, ClearRefusal>;

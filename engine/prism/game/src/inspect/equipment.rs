@@ -47,3 +47,48 @@ pub fn refused(refusal: EquipmentRefusal) -> &'static str {
         }
     }
 }
+
+pub fn private_research(city: &prism_city::city::City, cell: usize) -> String {
+    use prism_city::research::Effort;
+    if city.training().college().is_none()
+        || city.research().effort() == Effort::None
+        || city.economy().firm_equipment_at(cell).is_none()
+    {
+        return String::new();
+    }
+    let detail = match city.private_research_quote(cell) {
+        Ok(quote) => {
+            let price = grouped(quote.fee_cents as f64 / 100.0, 2, 2);
+            let reserve = grouped(quote.reserve_cents as f64 / 100.0, 2, 2);
+            let gain = grouped(quote.gain * 100.0, 3, 3);
+            format!(
+                r#"<p>Staffed workers counted: {}. Firm pays ${price}, retaining ${reserve} for payroll. Gain: {gain} percentage points of existing research knowledge. No city funds or private patent.</p><button type="button" class="action-btn" data-testid="private-research-contract" data-firm="{}" data-staff="{}" data-fee="{}" data-gain="{}">Sponsor college research</button>"#,
+                quote.staff,
+                crate::panels::escape(&quote.firm_id),
+                quote.staff,
+                quote.fee_cents,
+                quote.gain
+            )
+        }
+        Err(reason) => format!("<p>{}</p>", private_research_refused(reason)),
+    };
+    format!(
+        r#"<section data-testid="private-research" aria-labelledby="private-research-heading"><h4 id="private-research-heading" tabindex="-1">Private research contract</h4>{detail}</section>"#
+    )
+}
+
+pub fn private_research_refused(
+    reason: prism_city::research::PrivateResearchRefusal,
+) -> &'static str {
+    use prism_city::research::PrivateResearchRefusal::*;
+    match reason {
+        NoCollege => "There is no college to sponsor.",
+        NoManufacturer => "Only an operating manufacturer with filled jobs can sponsor research.",
+        CashReserve => "The firm cannot pay and keep its payroll reserve.",
+        AccountingLimit => "The accounting limit prevents another research payment.",
+        NotFunded => "Fund the college's research first.",
+        AlreadyThisMonth => "A manufacturer has already sponsored research this month.",
+        NoGap => "No eligible research gain remains at this effort.",
+        ChangedQuote => "The research terms changed. Review the current quote.",
+    }
+}
