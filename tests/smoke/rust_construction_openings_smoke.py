@@ -42,6 +42,34 @@ def check(width: int, height: int) -> None:
         expect(detail).to_contain_text("Physical opening: tick 115")
         expect(detail).to_contain_text("Financing milestone: tick 50")
         expect(detail).to_contain_text("Heavy works")
+        game.call("inspect", 0, 2)
+        control = page.get_by_test_id("site-commissioning-toggle")
+        expect(control).to_have_text("Require commissioning inspection")
+        old = game.save()
+        control.press("Enter")
+        expect(control).to_be_disabled()
+        held = game.save()
+        def site(save):
+            return next(b for b in save["buildings"]["items"] if (b["x"], b["y"]) == (0, 2))
+        assert site(held)["commissioningRequired"] is True
+        assert held["treasury"] == old["treasury"]
+        page.get_by_test_id("undo").press("Enter")
+        assert game.save() == old
+        page.get_by_test_id("redo").press("Enter")
+        assert game.save() == held
+        game.load(held)
+        game.call("step", 115)
+        actual = game.save()
+        assert site(actual)["status"] == "construction"
+        assert site(actual)["commissioningRequired"] is True
+        game.call("inspect", 0, 2)
+        expect(control).to_have_text("Clear commissioning inspection")
+        expect(control).to_be_enabled()
+        control.press("Enter")
+        cleared = game.save()
+        assert "commissioningRequired" not in site(cleared)
+        game.call("step", 1)
+        assert site(game.save())["status"] == "occupied"
     print(f"BLD05_CONSTRUCTION_OPENINGS_PASS {width}x{height}")
 
 
