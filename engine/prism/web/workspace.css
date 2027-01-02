@@ -55,7 +55,7 @@
 .meter-track, .meter-fill, .rci-bar { border-radius: 5px; }
 .speed-group, .top-actions { gap: 4px; }
 .clock { gap: 2px; }
-.speed-btn, .plate-btn, .rail-tab, .tool-filters button, .clear-layer {
+.speed-btn, .plate-btn, .rail-tab, :is(.tool-filters, .stadium-commissioning-choices) button, .clear-layer {
   color: var(--ink);
   border-radius: 18px;
   border: 1px solid #c1e8fb;
@@ -66,7 +66,7 @@
 }
 .speed-btn { width: 34px; height: 32px; }
 .plate-btn { padding: 8px 11px; }
-.speed-btn.active, .plate-btn.active, .rail-tab.active, .tool-filters [aria-pressed="true"] {
+.speed-btn.active, .plate-btn.active, .rail-tab.active, :is(.tool-filters, .stadium-commissioning-choices) [aria-pressed="true"] {
   background: linear-gradient(#fff5a3, #ffca43);
   color: #153453;
   border-color: #fff8bc;
@@ -92,7 +92,7 @@
   color: white;
   box-shadow: none;
 }
-.rail-tab:hover, .plate-btn:hover, .speed-btn:hover, .tool-filters button:hover,
+.rail-tab:hover, .plate-btn:hover, .speed-btn:hover, :is(.tool-filters, .stadium-commissioning-choices) button:hover,
 .clear-layer:hover, .disclosure:hover { background: #b9edff; color: var(--ink); transform: none; box-shadow: none; }
 .plate, .permit {
   background: var(--sea);
@@ -195,8 +195,8 @@
 .undo { display: flex; gap: 6px; align-items: center; }
 .undo .glyph { width: 15px; height: 15px; }
 .undo:disabled { opacity: .55; }
-.tool-filters { display: flex; gap: 3px; padding: 3px; background: #074f79; border-radius: 22px; }
-.tool-filters button { padding: 5px 14px; }
+:is(.tool-filters, .stadium-commissioning-choices) { display: flex; gap: 3px; padding: 3px; background: #074f79; border-radius: 22px; }
+:is(.tool-filters, .stadium-commissioning-choices) button { padding: 5px 14px; }
 .build-bar {
   border-radius: 36px;
   padding: 9px 8px;
@@ -285,7 +285,7 @@
   .filtered .tool-tile { width: 92px; }
   /* Keep the labeled construction/history buttons away from the left rail. */
   .tool-row { gap: 5px; }
-  .tool-filters button { padding: 5px 9px; }
+  :is(.tool-filters, .stadium-commissioning-choices) button { padding: 5px 9px; }
   .undo { padding: 8px 6px; gap: 4px; }
   .drawer { width: calc(100 * var(--vw) - 380px); }
   .tool-caption span { display: none; }
@@ -561,7 +561,7 @@
 .sidecar:has(#layer-options:not([hidden])) .permit { flex-shrink: 0; max-height: 60%; }
 :where(:root[data-room~="width-800"]) {
   .tool-row { flex-wrap: wrap; justify-content: center; }
-  .tool-filters button { padding: 5px 8px; font-size: 13px; }
+  :is(.tool-filters, .stadium-commissioning-choices) button { padding: 5px 8px; font-size: 13px; }
   .undo { font-size: 0; gap: 0; }
   .topbar { flex-wrap: wrap; }
 }
@@ -600,7 +600,7 @@
   --sea: linear-gradient(#00263d, #00263d);
   --glass: linear-gradient(#fff, #fff);
 }
-[data-contrast="strong"] :is(.topbar, .rail, .tool-caption, .sound-caption, .tool-filters, .canvas-hint, .map-note) {
+[data-contrast="strong"] :is(.topbar, .rail, .tool-caption, .sound-caption, .tool-filters, .stadium-commissioning-choices, .canvas-hint, .map-note) {
   background: #00263d;
 }
 [data-contrast="strong"] :is(.topbar, .rail, .drawer, .permit, .layers, .build-bar, .tool-caption, .sound-caption, .city-guide, .map-note) {

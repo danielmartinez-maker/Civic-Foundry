@@ -377,12 +377,34 @@ mod tests {
         run_to(&mut ordinary, due - 50);
         assert!(!ordinary.stadium().unwrap().matches().is_empty());
 
+        // The living scenario starts at tick 110. Commissioning ends at 510,
+        // which opens the venue but does not invent a match off the 200-tick cadence.
+        let first_match = due.div_ceil(TICKS_PER_MATCH) * TICKS_PER_MATCH;
+        run_to(&mut city, due - 1);
+        assert!(!city.stadium().unwrap().is_open_at(city.tick));
+        assert_eq!(city.match_forecast(20), Some(0.0));
+        assert!(city.stadium().unwrap().matches().is_empty());
         run_to(&mut city, due);
         run_to(&mut loaded, due);
         assert_eq!(json(&city), json(&loaded));
-        assert_eq!(city.stadium().unwrap().matches()[0].tick, due);
-        assert!(city.stadium().unwrap().matches()[0].people > 0);
+        assert!(city.stadium().unwrap().is_open_at(city.tick));
         assert!(city.match_forecast(20).unwrap() > 0.0);
+        if first_match > due {
+            run_to(&mut city, first_match - 1);
+            assert!(city.stadium().unwrap().matches().is_empty());
+        }
+        run_to(&mut city, first_match);
+        run_to(&mut loaded, first_match);
+        assert_eq!(json(&city), json(&loaded));
+        let [game] = city.stadium().unwrap().matches() else {
+            panic!("one match at the first regular tick after commissioning");
+        };
+        assert_eq!(game.tick, first_match);
+        assert!(game.people > 0);
+        let tickets = city.treasury.audit().postings;
+        assert!(tickets.iter().any(|it| {
+            it.posting.reason == TICKETS && it.posting.amount == f64::from(game.people) * 20.0
+        }));
     }
 
     #[test]
