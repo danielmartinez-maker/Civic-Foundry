@@ -365,3 +365,5 @@ Commissioning holds belong to Buildings, never Property financing; the existing 
 `City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).
 
 Bridge-span resurfacing is a bounded read and selective edit of existing Pavement physical links, with Treasury as the single cash owner.
+
+Stadium commissioning is owned by the existing Stadium; the match scheduling, actual goers and visitor draw read its due-tick gate, while Treasury owns the unchanged construction and operating payments.

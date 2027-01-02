@@ -2,7 +2,7 @@
 
 use prism_game::keys::{self, Action};
 use prism_game::scene::camera::Point;
-use prism_game::tools::{self, TOOLS, Tool, ToolSpec};
+use prism_game::tools::{self, Tool, ToolSpec};
 use web_sys::{Element, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
 
 use crate::app::App;
@@ -126,7 +126,7 @@ impl App {
     }
 
     pub fn pick_tool(&mut self, id: &str) {
-        let Some(spec) = TOOLS.iter().find(|it| it.id == id) else {
+        let Some(spec) = tools::by_id(id) else {
             return;
         };
         self.cancel_gesture();

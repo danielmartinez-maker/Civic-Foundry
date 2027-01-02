@@ -2370,7 +2370,12 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         inspections: save.inspections,
         oversight: save.oversight,
         festivals: save.festivals,
-        stadium: save.stadium,
+        stadium: save.stadium.map(|mut stadium| {
+            if !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2) {
+                stadium.commissioning_until = None;
+            }
+            stadium
+        }),
         training: save.training,
         libraries: save.libraries.unwrap_or_default(),
         heating: save.heating,

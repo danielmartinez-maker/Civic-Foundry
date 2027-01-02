@@ -2,8 +2,8 @@
 
 use super::{City, PlaceRefusal};
 use crate::stadium::{
-    CONSTRUCTION_COST, LABEL, Match, NoSuchPrice, OPERATING_COST, PLACES, Stadium, TICKETS,
-    TICKS_PER_MATCH,
+    COMMISSIONING_DURATIONS, CONSTRUCTION_COST, CommissioningRefusal, LABEL, Match, NoSuchPrice,
+    OPERATING_COST, PLACES, Stadium, TICKETS, TICKS_PER_MATCH,
 };
 
 impl City {
@@ -18,6 +18,28 @@ impl City {
 
     /// Builds it at these coordinates and pays for it.
     pub(super) fn do_place_stadium(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+        self.place_stadium_due(x, y, None)
+    }
+
+    pub(super) fn do_place_stadium_with_commissioning(
+        &mut self,
+        x: f64,
+        y: f64,
+        duration: u64,
+    ) -> Result<(), CommissioningRefusal> {
+        if !COMMISSIONING_DURATIONS.contains(&duration) {
+            return Err(CommissioningRefusal::InvalidDuration);
+        }
+        let due = self
+            .tick
+            .checked_add(duration)
+            .filter(|&until| until <= prism_domain::js_math::MAX_SAFE_INTEGER as u64)
+            .ok_or(CommissioningRefusal::InvalidDuration)?;
+        self.place_stadium_due(x, y, Some(due))
+            .map_err(CommissioningRefusal::Place)
+    }
+
+    fn place_stadium_due(&mut self, x: f64, y: f64, due: Option<u64>) -> Result<(), PlaceRefusal> {
         if self.stadium.is_some() {
             return Err(PlaceRefusal::OnlyOne);
         }
@@ -25,7 +47,10 @@ impl City {
         self.treasury
             .try_debit(CONSTRUCTION_COST, format!("Build {LABEL}"))
             .map_err(|_| PlaceRefusal::InsufficientFunds)?;
-        self.stadium = Some(Stadium::new(cell));
+        self.stadium = Some(match due {
+            Some(until) => Stadium::commissioned(cell, until),
+            None => Stadium::new(cell),
+        });
         Ok(())
     }
 
@@ -44,6 +69,9 @@ impl City {
         let Some(stadium) = &self.stadium else {
             return Vec::new();
         };
+        if !stadium.is_open_at(self.tick) {
+            return Vec::new();
+        }
         self.event_goers(stadium.cell(), stadium.fans(price), PLACES)
     }
 
@@ -58,7 +86,7 @@ impl City {
     pub(super) fn match_at(&self, tick: u64) -> Option<&Stadium> {
         self.stadium
             .as_ref()
-            .filter(|_| tick.is_multiple_of(TICKS_PER_MATCH))
+            .filter(|stadium| stadium.is_open_at(tick) && tick.is_multiple_of(TICKS_PER_MATCH))
     }
 
     /// Those who came watch the match, and have paid for it.
@@ -67,6 +95,9 @@ impl City {
         let Some(stadium) = &mut self.stadium else {
             return;
         };
+        if !stadium.is_open_at(tick) {
+            return;
+        }
         let price = stadium.price();
         let Match { people, .. } = stadium.hold(seed, tick, people);
         let income = f64::from(people) * f64::from(price);

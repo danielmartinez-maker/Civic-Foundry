@@ -3,9 +3,7 @@
 use std::cmp::Ordering;
 
 use prism_city::city::City;
-use prism_city::stadium::{
-    LABEL, Match, NoSuchPrice, OPERATING_COST, PLACES, PRICES, Stadium, next_match,
-};
+use prism_city::stadium::{LABEL, Match, NoSuchPrice, OPERATING_COST, PLACES, PRICES, Stadium};
 
 use super::Inspection;
 use super::controls::{option, short_dollars};
@@ -18,11 +16,16 @@ pub fn stadium(city: &City, stadium: &Stadium) -> Inspection {
     let mut lines = vec![
         format!(
             "Next match: in {}",
-            months(next_match(city.tick) - city.tick)
+            months(stadium.next_open_match(city.tick) - city.tick)
         ),
         format!("Room for {} people", grouped(PLACES, 0, 0)),
         format!("Upkeep: {} each month", short_dollars(OPERATING_COST)),
     ];
+    if !stadium.is_open_at(city.tick)
+        && let Some(until) = stadium.commissioning_until()
+    {
+        lines.push(format!("Stadium commissioning until tick {until}. No matches, trips or ticket income while closed."));
+    }
     lines.extend(stadium.matches().last().map(went));
     lines.push(form(stadium.matches()));
     if !city.can_be_reached(stadium.cell()) {
@@ -66,6 +69,13 @@ pub fn tickets(city: &City, cell: usize) -> String {
     let Some(stadium) = city.stadium().filter(|it| it.cell() == cell) else {
         return String::new();
     };
+    if !stadium.is_open_at(city.tick)
+        && let Some(until) = stadium.commissioning_until()
+    {
+        return format!(
+            r#"<section data-testid="stadium" aria-labelledby="stadium-heading"><h4 id="stadium-heading" tabindex="-1">Commissioning</h4><p>Closed until tick {until}. No match tickets during commissioning; upkeep continues.</p></section>"#
+        );
+    }
     let prices = PRICES.map(|price| {
         let people = city.match_forecast(price).unwrap_or(0.0).round();
         let label = format!(

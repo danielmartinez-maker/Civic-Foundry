@@ -300,6 +300,7 @@ edits! {
     PlaceHeatPlant place_heat_plant do_place_heat_plant(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceShelter place_shelter do_place_shelter(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceStadium place_stadium do_place_stadium(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceStadiumWithCommissioning place_stadium_with_commissioning do_place_stadium_with_commissioning(x: f64, y: f64, duration: u64) -> Result<(), crate::stadium::CommissioningRefusal>;
     PlaceStop place_stop do_place_stop(kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceUtility place_utility do_place_utility(kind: UtilityKind, x: f64, y: f64) -> Result<(), PlaceUtilityRefusal>;
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;

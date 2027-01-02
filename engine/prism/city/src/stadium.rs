@@ -25,6 +25,14 @@ pub const PRICES: [u32; 4] = [10, 20, 30, 40];
 const USUAL_PRICE: u32 = 20;
 /// A match is this often.
 pub const TICKS_PER_MATCH: u64 = 200;
+/// Optional municipal commissioning durations, selected only at placement.
+pub const COMMISSIONING_DURATIONS: [u64; 3] = [100, 200, 400];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommissioningRefusal {
+    InvalidDuration,
+    Place(crate::city::PlaceRefusal),
+}
 /// Nobody pays this much.
 const TOO_MUCH: f64 = 50.0;
 /// The shares of residents and of guests of hotels who like to watch a club that does neither
@@ -62,6 +70,7 @@ pub struct Match {
 pub struct Stadium {
     cell: usize,
     price: u32,
+    commissioning_until: Option<u64>,
     /// The last ones, oldest first.
     matches: Vec<Match>,
 }
@@ -87,6 +96,7 @@ impl Stadium {
         Self {
             cell,
             price: USUAL_PRICE,
+            commissioning_until: None,
             matches: Vec::new(),
         }
     }
@@ -112,10 +122,20 @@ impl Stadium {
         stadium
             .set_price(saved.price)
             .map_err(|_| Invalid("stadium"))?;
+        let due = saved.commissioning_until;
+        if due.is_some_and(|until| {
+            until == 0
+                || until > prism_domain::js_math::MAX_SAFE_INTEGER as u64
+                || until.saturating_sub(tick) > 400
+        }) {
+            return Err(Invalid("stadium"));
+        }
+        stadium.commissioning_until = due;
         let mut before = 0;
         for it in &saved.matches {
             let is_possible = it.tick > before
                 && it.tick <= tick
+                && stadium.is_open_at(it.tick)
                 && it.tick.is_multiple_of(TICKS_PER_MATCH)
                 && f64::from(it.people) <= PLACES
                 && it.goals.iter().all(|&goals| goals <= CHANCES);
@@ -146,7 +166,37 @@ impl Stadium {
             x: (self.cell % width) as f64,
             y: (self.cell / width) as f64,
             price: self.price,
+            commissioning_until: self.commissioning_until,
             matches: matches.collect(),
+        }
+    }
+
+    pub fn commissioning_until(&self) -> Option<u64> {
+        self.commissioning_until
+    }
+
+    pub fn is_open_at(&self, tick: u64) -> bool {
+        self.commissioning_until.is_none_or(|until| tick >= until)
+    }
+
+    pub(crate) fn commissioned(cell: usize, until: u64) -> Self {
+        Self {
+            commissioning_until: Some(until),
+            ..Self::new(cell)
+        }
+    }
+
+    /// The next scheduled match which the venue can actually host.
+    pub fn next_open_match(&self, tick: u64) -> u64 {
+        let next = next_match(tick);
+        if let Some(until) = self.commissioning_until {
+            next.max(
+                until
+                    .div_ceil(TICKS_PER_MATCH)
+                    .saturating_mul(TICKS_PER_MATCH),
+            )
+        } else {
+            next
         }
     }
 
@@ -210,7 +260,7 @@ impl Stadium {
 
     /// How many shops a match that is near is worth to those who think of visiting the city.
     pub(crate) fn sights(&self, tick: u64) -> f64 {
-        if next_match(tick) <= tick + EVE {
+        if self.is_open_at(tick) && self.next_open_match(tick) <= tick + EVE {
             SIGHTS * self.form()
         } else {
             0.0
@@ -296,6 +346,12 @@ mod tests {
         replacement.place_stadium(x, y).unwrap();
         assert_eq!(replacement.stadium().unwrap().commissioning_until(), None);
 
+        run_to(&mut city, 200);
+        assert!(
+            city.street_journeys()
+                .iter()
+                .all(|journey| journey.destination != cell)
+        );
         run_to(&mut city, due - 50);
         assert!(city.stadium().unwrap().matches().is_empty());
         assert_eq!(city.match_forecast(20), Some(0.0));
@@ -317,6 +373,20 @@ mod tests {
         assert_eq!(city.stadium().unwrap().matches()[0].tick, due);
         assert!(city.stadium().unwrap().matches()[0].people > 0);
         assert!(city.match_forecast(20).unwrap() > 0.0);
+    }
+
+    #[test]
+    fn commissioning_save_refuses_impossible_dates_and_early_matches() {
+        let (mut city, _) = city();
+        let mut saved: serde_json::Value = serde_json::from_slice(&json(&city)).unwrap();
+        for until in [0, city.tick + 401] {
+            saved["stadium"]["commissioningUntil"] = until.into();
+            assert!(City::load(&serde_json::to_vec(&saved).unwrap()).is_err());
+        }
+        run_to(&mut city, 200);
+        let mut saved: serde_json::Value = serde_json::from_slice(&json(&city)).unwrap();
+        saved["stadium"]["commissioningUntil"] = 300.into();
+        assert!(City::load(&serde_json::to_vec(&saved).unwrap()).is_err());
     }
 
     #[test]

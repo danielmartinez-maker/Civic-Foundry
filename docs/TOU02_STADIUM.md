@@ -31,3 +31,5 @@ A city can have one stadium. Pick the Stadium tool (F) and build it on a free ce
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#stadium).
 
 **Not there yet.** There are no conventions, other clubs or leagues, seasons, season tickets or clubs that leave a city. People buy tickets when they set off, and nobody sees them on the seats. Fans from other cities only come as guests of hotels.
+
+Optional stadium construction commissioning is available in Leisure (100, 200 or 400 ticks). Match scheduling, ticket revenue and visitor draw are suspended until due, with normal upkeep. See [Stadium commissioning](BLD07_STADIUM_COMMISSIONING.md).

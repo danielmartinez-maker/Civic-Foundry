@@ -40,6 +40,7 @@ pub enum Tool {
     Park(ParkKind),
     Hotel(HotelKind),
     Stadium,
+    StadiumCommissioned(u64),
     College,
     Library,
     Shelter,
@@ -253,6 +254,35 @@ pub const TOOLS: [ToolSpec; 41] = [
     spec(Tool::Bulldoze, "bulldoze", "Bulldoze", 'B'),
 ];
 
+/// Explicit commissioning alternatives have no additional keyboard shortcut.
+pub const STADIUM_COMMISSIONING_TOOLS: [ToolSpec; 3] = [
+    spec(
+        Tool::StadiumCommissioned(100),
+        "stadium-commission-100",
+        "Stadium +100 ticks commissioning",
+        ' ',
+    ),
+    spec(
+        Tool::StadiumCommissioned(200),
+        "stadium-commission-200",
+        "Stadium +200 ticks commissioning",
+        ' ',
+    ),
+    spec(
+        Tool::StadiumCommissioned(400),
+        "stadium-commission-400",
+        "Stadium +400 ticks commissioning",
+        ' ',
+    ),
+];
+
+pub fn by_id(id: &str) -> Option<&'static ToolSpec> {
+    TOOLS
+        .iter()
+        .chain(STADIUM_COMMISSIONING_TOOLS.iter())
+        .find(|it| it.id == id)
+}
+
 /// The step of a growing city from which on players have a tool, if they get tools step by
 /// step. The sizes in [`prism_city::goals`] are the steps.
 pub fn step_of(tool: Tool) -> u32 {
@@ -272,6 +302,7 @@ pub fn step_of(tool: Tool) -> u32 {
         | Tool::Cemetery(PlaceOfRest::Crematorium)
         | Tool::Hotel(HotelKind::Hotel) => 2,
         Tool::Stadium
+        | Tool::StadiumCommissioned(_)
         | Tool::College
         | Tool::Stop(StopKind::MetroStation)
         | Tool::Depot(DepotKind::RailYard)
@@ -321,6 +352,16 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Stadium => city
             .place_stadium(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more stadiums")),
+        Tool::StadiumCommissioned(duration) => city
+            .place_stadium_with_commissioning(x, y, duration)
+            .map_err(|reason| match reason {
+                prism_city::stadium::CommissioningRefusal::InvalidDuration => {
+                    "invalid commissioning duration"
+                }
+                prism_city::stadium::CommissioningRefusal::Place(refusal) => {
+                    place_refusal(refusal, "no more stadiums")
+                }
+            }),
         Tool::College => city
             .place_college(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more colleges")),
