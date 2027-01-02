@@ -106,7 +106,7 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 ## Droughts
 
-In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md).
+In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md). City → Water and droughts also offers an optional [drought source reserve](docs/UTL03_DROUGHT_SOURCE_RESERVE.md) leaving one fifth of modeled mapped surface yield unextracted, without reducing wells or stored water.
 
 ## Storms
 
