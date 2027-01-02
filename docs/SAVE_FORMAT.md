@@ -190,6 +190,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Groups of neighbors.** `community` has how the city helps them, `support`, which is `rooms` or `staff` and absent for no help, and the share of residents who are `members`, from 0.001 to 1, or 0. It is absent if there are no groups and the city helps none. Another share, or a field that says nothing, makes a save invalid. See [Groups of neighbors](SOC06_COMMUNITY.md).
 
+The optional current-format `communityArea` is the selected existing numbered policy area for local Community support. It must resolve to an area in the same save. No separate membership stock is persisted; removal clears it.
+
 <a id="step-free"></a>
 
 **Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md). The on-demand service reach audit uses existing resident and building access observations and stores no additional save fields.
