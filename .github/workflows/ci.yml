@@ -1,8 +1,15 @@
 name: Civic Foundry CI
 
+# PRF-08: the same verification as before, in parallel instead of in one
+# sequential job. `acceptance`, `rust` and `package` stay as gate jobs with
+# their old names; every test, smoke and packaging step still runs on code
+# changes. Claim/docs-only changes run the fast lane (format, lint, policy,
+# Node tests) because they cannot change the game.
+
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -10,12 +17,55 @@ permissions:
 
 concurrency:
   group: civic-foundry-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request replaces its run; main runs always finish,
+  # so rapid merges do not cancel each other's verification.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pull requests and main verify with the ci profile (thin LTO, parallel
+  # codegen); release tags build the shipped fat-LTO profile.
+  CIVIC_BUILD_PROFILE: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'ci' }}
 
 jobs:
-  acceptance:
-    # Playwright 1.55 cannot install Chromium's system dependencies on Ubuntu 26.04,
-    # which ubuntu-latest now resolves to; keep the browser smokes on 24.04.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Classify the change
+        id: classify
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE_SHA" HEAD)
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$files"
+          code=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*|*.md) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  fast:
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -32,34 +82,343 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Fast verification
         run: npm run verify:fast
-      - name: Dependency security audit
-        run: npm run security:audit
-      - name: Install atlas rasterizer and browser smoke runtime
-        run: |
-          python -m pip install playwright==1.55.0 Pillow==11.3.0
-          python -m playwright install --with-deps chromium
-      - name: Asset source validation
-        run: npm run assets:check
-      - name: Production build
-        run: npm run build
-      - name: Portable browser and visual acceptance
-        run: npm run test:smoke:portable
-      - name: Preserve smoke diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@v6.0.0
-        with:
-          name: civic-foundry-smoke-diagnostics-${{ github.sha }}
-          path: test-artifacts/
-          if-no-files-found: ignore
-          retention-days: 7
 
-  rust:
+  audit:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+      - name: Node 22
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Dependency security audit
+        run: npm run security:audit
+
+  assets:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Asset source validation
+        run: npm run assets:check
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Playwright 1.55 cannot install Chromium's system dependencies on Ubuntu 26.04,
+    # which ubuntu-latest now resolves to; keep the browser work on 24.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Node 22
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Cache the pinned Rust toolchain
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: rust-1.98.0-${{ runner.os }}-${{ hashFiles('engine/prism/Cargo.lock') }}
+          restore-keys: rust-1.98.0-${{ runner.os }}-
       - name: Install the pinned Rust toolchain
         working-directory: engine/prism
         run: rustup toolchain install
-      - name: Rust format, lints and tests
-        run: npm run prism:check
+      - name: Cache Cargo build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/prism
+          shared-key: wasm-build
+      - name: Cache the browser
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.55.0-${{ runner.os }}
+      - name: Install atlas rasterizer runtime
+        run: |
+          python -m pip install --quiet playwright==1.55.0 Pillow==11.3.0
+          python -m playwright install chromium
+      - name: Production build and 3D view
+        run: |
+          npm run build
+          npm run build:view
+      - name: Share the build with the smokes and the package
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: civic-foundry-dist-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke:
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: play-0
+            command: CIVIC_PLAY_SHARD=0/12 python tests/smoke/rust_play_smoke.py
+          - name: play-1
+            command: CIVIC_PLAY_SHARD=1/12 python tests/smoke/rust_play_smoke.py
+          - name: play-2
+            command: CIVIC_PLAY_SHARD=2/12 python tests/smoke/rust_play_smoke.py
+          - name: play-3
+            command: CIVIC_PLAY_SHARD=3/12 python tests/smoke/rust_play_smoke.py
+          - name: play-4
+            command: CIVIC_PLAY_SHARD=4/12 python tests/smoke/rust_play_smoke.py
+          - name: play-5
+            command: CIVIC_PLAY_SHARD=5/12 python tests/smoke/rust_play_smoke.py
+          - name: play-6
+            command: CIVIC_PLAY_SHARD=6/12 python tests/smoke/rust_play_smoke.py
+          - name: play-7
+            command: CIVIC_PLAY_SHARD=7/12 python tests/smoke/rust_play_smoke.py
+          - name: play-8
+            command: CIVIC_PLAY_SHARD=8/12 python tests/smoke/rust_play_smoke.py
+          - name: play-9
+            command: CIVIC_PLAY_SHARD=9/12 python tests/smoke/rust_play_smoke.py
+          - name: play-10
+            command: CIVIC_PLAY_SHARD=10/12 python tests/smoke/rust_play_smoke.py
+          - name: play-11
+            command: CIVIC_PLAY_SHARD=11/12 python tests/smoke/rust_play_smoke.py
+          - name: recovery
+            command: python tests/smoke/rust_recovery_smoke.py
+          - name: ticks
+            command: python tests/smoke/rust_ticks_smoke.py
+          - name: housing
+            command: python tests/smoke/rust_housing_smoke.py
+          - name: map
+            command: python tests/smoke/rust_map_smoke.py
+          - name: pictures
+            command: python tests/smoke/rust_pictures_smoke.py
+          - name: solid
+            command: python tests/smoke/rust_solid_smoke.py
+          - name: view
+            command: python tests/smoke/rust_view_smoke.py
+          - name: render-regressions
+            command: python tests/smoke/rust_render_regressions_smoke.py
+          - name: small
+            command: >-
+              python tests/smoke/rust_grant_application_smoke.py &&
+              python tests/smoke/rust_collateral_smoke.py &&
+              python tests/smoke/rust_court_bench_smoke.py &&
+              python tests/smoke/rust_terminal_capacity_smoke.py &&
+              python tests/smoke/rust_pavement_smoke.py &&
+              python tests/smoke/rust_maps_smoke.py
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Cache the browser
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.55.0-${{ runner.os }}
+      - name: Install browser smoke runtime
+        run: |
+          python -m pip install --quiet playwright==1.55.0 Pillow==11.3.0
+          python -m playwright install chromium
+      - name: Take the shared build
+        uses: actions/download-artifact@v6
+        with:
+          name: civic-foundry-dist-${{ github.sha }}
+          path: dist/
+      - name: Smoke ${{ matrix.name }}
+        run: ${{ matrix.command }}
+      - name: Preserve smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: civic-foundry-smoke-diagnostics-${{ matrix.name }}-${{ github.sha }}
+          path: test-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  clippy:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Cache the pinned Rust toolchain
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: rust-1.98.0-${{ runner.os }}-${{ hashFiles('engine/prism/Cargo.lock') }}
+          restore-keys: rust-1.98.0-${{ runner.os }}-
+      - name: Install the pinned Rust toolchain
+        working-directory: engine/prism
+        run: rustup toolchain install
+      - name: Cache Cargo build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/prism
+          shared-key: clippy
+      - name: Rust format and lints
+        working-directory: engine/prism
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: city
+            packages: -p prism-city
+          - name: game
+            packages: -p prism-game
+          - name: domain-world
+            packages: -p prism-domain -p prism-world
+          - name: rest
+            packages: -p prism-web -p prism-view -p prism-art -p prism-models -p prism-bundle
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Cache the pinned Rust toolchain
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: rust-1.98.0-${{ runner.os }}-${{ hashFiles('engine/prism/Cargo.lock') }}
+          restore-keys: rust-1.98.0-${{ runner.os }}-
+      - name: Install the pinned Rust toolchain
+        working-directory: engine/prism
+        run: rustup toolchain install
+      - name: Cache Cargo build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/prism
+          shared-key: test-${{ matrix.name }}
+      - name: Rust tests ${{ matrix.name }}
+        working-directory: engine/prism
+        run: cargo test ${{ matrix.packages }} --locked
+
+  package-build:
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Node 22
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Cache Electron downloads
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+      - name: Install project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Cache the browser
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-1.55.0-${{ runner.os }}
+      - name: Install icon rasterizer
+        run: |
+          python -m pip install --quiet playwright==1.55.0 Pillow==11.3.0
+          python -m playwright install chromium
+      - name: Take the shared build
+        uses: actions/download-artifact@v6
+        with:
+          name: civic-foundry-dist-${{ github.sha }}
+          path: dist/
+      - name: Package installer and portable executable (x64)
+        run: npm run desktop:dist -- --publish never
+      - name: Packaged application smoke
+        run: node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe
+      - name: Upload Windows x64 artifacts
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: civic-foundry-win-x64-${{ github.sha }}
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 14
+
+  acceptance:
+    needs: [changes, fast, audit, assets, build, smoke]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every acceptance part passed
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "part results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "a part did not pass"; exit 1 ;;
+            esac
+          done
+
+  rust:
+    needs: [changes, clippy, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every Rust part passed
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "part results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "a part did not pass"; exit 1 ;;
+            esac
+          done
+
+  package:
+    needs: [changes, package-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The package passed
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "part results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "a part did not pass"; exit 1 ;;
+            esac
+          done

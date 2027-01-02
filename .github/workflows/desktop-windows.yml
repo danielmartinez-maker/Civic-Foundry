@@ -1,10 +1,9 @@
 name: Desktop Windows x64
 
+# PRF-08: pull requests, main and release tags package in ci.yml, sharing the
+# one build with the smokes instead of compiling the game again on Windows.
+# This workflow stays as a manual fallback that builds everything itself.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:

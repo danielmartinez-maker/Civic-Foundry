@@ -130,12 +130,28 @@ export async function compileRustGame(root, dist) {
     }
   };
   const target = "wasm32-unknown-unknown";
+  // PRF-08: CI verifies with the ci profile (thin LTO, parallel codegen);
+  // releases keep the fat-LTO release profile. See engine/prism/Cargo.toml.
+  const profile = process.env.CIVIC_BUILD_PROFILE || "release";
+  // The bundler is built once, then both game variants compile at the same
+  // time: they already use separate target folders, so nothing serialises
+  // them but this script did.
+  await cargo(
+    ["build", "--profile", profile, "--locked", "-p", "prism-bundle"],
+    "Bundler compilation",
+  );
+  const bundle = join(
+    built,
+    profile,
+    process.platform === "win32" ? "prism-bundle.exe" : "prism-bundle",
+  );
   const compile = async (out, targetDir, extra, env) => {
-    await mkdir(out);
+    await mkdir(out, { recursive: true });
     await cargo(
       [
         "build",
-        "--release",
+        "--profile",
+        profile,
         "--locked",
         "-p",
         "prism-web",
@@ -148,21 +164,23 @@ export async function compileRustGame(root, dist) {
       "Rust compilation",
       env,
     );
-    const module = join(targetDir, target, "release", "prism_web.wasm");
-    await cargo(
-      ["run", "--quiet", "--locked", "-p", "prism-bundle", "--", module, out],
-      "WebAssembly bundling",
-    );
+    const module = join(targetDir, target, profile, "prism_web.wasm");
+    await runCommand(bundle, [module, out], {
+      cwd: engine,
+      label: "WebAssembly bundling",
+    });
   };
   const game = join(dist, "game");
-  await compile(game, built, []);
   const flags = `target.${target}.rustflags=${JSON.stringify(THREADS.flags)}`;
-  await compile(
-    join(game, "threads"),
-    join(built, "threads"),
-    ["-Z", "build-std=panic_abort,std", "--config", flags],
-    THREADS.env,
-  );
+  await Promise.all([
+    compile(game, built, []),
+    compile(
+      join(game, "threads"),
+      join(built, "threads"),
+      ["-Z", "build-std=panic_abort,std", "--config", flags],
+      THREADS.env,
+    ),
+  ]);
   const web = join(engine, "web");
   await copyFile(join(web, "index.html"), join(dist, "index.html"));
   for (const name of ["start.js", "ticks.js"])
@@ -225,11 +243,17 @@ export async function build(
   let preserveBackup = false;
   try {
     await mkdir(next);
-    await compileGame(root, next);
-    await copyStyles(root, next);
-    await copyHudFonts(root, next);
-    await runAtlasRenderer(root, next);
-    await copyRenderedSheets(root, next);
+    // The atlas rasteriser, styles and fonts do not depend on the Rust
+    // compile, so they run beside it instead of after it (PRF-08).
+    await Promise.all([
+      compileGame(root, next),
+      (async () => {
+        await runAtlasRenderer(root, next);
+        await copyRenderedSheets(root, next);
+      })(),
+      copyStyles(root, next),
+      copyHudFonts(root, next),
+    ]);
 
     let hadPrevious = false;
     try {

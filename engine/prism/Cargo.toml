@@ -26,6 +26,15 @@ codegen-units = 1
 lto = true
 panic = "abort"
 
+# PRF-08: what CI verifies on pull requests and main. Same code, same tests,
+# same optimisation level; thin LTO and parallel codegen instead of the
+# single-threaded fat-LTO tail, which is release packaging, not verification.
+# Release tags build [profile.release] above.
+[profile.ci]
+inherits = "release"
+codegen-units = 16
+lto = "thin"
+
 # The tests play many cities.
 [profile.dev]
 opt-level = 1

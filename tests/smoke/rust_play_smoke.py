@@ -3999,7 +3999,8 @@ def check_stop() -> None:
         expect(page.locator("#stopped")).to_have_count(1)
 
 
-def main() -> None:
+
+def check_opening_town() -> None:
     with open_game() as game:
         check_starter(game)
         check_help(game)
@@ -4031,139 +4032,188 @@ def main() -> None:
         check_saves(game)
         check_road_alerts(game)
         check_roundabouts(game)
-    check_elections()
-    check_campaign()
-    check_term_charter()
-    check_referendum()
-    for size in ((1600, 1000), (1024, 650)):
-        check_council_bond_vote(*size)
-        check_area_opinion(*size)
-        check_school_preparation(*size)
-        check_regional_shed(*size)
-        check_regional_through_cross(*size)
-    check_grants()
-    check_petitions()
-    check_protests()
-    check_carbon()
-    check_reversals()
-    check_pensions()
-    check_room_tax()
-    check_reputation()
-    check_specialties()
-    check_appeals()
-    for size in ((1600, 1000), (1024, 650)):
-        check_appeal_continuance(*size)
-    check_leaving()
-    for size in ((1600, 1000), (1024, 650)):
-        check_stress_relocation(*size)
-    check_counselors()
-    check_counseling_desk()
-    check_opening_hours()
-    check_utility_board()
-    check_social_tariff()
-    check_neighbors()
-    check_medicines()
-    check_renewal_budget()
-    check_reserve_fund()
-    check_street_trees()
-    check_family_doctors()
-    check_specialist_referrals()
-    check_unmatched()
-    check_community()
-    check_step_free()
-    check_service_reach()
-    for size in ((1600, 1000), (1024, 650)):
-        check_service_appeal_independence(*size)
-    check_population_outlook()
-    check_wells()
-    check_park_lights()
-    check_park_wear()
-    check_stay_grants()
-    check_recruiting()
-    check_deadlines()
-    check_crowds()
-    check_advertising()
-    check_laboratory()
-    check_credit_history()
-    check_culture()
-    check_seasons()
-    check_hearings()
-    check_chronicle()
-    check_clusters()
-    check_sectors()
-    check_keys()
-    check_key_preferences()
-    for size in ((1600, 1000), (1024, 650)):
-        check_keys_language(*size)
-        check_gamepad_inspection(*size)
-    check_reading()
-    check_inspector_reading()
-    check_sounds()
-    check_sound_captions()
-    check_hotels()
-    check_festivals()
-    check_stadium()
-    check_college()
-    check_libraries()
-    check_fleets_and_high_schools()
-    check_cemetery()
-    check_shelters()
-    check_city_homes()
-    check_scandal()
-    check_inspections()
-    for size in [(1600, 1000), (1024, 650)]:
-        check_construction_openings(*size)
-        check_detention(*size)
-        check_action_history(*size)
-        check_planning_ruler(*size)
-        check_cluster_history(*size)
-        check_business_network(*size)
-        check_household_kind_history(*size)
-        check_freight_expansion(*size)
-        check_freight_household_gamepad(*size)
-        check_toll_point_cap(*size)
-        check_through_turn(*size)
-        check_domestic_price_lock(*size)
-        check_locked_input_forecast(*size)
-        check_planning_network_history(*size)
-        check_history_weather(*size)
-        check_history_fares_covenant(*size)
-        check_history_patent(*size)
-        check_history_chronicle(*size)
-        with open_game(*size) as game:
-            check_timed_metro_connection(game)
-        check_road_appropriation(*size)
-    check_heritage()
-    check_rescue()
-    check_newspapers()
-    check_compensation()
-    check_firm_moves()
-    check_banks()
-    check_wind_and_sun()
-    check_heat_wave()
-    check_drought()
-    check_storms()
-    check_floods()
-    check_earthquakes()
-    check_air()
-    check_difficulty()
-    check_new_city()
-    check_slots()
-    check_autosave_history()
-    check_autosave_toll_cross()
-    check_save_files()
-    check_recording()
-    check_flu()
-    check_readings()
-    check_closed_panels()
-    check_news()
-    check_search()
-    check_muted_news()
-    check_goals()
-    check_policy_areas()
-    check_mods()
-    check_stop()
-    print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
+    return save
+
+def _timed_metro(size) -> None:
+    with open_game(*size) as game:
+        check_timed_metro_connection(game)
+
+
+_opening: dict = {}
+
+
+def main() -> None:
+    """Every check, in order. CIVIC_PLAY_SHARD=i/n runs one shard of
+    them (PRF-08): CI fans the checks across parallel jobs, and the
+    shards together run exactly the checks below, once each."""
+    import os
+
+    units = [
+        ("check_opening_town", lambda: _opening.__setitem__("save", check_opening_town())),
+        ("check_elections", lambda: check_elections()),
+        ("check_campaign", lambda: check_campaign()),
+        ("check_term_charter", lambda: check_term_charter()),
+        ("check_referendum", lambda: check_referendum()),
+        ("check_council_bond_vote(1600, 1000)", lambda: check_council_bond_vote(1600, 1000)),
+        ("check_council_bond_vote(1024, 650)", lambda: check_council_bond_vote(1024, 650)),
+        ("check_area_opinion(1600, 1000)", lambda: check_area_opinion(1600, 1000)),
+        ("check_area_opinion(1024, 650)", lambda: check_area_opinion(1024, 650)),
+        ("check_school_preparation(1600, 1000)", lambda: check_school_preparation(1600, 1000)),
+        ("check_school_preparation(1024, 650)", lambda: check_school_preparation(1024, 650)),
+        ("check_regional_shed(1600, 1000)", lambda: check_regional_shed(1600, 1000)),
+        ("check_regional_shed(1024, 650)", lambda: check_regional_shed(1024, 650)),
+        ("check_regional_through_cross(1600, 1000)", lambda: check_regional_through_cross(1600, 1000)),
+        ("check_regional_through_cross(1024, 650)", lambda: check_regional_through_cross(1024, 650)),
+        ("check_grants", lambda: check_grants()),
+        ("check_petitions", lambda: check_petitions()),
+        ("check_protests", lambda: check_protests()),
+        ("check_carbon", lambda: check_carbon()),
+        ("check_reversals", lambda: check_reversals()),
+        ("check_pensions", lambda: check_pensions()),
+        ("check_room_tax", lambda: check_room_tax()),
+        ("check_reputation", lambda: check_reputation()),
+        ("check_specialties", lambda: check_specialties()),
+        ("check_appeals", lambda: check_appeals()),
+        ("check_appeal_continuance(1600, 1000)", lambda: check_appeal_continuance(1600, 1000)),
+        ("check_appeal_continuance(1024, 650)", lambda: check_appeal_continuance(1024, 650)),
+        ("check_leaving", lambda: check_leaving()),
+        ("check_stress_relocation(1600, 1000)", lambda: check_stress_relocation(1600, 1000)),
+        ("check_stress_relocation(1024, 650)", lambda: check_stress_relocation(1024, 650)),
+        ("check_counselors", lambda: check_counselors()),
+        ("check_counseling_desk", lambda: check_counseling_desk()),
+        ("check_opening_hours", lambda: check_opening_hours()),
+        ("check_utility_board", lambda: check_utility_board()),
+        ("check_social_tariff", lambda: check_social_tariff()),
+        ("check_neighbors", lambda: check_neighbors()),
+        ("check_medicines", lambda: check_medicines()),
+        ("check_renewal_budget", lambda: check_renewal_budget()),
+        ("check_reserve_fund", lambda: check_reserve_fund()),
+        ("check_street_trees", lambda: check_street_trees()),
+        ("check_family_doctors", lambda: check_family_doctors()),
+        ("check_specialist_referrals", lambda: check_specialist_referrals()),
+        ("check_unmatched", lambda: check_unmatched()),
+        ("check_community", lambda: check_community()),
+        ("check_step_free", lambda: check_step_free()),
+        ("check_service_reach", lambda: check_service_reach()),
+        ("check_service_appeal_independence(1600, 1000)", lambda: check_service_appeal_independence(1600, 1000)),
+        ("check_service_appeal_independence(1024, 650)", lambda: check_service_appeal_independence(1024, 650)),
+        ("check_population_outlook", lambda: check_population_outlook()),
+        ("check_wells", lambda: check_wells()),
+        ("check_park_lights", lambda: check_park_lights()),
+        ("check_park_wear", lambda: check_park_wear()),
+        ("check_stay_grants", lambda: check_stay_grants()),
+        ("check_recruiting", lambda: check_recruiting()),
+        ("check_deadlines", lambda: check_deadlines()),
+        ("check_crowds", lambda: check_crowds()),
+        ("check_advertising", lambda: check_advertising()),
+        ("check_laboratory", lambda: check_laboratory()),
+        ("check_credit_history", lambda: check_credit_history()),
+        ("check_culture", lambda: check_culture()),
+        ("check_seasons", lambda: check_seasons()),
+        ("check_hearings", lambda: check_hearings()),
+        ("check_chronicle", lambda: check_chronicle()),
+        ("check_clusters", lambda: check_clusters()),
+        ("check_sectors", lambda: check_sectors()),
+        ("check_keys", lambda: check_keys()),
+        ("check_key_preferences", lambda: check_key_preferences()),
+        ("check_keys_language(1600, 1000)", lambda: check_keys_language(1600, 1000)),
+        ("check_keys_language(1024, 650)", lambda: check_keys_language(1024, 650)),
+        ("check_gamepad_inspection(1600, 1000)", lambda: check_gamepad_inspection(1600, 1000)),
+        ("check_gamepad_inspection(1024, 650)", lambda: check_gamepad_inspection(1024, 650)),
+        ("check_reading", lambda: check_reading()),
+        ("check_inspector_reading", lambda: check_inspector_reading()),
+        ("check_sounds", lambda: check_sounds()),
+        ("check_sound_captions", lambda: check_sound_captions()),
+        ("check_hotels", lambda: check_hotels()),
+        ("check_festivals", lambda: check_festivals()),
+        ("check_stadium", lambda: check_stadium()),
+        ("check_college", lambda: check_college()),
+        ("check_libraries", lambda: check_libraries()),
+        ("check_fleets_and_high_schools", lambda: check_fleets_and_high_schools()),
+        ("check_cemetery", lambda: check_cemetery()),
+        ("check_shelters", lambda: check_shelters()),
+        ("check_city_homes", lambda: check_city_homes()),
+        ("check_scandal", lambda: check_scandal()),
+        ("check_inspections", lambda: check_inspections()),
+        ("check_construction_openings(1600, 1000)", lambda: check_construction_openings(1600, 1000)),
+        ("check_detention(1600, 1000)", lambda: check_detention(1600, 1000)),
+        ("check_action_history(1600, 1000)", lambda: check_action_history(1600, 1000)),
+        ("check_planning_ruler(1600, 1000)", lambda: check_planning_ruler(1600, 1000)),
+        ("check_cluster_history(1600, 1000)", lambda: check_cluster_history(1600, 1000)),
+        ("check_business_network(1600, 1000)", lambda: check_business_network(1600, 1000)),
+        ("check_household_kind_history(1600, 1000)", lambda: check_household_kind_history(1600, 1000)),
+        ("check_freight_expansion(1600, 1000)", lambda: check_freight_expansion(1600, 1000)),
+        ("check_freight_household_gamepad(1600, 1000)", lambda: check_freight_household_gamepad(1600, 1000)),
+        ("check_toll_point_cap(1600, 1000)", lambda: check_toll_point_cap(1600, 1000)),
+        ("check_through_turn(1600, 1000)", lambda: check_through_turn(1600, 1000)),
+        ("check_domestic_price_lock(1600, 1000)", lambda: check_domestic_price_lock(1600, 1000)),
+        ("check_locked_input_forecast(1600, 1000)", lambda: check_locked_input_forecast(1600, 1000)),
+        ("check_planning_network_history(1600, 1000)", lambda: check_planning_network_history(1600, 1000)),
+        ("check_history_weather(1600, 1000)", lambda: check_history_weather(1600, 1000)),
+        ("check_history_fares_covenant(1600, 1000)", lambda: check_history_fares_covenant(1600, 1000)),
+        ("check_history_patent(1600, 1000)", lambda: check_history_patent(1600, 1000)),
+        ("check_history_chronicle(1600, 1000)", lambda: check_history_chronicle(1600, 1000)),
+        ("check_timed_metro_connection(1600, 1000)", lambda: (lambda size=(1600, 1000): _timed_metro(size))()),
+        ("check_road_appropriation(1600, 1000)", lambda: check_road_appropriation(1600, 1000)),
+        ("check_construction_openings(1024, 650)", lambda: check_construction_openings(1024, 650)),
+        ("check_detention(1024, 650)", lambda: check_detention(1024, 650)),
+        ("check_action_history(1024, 650)", lambda: check_action_history(1024, 650)),
+        ("check_planning_ruler(1024, 650)", lambda: check_planning_ruler(1024, 650)),
+        ("check_cluster_history(1024, 650)", lambda: check_cluster_history(1024, 650)),
+        ("check_business_network(1024, 650)", lambda: check_business_network(1024, 650)),
+        ("check_household_kind_history(1024, 650)", lambda: check_household_kind_history(1024, 650)),
+        ("check_freight_expansion(1024, 650)", lambda: check_freight_expansion(1024, 650)),
+        ("check_freight_household_gamepad(1024, 650)", lambda: check_freight_household_gamepad(1024, 650)),
+        ("check_toll_point_cap(1024, 650)", lambda: check_toll_point_cap(1024, 650)),
+        ("check_through_turn(1024, 650)", lambda: check_through_turn(1024, 650)),
+        ("check_domestic_price_lock(1024, 650)", lambda: check_domestic_price_lock(1024, 650)),
+        ("check_locked_input_forecast(1024, 650)", lambda: check_locked_input_forecast(1024, 650)),
+        ("check_planning_network_history(1024, 650)", lambda: check_planning_network_history(1024, 650)),
+        ("check_history_weather(1024, 650)", lambda: check_history_weather(1024, 650)),
+        ("check_history_fares_covenant(1024, 650)", lambda: check_history_fares_covenant(1024, 650)),
+        ("check_history_patent(1024, 650)", lambda: check_history_patent(1024, 650)),
+        ("check_history_chronicle(1024, 650)", lambda: check_history_chronicle(1024, 650)),
+        ("check_timed_metro_connection(1024, 650)", lambda: (lambda size=(1024, 650): _timed_metro(size))()),
+        ("check_road_appropriation(1024, 650)", lambda: check_road_appropriation(1024, 650)),
+        ("check_heritage", lambda: check_heritage()),
+        ("check_rescue", lambda: check_rescue()),
+        ("check_newspapers", lambda: check_newspapers()),
+        ("check_compensation", lambda: check_compensation()),
+        ("check_firm_moves", lambda: check_firm_moves()),
+        ("check_banks", lambda: check_banks()),
+        ("check_wind_and_sun", lambda: check_wind_and_sun()),
+        ("check_heat_wave", lambda: check_heat_wave()),
+        ("check_drought", lambda: check_drought()),
+        ("check_storms", lambda: check_storms()),
+        ("check_floods", lambda: check_floods()),
+        ("check_earthquakes", lambda: check_earthquakes()),
+        ("check_air", lambda: check_air()),
+        ("check_difficulty", lambda: check_difficulty()),
+        ("check_new_city", lambda: check_new_city()),
+        ("check_slots", lambda: check_slots()),
+        ("check_autosave_history", lambda: check_autosave_history()),
+        ("check_autosave_toll_cross", lambda: check_autosave_toll_cross()),
+        ("check_save_files", lambda: check_save_files()),
+        ("check_recording", lambda: check_recording()),
+        ("check_flu", lambda: check_flu()),
+        ("check_readings", lambda: check_readings()),
+        ("check_closed_panels", lambda: check_closed_panels()),
+        ("check_news", lambda: check_news()),
+        ("check_search", lambda: check_search()),
+        ("check_muted_news", lambda: check_muted_news()),
+        ("check_goals", lambda: check_goals()),
+        ("check_policy_areas", lambda: check_policy_areas()),
+        ("check_mods", lambda: check_mods()),
+        ("check_stop", lambda: check_stop()),
+    ]
+    shard = os.environ.get("CIVIC_PLAY_SHARD", "")
+    if shard:
+        index, count = (int(part) for part in shard.split("/"))
+        units = [unit for at, unit in enumerate(units) if at % count == index]
+    for name, run in units:
+        print("PLAY_CHECK", name, flush=True)
+        run()
+    print("RUST_PLAY_SMOKE_PASS", shard or "all", len(units))
 
 
 if __name__ == "__main__":
