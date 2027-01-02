@@ -465,3 +465,34 @@ fn pupil_preparation_credits_actual_high_school_capacity() {
     let restored = City::load(&bytes).unwrap();
     assert_eq!(preparation(&restored), credited);
 }
+
+#[test]
+fn pupil_preparation_missing_school_has_zero_credit_and_invalid_samples_refused() {
+    let mut city = town();
+    city.offer_school_preparation(true);
+    city.run_life_cycle(city.tick + 50, 1.0);
+    let samples: Vec<_> = city
+        .named_people()
+        .filter_map(|(_, person)| person.preparation)
+        .collect();
+    assert!(!samples.is_empty());
+    assert!(samples.iter().all(|it| it.months == 1 && it.earned == 0));
+
+    let bytes = city.save_file().unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let household = saved["residents"]["households"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|it| {
+            it["preparation"]
+                .as_array()
+                .is_some_and(|it| !it.is_empty())
+        })
+        .unwrap();
+    household["preparation"][0]["earned"] = 1001.into();
+    assert_eq!(
+        City::load(&serde_json::to_vec(&saved).unwrap()).err(),
+        Some(super::CityError::Damaged("school preparation"))
+    );
+}
