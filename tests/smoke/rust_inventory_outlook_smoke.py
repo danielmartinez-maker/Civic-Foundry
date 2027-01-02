@@ -35,6 +35,20 @@ def check(width: int, height: int) -> None:
         inspector = game.page.locator("#inspector-content")
         for text in ("Stock outlook", "2.0 on hand", "in transit", "awaiting dispatch", "4.0 units short of target"):
             expect(inspector).to_contain_text(text)
+        forecast = game.page.get_by_test_id("input-arrival-forecast")
+        expect(forecast).not_to_have_attribute("open", "")
+        forecast.locator("summary").press("Enter")
+        expect(forecast).to_contain_text("arrival unknown")
+        expect(forecast).to_contain_text("Dispatched inputs only")
+        expect(forecast).to_contain_text("not a delivery promise")
+        expect(forecast).to_contain_text("Snapshot at tick")
+        first = forecast.inner_text()
+        assert "optimistic road bound" in first or "No dispatched units have a usable road bound" in first
+        assert game.call("save") == before
+        game.load(save)
+        game.call("inspect", building["x"], building["y"])
+        forecast.locator("summary").press("Enter")
+        expect(forecast).to_have_text(first, use_inner_text=True)
         assert game.call("save") == before
         print(f"LOG05_INPUT_STOCK_PASS {width}x{height}: {firm['id']} has {units} units in transit")
 
