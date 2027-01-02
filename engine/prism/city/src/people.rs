@@ -63,6 +63,30 @@ pub enum Job {
     Firm(u64),
 }
 
+/// Actual modeled high-school instruction observed during enabled months.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SchoolPreparation {
+    pub months: u8,
+    pub earned: u16,
+}
+
+impl SchoolPreparation {
+    pub(crate) fn valid(self) -> bool {
+        (1..=48).contains(&self.months) && self.earned <= u16::from(self.months) * 1000
+    }
+
+    pub(crate) fn credit(&mut self, milli_seats: u16) {
+        if self.months < 48 {
+            self.months += 1;
+            self.earned += milli_seats.min(1000);
+        }
+    }
+
+    pub fn share(self) -> f64 {
+        f64::from(self.earned) / (1000.0 * f64::from(self.months.max(1)))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Person {
     pub number: u32,
@@ -76,6 +100,7 @@ pub struct Person {
     pub job: Option<Job>,
     /// The tick when they began this job, or to look for one.
     pub since: u64,
+    pub preparation: Option<SchoolPreparation>,
 }
 
 impl Person {
@@ -87,6 +112,7 @@ impl Person {
         studies: false,
         job: None,
         since: 0,
+        preparation: None,
     };
 
     /// Full years.
