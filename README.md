@@ -476,3 +476,5 @@ Inspect a road to restrict directional straight private-car movements as well as
 ### Regional commuting access
 
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
+
+Inspect any road and open **Network incident report** for an on-demand snapshot of live incident counts and affected links, actual combined capacity, lane loss and delay. [Road works and incident report](docs/TRN06_TEMPORARY_ROAD_WORKS.md).
