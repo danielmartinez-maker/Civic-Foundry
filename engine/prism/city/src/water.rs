@@ -40,6 +40,9 @@ pub struct Intake {
     pub cell: usize,
     pub lift_meters: f64,
     pub source_yield_units: u64,
+    /// Modeled yield withheld in this pass, not a saved water stock.
+    #[serde(skip)]
+    pub reserved_units: u64,
     pub pump_limit_units: u64,
 }
 
@@ -48,6 +51,7 @@ pub struct Sources<'a> {
     world: &'a World,
     /// From 0 for a usual year to 1 for the worst drought.
     dryness: f64,
+    drought_reserve: bool,
     /// What deep wells add to each plant, in units.
     wells: u64,
     /// Where sewage soaked into the ground. `None` if that does not count.
@@ -60,6 +64,7 @@ impl<'a> Sources<'a> {
         Self {
             world,
             dryness,
+            drought_reserve: false,
             wells: 0,
             soil: None,
             has_channel: channel_cells(world.hydrology()),
@@ -70,6 +75,15 @@ impl<'a> Sources<'a> {
     #[must_use]
     pub fn with_wells(self, wells: u64) -> Self {
         Self { wells, ..self }
+    }
+
+    /// Leave one fifth (rounded down) of mapped surface yield unused during droughts.
+    #[must_use]
+    pub fn with_drought_reserve(self, reserve: bool) -> Self {
+        Self {
+            drought_reserve: reserve,
+            ..self
+        }
     }
 
     /// The same, where dirty ground and water take longer to clean.
@@ -112,7 +126,15 @@ impl<'a> Sources<'a> {
                 }
             }
         }
-        best.map(|(intake, _)| intake)
+        best.map(|(mut intake, _)| {
+            // Preserve the existing source ranking and lift. Reduce the common source
+            // budget before it enters the allocator, not each individual pump's share.
+            if self.drought_reserve && self.dryness > 0.0 {
+                intake.reserved_units = intake.source_yield_units / 5;
+                intake.source_yield_units -= intake.reserved_units;
+            }
+            intake
+        })
     }
 
     fn intake(&self, plant: usize, source: usize) -> Option<Intake> {
@@ -140,6 +162,7 @@ impl<'a> Sources<'a> {
             source_yield_units: round(
                 yielded.min(rated) * yield_left(Some(kind), self.dryness) * self.clean(source),
             ) as u64,
+            reserved_units: 0,
             pump_limit_units: (rated * strength.clamp(0.0, 1.0)).floor() as u64,
         })
     }
@@ -675,7 +698,11 @@ mod tests {
                 let b = after.intake.unwrap();
                 assert_eq!(a.cell, b.cell);
                 assert_eq!(a.pump_limit_units, b.pump_limit_units);
-                assert_eq!(b.source_yield_units, a.source_yield_units - a.source_yield_units / 5);
+                assert_eq!(
+                    b.source_yield_units,
+                    a.source_yield_units - a.source_yield_units / 5
+                );
+                assert_eq!(b.reserved_units, a.source_yield_units / 5);
                 let budget = budgets.entry(a.cell).or_insert((b.source_yield_units, 0, 0));
                 budget.1 += after.intake_units();
                 budget.2 += usize::from(after.connected);
@@ -685,9 +712,17 @@ mod tests {
                 shared |= *pumps > 1 && *limit > 0;
             }
             assert!(reserved.production_units <= normal.production_units);
-            let retained = reserved.facilities.iter().map(|p| p.storage_units).sum::<u64>();
-            let initial = city.utilities().of_kind(UtilityKind::Water).iter()
-                .map(|p| p.stored_water).sum::<u64>();
+            let retained = reserved
+                .facilities
+                .iter()
+                .map(|p| p.storage_units)
+                .sum::<u64>();
+            let initial = city
+                .utilities()
+                .of_kind(UtilityKind::Water)
+                .iter()
+                .map(|p| p.stored_water)
+                .sum::<u64>();
             assert_eq!(
                 retained + reserved.delivered_units + reserved.spilled_units,
                 initial + reserved.production_units
@@ -695,5 +730,4 @@ mod tests {
         }
         assert!(shared, "fixture must have a genuinely shared nonempty source");
     }
-
 }
