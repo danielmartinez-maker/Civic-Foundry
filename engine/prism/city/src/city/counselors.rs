@@ -124,12 +124,24 @@ mod tests {
     #[test]
     fn counseling_desk_uses_real_staff_and_bounded_household_capacity() {
         let mut city = town(900);
-        let clinic_id = city.services.list().iter().find(|service| {
-            matches!(service.definition.kind, crate::services::ServiceKind::Clinic | crate::services::ServiceKind::Hospital)
-                && service.upkeep.staff > 0
-        }).expect("living city has staffed healthcare").id.clone();
+        let clinic_id = city
+            .services
+            .list()
+            .iter()
+            .find(|service| {
+                matches!(
+                    service.definition.kind,
+                    crate::services::ServiceKind::Clinic | crate::services::ServiceKind::Hospital
+                ) && service.upkeep.staff > 0
+            })
+            .expect("living city has staffed healthcare")
+            .id
+            .clone();
         let before = save(&city);
-        assert!(city.set_counseling_desk(Some("service:9999999".to_owned())).is_err());
+        assert!(
+            city.set_counseling_desk(Some("service:9999999".to_owned()))
+                .is_err()
+        );
         assert_eq!(save(&city), before);
         city.set_counseling_desk(Some(clinic_id)).unwrap();
         let report = city.counseling_desk_report().expect("configured desk");
@@ -139,9 +151,14 @@ mod tests {
         assert!(report.served <= report.capacity);
         assert_eq!(report.served, report.capacity.min(report.eligible));
         city.pay_counselors(true);
-        assert!(city.stress_if(true).stressed_households <= city.stress_if(false).stressed_households);
+        assert!(
+            city.stress_if(true).stressed_households <= city.stress_if(false).stressed_households
+        );
         let mut loaded = City::load(&save(&city)).unwrap();
-        assert_eq!(loaded.counseling_desk_report(), city.counseling_desk_report());
+        assert_eq!(
+            loaded.counseling_desk_report(),
+            city.counseling_desk_report()
+        );
         pass(&mut city, 50);
         pass(&mut loaded, 50);
         assert_eq!(save(&loaded), save(&city));
