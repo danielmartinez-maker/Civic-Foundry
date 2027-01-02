@@ -661,6 +661,52 @@ impl App {
         }
     }
 
+    fn set_toll_point_maximum(&mut self, at: usize, clear: bool) {
+        let cap = if clear {
+            None
+        } else {
+            let Ok(cents) = page::value("#toll-point-max-cents").parse::<u32>() else {
+                self.tell(Err("Enter a whole number of cents from 0 to 4000."));
+                return;
+            };
+            Some(cents)
+        };
+        // No journal entry or undo step for an identical value.
+        if self.city.tolls().is_at(at) && self.city.tolls().point_cap(at) == cap {
+            return;
+        }
+        let result = self
+            .city
+            .set_toll_point_cap(at, cap)
+            .map(|()| {
+                cap.map_or_else(
+                    || "Toll point maximum removed.".to_owned(),
+                    |cents| {
+                        format!(
+                            "Maximum toll {} applied.",
+                            prism_game::alerts::toll(f64::from(cents) / 100.0)
+                        )
+                    },
+                )
+            })
+            .map_err(|reason| {
+                match reason {
+                    prism_city::tolls::TollCapRefusal::NoPoint => {
+                        "There is no toll point here anymore."
+                    }
+                    prism_city::tolls::TollCapRefusal::AboveMaximum => {
+                        "Enter a whole number of cents from 0 to 4000."
+                    }
+                }
+                .to_owned()
+            });
+        if result.is_ok() {
+            self.after_edit(result, &["#toll-point-max-cents"]);
+        } else {
+            self.tell(result);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -669,46 +715,7 @@ impl App {
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
         if name == "apply-toll-point-cap" || name == "clear-toll-point-cap" {
-            let cap = if name == "clear-toll-point-cap" {
-                None
-            } else {
-                let Ok(cents) = page::value("#toll-point-max-cents").parse::<u32>() else {
-                    self.tell(Err("Enter a whole number of cents from 0 to 4000."));
-                    return;
-                };
-                Some(cents)
-            };
-            // No journal entry or undo step for an identical value.
-            if self.city.tolls().is_at(at) && self.city.tolls().point_cap(at) == cap {
-                return;
-            }
-            let result = self
-                .city
-                .set_toll_point_cap(at, cap)
-                .map(|()| {
-                    cap.map_or_else(
-                        || "Toll point maximum removed.".to_owned(),
-                        |cents| {
-                            format!(
-                                "Maximum toll {} applied.",
-                                prism_game::alerts::toll(f64::from(cents) / 100.0)
-                            )
-                        },
-                    )
-                })
-                .map_err(|reason| match reason {
-                    prism_city::tolls::TollCapRefusal::NoPoint => {
-                        "There is no toll point here anymore."
-                    }
-                    prism_city::tolls::TollCapRefusal::AboveMaximum => {
-                        "Enter a whole number of cents from 0 to 4000."
-                    }
-                });
-            if result.is_ok() {
-                self.after_edit(result, &["#toll-point-max-cents"]);
-            } else {
-                self.tell(result);
-            }
+            self.set_toll_point_maximum(at, name == "clear-toll-point-cap");
         } else if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
             let Some(expected) = button.get_attribute("data-parcel") else {
                 return;
