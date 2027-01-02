@@ -73,6 +73,57 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
     lines
 }
 
+/// Only target-holding firms have an input arrival report.
+pub fn has_input_arrivals(city: &City, cell: usize) -> bool {
+    city.economy().firm_at(cell).is_some_and(|firm| {
+        firm.is_open()
+            && firm.stocks.get(firm.trade().consumes.commodity).target_stock > 0.0
+    })
+}
+
+/// On-demand snapshot; reopening the disclosure refreshes it from the live city.
+pub fn input_arrival_html(city: &City, cell: usize) -> String {
+    let body = match city.economy().firm_at(cell) {
+        Some(firm) if has_input_arrivals(city, cell) => {
+            let effects = city.obstructions().effects(city.network(), city.tick);
+            let arrivals = city.economy().input_arrival_bounds(
+                firm,
+                city.network(),
+                city.junctions(),
+                &effects,
+                city.tick,
+            );
+            let mut known = 0.0;
+            let mut unknown = 0.0;
+            let mut first = None::<u64>;
+            let mut last = 0;
+            for arrival in &arrivals {
+                if let Some(ticks) = arrival.road_ticks {
+                    known += arrival.quantity;
+                    first = Some(first.map_or(ticks, |previous| previous.min(ticks)));
+                    last = last.max(ticks);
+                } else {
+                    unknown += arrival.quantity;
+                }
+            }
+            let bound = match first {
+                Some(first) => format!(
+                    "<p>{} units have an optimistic road bound of {first}–{last} ticks.</p>",
+                    fixed(known, 1)
+                ),
+                None => "<p>No dispatched units have a usable road bound.</p>".to_owned(),
+            };
+            format!(
+                "{bound}<p>{} units: arrival unknown.</p><p>Dispatched inputs only. Free-flow road travel excludes future traffic, queues, unloading and consumption. This is not a delivery promise.</p><p>Snapshot at tick {}. Reopen to refresh.</p>",
+                fixed(unknown, 1),
+                city.tick
+            )
+        }
+        _ => "<p>No current input target at this firm.</p>".to_owned(),
+    };
+    format!("<details><summary>Input arrival forecast</summary>{body}</details>")
+}
+
 /// Numbers are goods, not orders or vehicles. A pending request is not a delivery.
 fn stock_outlook(city: &City, firm: &Firm) -> Option<[String; 3]> {
     let view = city.economy().input_stock_outlook(firm, city.tick)?;
