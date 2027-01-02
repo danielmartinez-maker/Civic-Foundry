@@ -516,6 +516,54 @@ pub fn road_access(city: &City) -> String {
     )
 }
 
+/// The explicitly opened audit includes a gateway picker. Default panel snapshots remain unchanged.
+pub fn road_access_with_shed(city: &City) -> String {
+    let access = road_access(city);
+    let width = city.world.terrain().grid.width;
+    let gates = city.commuting_gateways();
+    let choices: String = gates.iter().map(|&gate| {
+        let (x, y) = (gate % width, gate / width);
+        format!(r#"<li><button type="button" data-commuting-gate="{gate}">Sample gateway ({x}, {y})</button></li>"#)
+    }).collect();
+    let choice = if choices.is_empty() {
+        "<p>No active road gateway is available.</p>".to_owned()
+    } else {
+        format!("<ul>{choices}</ul>")
+    };
+    format!(
+        "{access}<h4>Potential regional commuting shed</h4><p>Choose one current road gateway to sample local accessibility.</p>{choice}<div data-commuting-shed-result></div>"
+    )
+}
+
+pub fn commuting_shed(city: &City, gateway: usize) -> String {
+    let Some(shed) = city.commuting_shed(gateway) else {
+        return "<p data-commuting-heading tabindex=\"-1\">Gateway no longer available. Check road access again.</p>".to_owned();
+    };
+    let width = city.world.terrain().grid.width;
+    let (x, y) = (gateway % width, gateway / width);
+    let labels = [
+        "Within 5 minutes",
+        "Over 5 to 15 minutes",
+        "Over 15 to 30 minutes",
+        "Over 30 minutes or unreachable",
+    ];
+    let rows: String = labels
+        .into_iter()
+        .zip(shed.bands)
+        .map(|(label, band)| {
+            format!(
+                "<tr><th scope=\"row\">{label}</th><td>{}</td><td>{}</td></tr>",
+                grouped(band.residents, 0, 1),
+                grouped(band.job_capacity, 0, 0)
+            )
+        })
+        .collect();
+    format!(
+        "<h5 data-commuting-heading tabindex=\"-1\">Gateway ({x}, {y}) · tick {}</h5><p>Potential local access, not observed commutes or people outside the city. Each band uses the longer of the two static driving times at the same street entrance. Current road costs, closures and legal private-car turns count; parking, signal forecasts and off-map travel do not.</p><table><thead><tr><th scope=\"col\">One-way time band</th><th scope=\"col\">Local residents</th><th scope=\"col\">Open job capacity</th></tr></thead><tbody>{rows}</tbody></table>",
+        city.tick
+    )
+}
+
 #[cfg(test)]
 mod continuance_tests {
     use super::*;

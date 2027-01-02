@@ -82,6 +82,7 @@ fn station(city: &City, utility: &Utility) -> Vec<String> {
         StationStatus::Offline => "Offline for planned maintenance",
         StationStatus::Deferred => "Maintenance deferred to protect feeder coverage",
         StationStatus::Disconnected => "No connected feeder",
+        StationStatus::PrimaryIsolated => "Primary feeder isolated; no usable alternate feeder",
         StationStatus::Broken => "Broken down",
     };
     let mut lines = vec![format!(
@@ -94,8 +95,13 @@ fn station(city: &City, utility: &Utility) -> Vec<String> {
             "Next planned maintenance opportunity: tick {next}."
         ));
     }
+    let export = if utility.is_primary_isolated {
+        "Additional alternate feeder exports"
+    } else {
+        "Alternate feeder supply"
+    };
     lines.push(format!(
-        "Alternate feeder supply: {} power units in the last utility pass",
+        "{export}: {} power units in the last utility pass",
         fixed(station.backup, 2)
     ));
     lines

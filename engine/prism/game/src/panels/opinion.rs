@@ -87,9 +87,57 @@ pub fn html(city: &City) -> String {
     )
 }
 
+/// An explicit snapshot of the player-drawn areas, separate from the ordinary city panel.
+pub fn areas_html(city: &City) -> String {
+    let (_, areas) = city.public_opinion_with_areas();
+    if areas.is_empty() {
+        return format!(
+            r#"<p class="legend">No policy areas at tick {}. Draw an area and sample again.</p>"#,
+            city.tick
+        );
+    }
+    let rows = areas.iter().map(|(number, opinion)| match opinion {
+        Some(it) => Row::new(
+            format!("Policy area {number}: {}, {}", adults(it), main_concern(it)),
+            percent(it.approval),
+        ),
+        None => Row::new(
+            format!("Policy area {number}: no measured adult opinion"),
+            "—",
+        ),
+    });
+    let rows: Vec<_> = rows.collect();
+    format!(
+        r#"<p class="legend">Opinion at tick {}. Based on adults living in the homes of each policy area. These are separate reports, not election constituencies or service districts. Adults without a home are counted citywide only. Sample again after drawing, editing or removing an area.</p>{}"#,
+        city.tick,
+        rows_html(&rows),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drawn_area_reports_match_home_and_explain_empty_areas() {
+        let mut city = City::living().ok().unwrap();
+        let (cell, opinion) = city.public_opinion().homes[0];
+        let default = html(&city);
+        assert!(areas_html(&city).contains("No policy areas"));
+        let number = city.draw_area(None, &[cell]).unwrap();
+        assert_eq!(html(&city), default);
+        let report = areas_html(&city);
+        assert!(report.contains(&format!(
+            "Policy area {number}: {}, {}",
+            adults(&opinion),
+            main_concern(&opinion)
+        )));
+        assert!(report.contains("not election constituencies or service districts"));
+        let mut empty = City::starter().ok().unwrap();
+        empty.draw_area(None, &[0]).unwrap();
+        assert!(areas_html(&empty).contains("Policy area 1: no measured adult opinion"));
+        assert!(html(&empty).contains("Nobody lives here yet."));
+    }
 
     #[test]
     fn players_read_who_approves_and_why() {

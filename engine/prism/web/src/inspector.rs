@@ -66,6 +66,7 @@ const SOURCE: &str = "#power-source-heading";
 const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
+const PRIMARY_FEEDER: &str = r#"[data-testid="primary-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
 /// terms first.
@@ -295,6 +296,7 @@ impl App {
         html += &editors::signals(&self.city, at);
         html += &editors::curb(&self.city, at);
         html += &controls::left_turns(&self.city, at);
+        html += &controls::through_turns(&self.city, at);
         html += &controls::toll_point_cap(&self.city, at);
         if inspection.kind == "park" {
             html += &park::renewal(&self.city, at);
@@ -306,6 +308,7 @@ impl App {
             let care = self.city.utility_care(at);
             self.offers.overhaul = care.and_then(|it| it.overhaul);
             html += &controls::feeder(&self.city, at);
+            html += &controls::primary_feeder(&self.city, at);
         }
         if inspection.kind == "terrain" {
             let draft = self.offers.dig.as_ref().map(|it| &it.1);
@@ -823,6 +826,7 @@ impl App {
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
             "treat-soil" => self.treat_soil(at, button),
+            "primary-feeder-toggle" => self.switch_primary_feeder(at),
             _ => return false,
         }
         true
@@ -1247,6 +1251,18 @@ impl App {
         self.after_edit(Ok(text.to_owned()), &[FEEDER]);
     }
 
+    fn switch_primary_feeder(&mut self, at: usize) {
+        let Some((isolated, _)) = self.city.primary_feeder(at) else {
+            return;
+        };
+        if self.city.isolate_primary_station(at, !isolated).is_err() {
+            self.say("Primary feeder switch rejected.", Mood::Bad);
+            return;
+        }
+        let text = "Primary feeder setting changed. Supply updates on the next utility pass.";
+        self.after_edit(Ok(text.to_owned()), &[PRIMARY_FEEDER]);
+    }
+
     fn set_curb(&mut self, at: usize, rule: Option<CurbRule>, done: &str) {
         let result = self.city.set_curb_rule(at, rule);
         let result = result.map_err(|it| controls::curb_refusal(it).to_owned());
@@ -1426,7 +1442,9 @@ impl App {
             let key = page::value_of(control);
             self.follow(&key);
         } else if let Some(name) = control.get_attribute("data-turn-id") {
-            self.set_turn(at, &name, control);
+            self.set_turn(at, &name, control, false);
+        } else if let Some(name) = control.get_attribute("data-through-turn-id") {
+            self.set_turn(at, &name, control, true);
         } else if let Some(districts) = page::closest::<Element>(control, DISTRICTS) {
             self.show_districts(&districts);
         } else if let Some(form) = page::closest::<Element>(control, "form")
@@ -1440,19 +1458,38 @@ impl App {
         }
     }
 
-    fn set_turn(&mut self, at: usize, name: &str, control: &Element) {
-        let turns = self.city.left_turns(at);
+    fn set_turn(&mut self, at: usize, name: &str, control: &Element, through: bool) {
+        let (turns, description, attribute) = if through {
+            (
+                self.city.through_turns(at),
+                "Through movement",
+                "data-through-turn-id",
+            )
+        } else {
+            (self.city.left_turns(at), "Left turn", "data-turn-id")
+        };
         let turn = turns.iter().find(|it| it.name == name);
         let is_banned = page::is_checked(control);
-        let is_done = turn.is_some_and(|it| self.city.set_turn_ban(it.turn, is_banned));
+        let is_done = turn.is_some_and(|it| {
+            if through {
+                self.city.set_through_turn_ban(it.turn, is_banned).is_some()
+            } else {
+                self.city.set_turn_ban(it.turn, is_banned)
+            }
+        });
         let result = match (is_done, is_banned) {
-            (false, _) => Err("Choose an existing left turn at this junction.".to_owned()),
-            (true, true) => Ok("Left turn restricted.".to_owned()),
-            (true, false) => Ok("Left turn restored.".to_owned()),
+            (false, _) => Err(if through {
+                "Choose an existing through movement at this junction."
+            } else {
+                "Choose an existing left turn at this junction."
+            }
+            .to_owned()),
+            (true, true) => Ok(format!("{description} restricted.")),
+            (true, false) => Ok(format!("{description} restored.")),
         };
         self.after_edit(result, &[]);
-        for input in page::all::<HtmlElement>("input[data-turn-id]") {
-            if input.get_attribute("data-turn-id").as_deref() == Some(name) {
+        for input in page::all::<HtmlElement>(&format!("input[{attribute}]")) {
+            if input.get_attribute(attribute).as_deref() == Some(name) {
                 page::focus_on(&input);
             }
         }

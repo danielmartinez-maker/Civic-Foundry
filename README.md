@@ -88,11 +88,11 @@ Set a price for water in the Budget panel. Residents and businesses pay for what
 
 ## Breakdowns
 
-Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md).
+Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md). The [primary feeder switch](docs/UTL10_PRIMARY_FEEDER_ISOLATION.md) can deliberately isolate a power station's first frontage independently of its existing alternate-export switch.
 
 ## Public opinion
 
-The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
+The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. Select Sample drawn areas for a separate resident opinion snapshot of player-drawn Policy Areas, without changing elections. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
 
 Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md). Somebody stands against you with what residents find worst, and leads the council if you lose. See [Opponents](docs/POL02_OPPONENTS.md).
 
@@ -201,7 +201,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
-- Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
+- Health: **counselors** — the city can pay counselors in clinics, or opt into a finite staffed single-site desk for stressed households. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
@@ -470,5 +470,11 @@ limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
 
 Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
+
+Inspect a road to restrict directional straight private-car movements as well as left turns. Restrictions affect new routes only; [turn policy](docs/TRN02_TURN_RESTRICTIONS.md).
+
+### Regional commuting access
+
+The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
 
 Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).

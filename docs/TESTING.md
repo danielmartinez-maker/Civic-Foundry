@@ -13,6 +13,8 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_college_cluster` for range, staffed jobs, deduplication and the monthly specialties learning comparison. `python tests/smoke/rust_college_clusters_smoke.py` exercises the actual college Inspector and Economy promotion, same-save continuation and withdrawal at two viewport sizes.
 
+For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, explicit sampling, reload reset and removal at both viewport sizes.
+
 ## Where tests go
 
 | What changed | Test |
@@ -196,6 +198,8 @@ format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
+**Primary power feeder (UTL-10-PRIMARY).** `cargo test -p prism-city --lib primary_feeder` checks actual dual independent road groups, load and generation conservation, both switch combinations, exact reconnection, stable-ID refusal and save continuation. The portable map smoke includes `rust_primary_feeder_smoke.py` at two viewports with actual fire service power readings, undo/redo and reload.
+
 **Drought source reserve (UTL-03).** `cargo test -p prism-city --lib drought_reserve` checks actual generated shared sources, well output and tank conservation; `cargo test -p prism-city --lib drought_source_reserve` verifies optional save, invalid values and exact continuation. The portable map smoke runs `rust_drought_reserve_smoke.py` at both viewport sizes with actual mapped facilities, dry-season forecasts, undo/redo and actual last-pass reserve readings.
 
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
@@ -239,4 +243,14 @@ The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction
 
 BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.
 
+HLT-05: `cargo test -p prism-city --lib counseling_desk` covers bounded actual capacity, invalid identities, unstaffed suspension and exact save continuation. The portable play smoke checks both desktop viewport sizes.
+
+TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and `rust_through_turn_smoke.py` (both viewports) exercise directionality, unchanged in-flight plans, invalid saves, demolition, undo and reload.
+
+### Gateway commuting shed
+
+`cargo test -p prism-city gateway_sweeps_match_legal_directed_routes_and_limits` and `cargo test -p prism-city regional_shed_is_gateway_specific_and_read_only` exercise the route oracle and city sample. `tests/smoke/rust_regional_shed_smoke.py` checks connected, cut-off and opposite gateways in the actual game at both standard sizes; also invoked by portable play acceptance. The native `gateway_shed_obeys_directional_through_bans_on_a_single_corridor` and `rust_regional_through_cross_smoke.py` exercise actual directional disconnection and restoration without changing road geometry or resident records.
+
 BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.
+
+Bridge upkeep / primary feeder cross-test: actual Mountain Valley bridge and a power station, independent journaled edits, exact cash and save/undo/redo/reload at both standard viewports.

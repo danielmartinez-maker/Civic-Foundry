@@ -305,7 +305,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="counselors"></a>
 
-**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. See [Counselors](HLT05_COUNSELORS.md).
+**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. Optional current-format `counselingDesk` names an existing clinic/hospital by its numeric service identity suffix; unknown/non-health facilities are refused. No roster is saved. See [Counselors](HLT05_COUNSELORS.md).
 
 <a id="leaving"></a>
 
@@ -508,6 +508,8 @@ Without the field there are no toll points, the rate is the usual 2 and nothing 
 ## Older V-numbered saves
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
+
+**Primary feeder isolation.** Optional format-2 `isolatedPrimaryPowerPlantIds` is a unique list of existing power-station IDs whose first physical feeder the player isolated. Omitted when none; null, wrong types, unknown/duplicate/non-power IDs and presence in earlier formats are rejected. The separate alternate export switch is unchanged. The existing utility owner restores the flag; actual topology and effective delivery are recalculated by the ordinary power allocator. See [primary feeder isolation](UTL10_PRIMARY_FEEDER_ISOLATION.md).
 
 Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).
 
@@ -1399,3 +1401,5 @@ rounded. No new save version or migration; older builds omit the optional
 fields when resaving. Keep a backup before downgrading.
 
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
+
+Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.

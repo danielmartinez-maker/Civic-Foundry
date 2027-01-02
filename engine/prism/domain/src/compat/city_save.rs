@@ -272,6 +272,8 @@ pub struct SavedCity {
     pub roads: SavedRoads,
     #[serde(default)]
     pub private_car_left_turn_bans: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_car_through_turn_bans: Option<Vec<String>>,
     pub traffic: SavedTraffic,
     /// Since V10, `transportation3R` has all this and more.
     #[serde(default)]
@@ -354,6 +356,8 @@ pub struct SavedCity {
     /// Absent if the city pays no counselors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counselors: Option<SavedCounselors>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counseling_desk: Option<u64>,
     /// Absent if nothing worth telling has happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chronicle: Option<SavedChronicle>,
@@ -585,6 +589,12 @@ pub struct SavedCity {
     pub wastewater: Option<Levels<QueuedSewage>>,
     #[serde(default)]
     pub isolated_alternate_power_plant_ids: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub isolated_primary_power_plant_ids: Option<Vec<String>>,
     pub services: ServicesProjection,
     pub service_cached: ServiceCache,
     #[serde(default)]
@@ -1817,11 +1827,13 @@ pub struct ImportedCity {
     pub roads: SavedRoads,
     /// Names of turns, not checked against the roads here.
     pub private_car_left_turn_bans: Vec<String>,
+    pub private_car_through_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
     pub building_identity: Option<SavedBuildingIdentity>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
+    pub isolated_primary_power_plant_ids: Vec<String>,
     pub parks: Vec<SavedPark>,
     pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
@@ -1850,6 +1862,7 @@ pub struct ImportedCity {
     pub appeals: Option<SavedAppeals>,
     pub leaving: Option<SavedLeaving>,
     pub counselors: Option<SavedCounselors>,
+    pub counseling_desk: Option<u64>,
     pub chronicle: Option<SavedChronicle>,
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
@@ -2021,6 +2034,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     validate_domestic_price_lock_format(&save.economy_domain, marker)?;
+    if save.isolated_primary_power_plant_ids.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "isolatedPrimaryPowerPlantIds requires save format 2".into(),
+        });
+    }
     if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
@@ -2037,6 +2057,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     {
         return Err(P2AError::Decode {
             message: "appeals.open.continued requires save format 2".into(),
+        });
+    }
+    if save.counseling_desk.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "counselingDesk requires save format 2".into(),
         });
     }
     if save.council_bond_vote.is_some()
@@ -2081,6 +2108,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         save.private_car_left_turn_bans,
     )?
     .unwrap_or_default();
+    if save.private_car_through_turn_bans.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "privateCarThroughTurnBans requires save format 2".into(),
+        });
+    }
+    let private_car_through_turn_bans = save.private_car_through_turn_bans.unwrap_or_default();
     let travel = SavedTravel {
         trip_generation: save.trip_generation,
         choices: save.transit.mobility.choices,
@@ -2245,11 +2280,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         treasury: save.treasury,
         roads: save.roads,
         private_car_left_turn_bans,
+        private_car_through_turn_bans,
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
         building_identity: save.building_identity,
         buildings: save.buildings_v2,
         utilities,
+        isolated_primary_power_plant_ids: save.isolated_primary_power_plant_ids.unwrap_or_default(),
         parks: save.parks.unwrap_or_default(),
         hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),
@@ -2293,6 +2330,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         appeals: save.appeals,
         leaving: save.leaving,
         counselors: save.counselors,
+        counseling_desk: save.counseling_desk,
         chronicle: save.chronicle,
         hearings: save.hearings,
         research: save.research,

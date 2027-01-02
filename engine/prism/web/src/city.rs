@@ -240,6 +240,10 @@ impl App {
         page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::refresh_html(
+            "[data-counseling-desk-controls]",
+            &counselors::desk_controls(&self.city),
+        );
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
         page::write(
             "[data-referrals-status]",
@@ -635,9 +639,37 @@ impl App {
     /// Whether a button was for the city panel.
     pub fn city_click(&mut self, action: &str) -> bool {
         match action {
+            "apply-counseling-desk" => {
+                let selector = "[data-testid=counseling-desk]";
+                let site = page::find::<Element>(selector).map(|field| page::value_of(&field));
+                if let Some(site) = site {
+                    let parsed = if site.is_empty() {
+                        Ok(None)
+                    } else {
+                        site.strip_prefix("service:")
+                            .and_then(|part| part.parse::<u64>().ok())
+                            .filter(|number| format!("service:{number}") == site)
+                            .map(Some)
+                            .ok_or_else(|| {
+                                "Choose an existing staffed clinic or hospital.".to_owned()
+                            })
+                    };
+                    let result = parsed.and_then(|site| self.city.set_counseling_desk(site));
+                    let changed = result.is_ok();
+                    self.tell(result.map(|()| "Counseling desk policy updated.".to_owned()));
+                    if changed {
+                        self.edited();
+                        self.show_panel();
+                    }
+                    page::focus(selector);
+                }
+            }
             "road-access-audit" => {
-                let html = budget::road_access(&self.city);
+                let html = budget::road_access_with_shed(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
+            }
+            "sample-area-opinion" => {
+                page::write_html("[data-area-opinion]", &opinion::areas_html(&self.city));
             }
             "sample-service-reach" => {
                 let selected = page::find::<Element>("[data-service-reach-department]")
@@ -997,6 +1029,7 @@ impl App {
 
     /// Puts another city in the place of this one, and forgets what was about this one.
     fn replace_city(&mut self, city: City) {
+        page::write("[data-area-opinion]", "No opinion area sampled yet.");
         page::write("[data-service-reach-audit]", "No snapshot sampled yet.");
         self.cancel_gesture();
         self.show.close();

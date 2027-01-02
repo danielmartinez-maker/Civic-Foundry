@@ -716,11 +716,12 @@ impl City {
         let mods = std::mem::take(&mut saved.mods);
         let definitions = Definitions::load(mods).map_err(CityError::Mods)?;
         let now = saved.land.tick;
-        let features = features::Features::load(&mut saved, now)?;
+        let mut features = features::Features::load(&mut saved, now)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
         network.restore_bans(&saved.private_car_left_turn_bans)?;
+        network.restore_through_bans(&saved.private_car_through_turn_bans)?;
         let mut junctions = Junctions::load(saved.junctions, &network)?;
         junctions.restore_old_queues(&saved.old_queues, &network, |name| {
             let cars = &saved.traffic.vehicles;
@@ -767,8 +768,19 @@ impl City {
             &parcels,
         )?;
         buildings.identify(&parcels, &plots, grid.width)?;
-        let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
+        let mut utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
+        utilities.load_primary_isolations(saved.isolated_primary_power_plant_ids)?;
         let services = Services::load(saved.services, grid)?;
+        if let Some(desk) = saved.counseling_desk {
+            if !services
+                .list()
+                .iter()
+                .any(|service| counselors::desk_number(service) == Some(desk))
+            {
+                return Err(CityError::Damaged("counselingDesk"));
+            }
+            features.counselors.set_desk(Some(desk));
+        }
         let areas = Areas::load(saved.areas, grid.len())?;
         let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
@@ -1446,6 +1458,27 @@ impl City {
         }
         if station.is_isolated != isolated {
             station.is_isolated = isolated;
+            self.forget_stations();
+        }
+        Ok(())
+    }
+
+    /// Switch the physical first power feeder independently of alternate exports.
+    fn do_isolate_primary_station(
+        &mut self,
+        cell: usize,
+        isolated: bool,
+    ) -> Result<(), IsolationRefusal> {
+        let has_primary = !self.road_groups.beside(cell).is_empty();
+        let station = self
+            .utilities
+            .power_station_at(cell)
+            .ok_or(IsolationRefusal::NoStation)?;
+        if isolated && !station.is_primary_isolated && !has_primary {
+            return Err(IsolationRefusal::NothingToIsolate);
+        }
+        if station.is_primary_isolated != isolated {
+            station.is_primary_isolated = isolated;
             self.forget_stations();
         }
         Ok(())
@@ -2659,7 +2692,25 @@ impl City {
         };
         let sites = self.sites();
         let places = Served::of(&self.cores, &self.streets(), &sites);
-        let seats = self.high_schools(&places).access;
+        let enrollment = self.high_schools(&places);
+        let preparation = self.school_attendance.has_preparation().then(|| {
+            let mut by_home = BTreeMap::<usize, f64>::new();
+            for (home, _, pupils) in enrollment.runs {
+                *by_home.entry(home).or_default() += pupils;
+            }
+            let present = self.school_attendance.present();
+            let teenagers = self.households.teenagers();
+            by_home
+                .into_iter()
+                .filter_map(|(home, pupils)| {
+                    let count = teenagers.get(&home).copied()?;
+                    let credit =
+                        (1000.0 * (pupils / count).clamp(0.0, 1.0) * present).floor() as u16;
+                    Some((home, credit))
+                })
+                .collect::<BTreeMap<_, _>>()
+        });
+        let seats = enrollment.access;
         let cells = sites.iter().map(|site| site.cell);
         let seats: HashMap<_, _> = cells.zip(seats).collect();
         // Nobody is taught much without a seat, but there are schools in other towns.
@@ -2668,10 +2719,18 @@ impl City {
             let seat = seat.copied().unwrap_or(0.0);
             schooling * (ELSEWHERE + (1.0 - ELSEWHERE) * seat)
         };
-        let died = self.households.live_month(tick, room, learned, around);
+        let died = match preparation.as_ref() {
+            Some(preparation) => self.households.live_month_with_preparation(
+                tick,
+                room,
+                learned,
+                around,
+                Some(preparation),
+            ),
+            None => self.households.live_month(tick, room, learned, around),
+        };
         self.hold_funerals(&died);
     }
-
     /// The buildings in use, in the order of their names.
     pub fn sites(&self) -> Vec<Site> {
         sites(&self.buildings, self.world.terrain().grid.width)
@@ -2926,6 +2985,18 @@ impl City {
     /// See `Network::set_ban`.
     fn do_set_turn_ban(&mut self, turn: usize, banned: bool) -> bool {
         Arc::make_mut(&mut self.network).set_ban(turn, banned)
+    }
+
+    fn do_set_through_turn_ban(&mut self, turn: usize, banned: bool) -> Option<()> {
+        let movement = self.network.turns().get(turn)?;
+        if movement.kind != crate::network::TurnKind::Through
+            || movement.closed_to_private_cars == banned
+        {
+            return None;
+        }
+        Arc::make_mut(&mut self.network)
+            .set_through_ban(turn, banned)
+            .then_some(())
     }
 
     pub fn roads(&self) -> &Roads {

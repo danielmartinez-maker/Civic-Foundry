@@ -127,7 +127,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Road cells, also bridges | `Roads` in `city/src/roads.rs` | [Bridges](BLD06_ROAD_BRIDGES.md) |
-| Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Turn bans](TRN02_TURN_RESTRICTIONS.md) |
+| Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Left and through turn bans](TRN02_TURN_RESTRICTIONS.md) |
 | Stops, signals, roundabouts, and who waits there | `Junctions` in `city/src/junctions.rs` | [Roundabouts](TRN03_ROUNDABOUTS.md), [full streets](TRN08_STREETS.md) |
 | Cars on their way | `Traffic` in `city/src/traffic.rs` | [Route planning](#route-planning) |
 | How exactly traffic is worked out on each street, and why. It follows from people, areas and streets, and is not saved | `Levels` in `city/src/levels.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
@@ -153,7 +153,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md); owns public disclosure filing ticks, knowledge floor and derived patent expiration. Treasury alone posts filing and [clinical review](EDU05_CLINICAL_RESEARCH.md) fees. Research owns the last completed review and capped target-gap gain, reads staffed and occupied inpatient counts from Services, and never changes patient queues. The existing monthly research update and factory boost remain authoritative. |
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
-| Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
+| Family doctors, specialist referrals, counselors | `FamilyDoctors` (coverage and referral policy), `Services` (staffed beds and queues), `Counselors` (ordinary policy, dedicated desk choice and owed bill) | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
@@ -163,7 +163,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What | Owner | More |
 | --- | --- | --- |
 | Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs` | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
-| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md) |
+| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md), [primary feeder switch](UTL10_PRIMARY_FEEDER_ISOLATION.md) |
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
@@ -204,7 +204,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 
 | What | Owner | More |
 | --- | --- | --- |
-| What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
+| What people think of the mayor | nobody: `City::public_opinion`; the explicit report also reads existing Policy Areas via `City::public_opinion_with_areas` | [Public opinion](POL01_PUBLIC_OPINION.md) |
 | Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
 | Binding bond motion | Elections stores a single optional poll record in a defeated term; seats and result derive from actual election/poll counts. Loan approval remains in the ordinary bond offer. | [Council bond votes](POL03_COUNCIL_BOND_VOTES.md) |
@@ -357,5 +357,9 @@ affects future arrivals only. When all lines are off, the original movement
 and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).
 
 Commissioning holds belong to Buildings, never Property financing; the existing physical opening cache excludes held lots.
+
+### Regional commuting shed
+
+`City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).
 
 Bridge-span resurfacing is a bounded read and selective edit of existing Pavement physical links, with Treasury as the single cash owner.

@@ -8,7 +8,9 @@ use super::City;
 use super::air::in_air;
 use crate::droughts::comfort;
 use crate::homes::Home;
-use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
+use crate::opinion::{
+    AreaOpinions, Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work,
+};
 use crate::opponents::Topics;
 use crate::parks::ParkAccess;
 use crate::petitions::Petitions;
@@ -28,6 +30,31 @@ impl City {
     /// What everyone thinks of the city as it is now.
     pub fn public_opinion(&self) -> PublicOpinion {
         self.opinion_with(self.topics(), &self.votes_swung())
+    }
+
+    /// The ordinary opinion plus separate reports for the player-drawn policy areas.
+    /// Home tallies are reused; neither the district nor election boundaries change.
+    pub fn public_opinion_with_areas(&self) -> (PublicOpinion, AreaOpinions) {
+        if self.areas.list().is_empty() {
+            return (self.public_opinion(), Vec::new());
+        }
+        let mut areas: BTreeMap<_, _> = self
+            .areas
+            .list()
+            .keys()
+            .map(|&number| (number, Tally::default()))
+            .collect();
+        let opinion = self.opinion_among_with_areas(
+            Ballot::Mayor(self.topics()),
+            &self.votes_swung(),
+            &self.press,
+            Some(&mut areas),
+        );
+        let reports = areas
+            .into_iter()
+            .map(|(number, tally)| (number, tally.opinion()))
+            .collect();
+        (opinion, reports)
     }
 
     /// What everyone would think, and vote, with a campaign about something.
@@ -88,6 +115,16 @@ impl City {
     }
 
     fn opinion_among(&self, ballot: Ballot, swings: &[f64], press: &Press) -> PublicOpinion {
+        self.opinion_among_with_areas(ballot, swings, press, None)
+    }
+
+    fn opinion_among_with_areas(
+        &self,
+        ballot: Ballot,
+        swings: &[f64],
+        press: &Press,
+        areas: Option<&mut BTreeMap<u32, Tally>>,
+    ) -> PublicOpinion {
         let places = &self.field_services.districts;
         let trust = self.rescue.swing(self.tick) + press.swing(self.tick)
             - self.oversight.distrust()
@@ -121,6 +158,9 @@ impl City {
                 districts[district].include(tally);
             }
         }
+        if let Some(areas) = areas {
+            self.include_area_opinions(&homes, areas);
+        }
         // Nobody knows how old they are, so they are like the others.
         let adult_share = if poll.people > 0.0 {
             all.adults / poll.people
@@ -143,6 +183,20 @@ impl City {
                 .iter()
                 .filter_map(|(&cell, tally)| Some((cell, tally.opinion()?)))
                 .collect(),
+        }
+    }
+
+    fn include_area_opinions(
+        &self,
+        homes: &BTreeMap<usize, Tally>,
+        areas: &mut BTreeMap<u32, Tally>,
+    ) {
+        for (&cell, tally) in homes {
+            if let Some(number) = self.areas.at(cell)
+                && let Some(area) = areas.get_mut(&number)
+            {
+                area.include(tally);
+            }
         }
     }
 
