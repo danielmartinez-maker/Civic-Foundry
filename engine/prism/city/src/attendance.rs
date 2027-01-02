@@ -107,6 +107,7 @@ pub struct Attendance {
     has_meals: bool,
     has_buses: bool,
     catch_up: bool,
+    preparation: bool,
     recovered: f64,
     present: f64,
     owed: f64,
@@ -119,6 +120,7 @@ impl Default for Attendance {
             has_meals: false,
             has_buses: false,
             catch_up: false,
+            preparation: false,
             recovered: 0.0,
             present: 1.0,
             owed: 0.0,
@@ -140,6 +142,7 @@ impl Attendance {
                 has_meals: saved.meals,
                 has_buses: saved.buses,
                 catch_up: saved.catch_up,
+                preparation: saved.preparation,
                 recovered: saved.recovered,
                 present: saved.present,
                 owed: saved.owed,
@@ -152,6 +155,7 @@ impl Attendance {
             meals: self.has_meals,
             buses: self.has_buses,
             catch_up: self.catch_up,
+            preparation: self.preparation,
             recovered: self.recovered,
             present: self.present,
             owed: self.owed,
@@ -187,6 +191,14 @@ impl Attendance {
     /// What the treasury has not paid yet.
     pub fn owed(&self) -> f64 {
         self.owed
+    }
+
+    pub fn has_preparation(&self) -> bool {
+        self.preparation
+    }
+
+    pub(crate) fn offer_preparation(&mut self, offered: bool) {
+        self.preparation = offered;
     }
 
     pub fn has_catch_up(&self) -> bool {
