@@ -31,6 +31,7 @@ from rust_service_appeal_independence_smoke import check as check_service_appeal
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
+from rust_keys_language_smoke import check as check_keys_language
 
 ROAD = '[data-testid="tool-road-local"]'
 SAVE_KEY = "civic-foundry-save-v7"
@@ -4029,6 +4030,8 @@ def main() -> None:
     check_sectors()
     check_keys()
     check_key_preferences()
+    for size in ((1600, 1000), (1024, 650)):
+        check_keys_language(*size)
     check_reading()
     check_inspector_reading()
     check_sounds()
