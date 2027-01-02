@@ -3,6 +3,10 @@
 use super::firms::Firm;
 use super::names::Partner;
 use super::{Economy, ORDERS_AT, TICKS_PER_ORDERS};
+use crate::junctions::Junctions;
+use crate::network::Network;
+use crate::obstructions::Effect;
+use std::collections::BTreeMap;
 use prism_domain::economy::{Commodity, OrderStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,6 +17,13 @@ pub struct InputStockOutlook {
     pub dispatched: f64,
     pub waiting: f64,
     pub ticks_to_review: u64,
+}
+
+/// One dispatched order, never a waiting or historical request.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InputArrivalBound {
+    pub quantity: f64,
+    pub road_ticks: Option<u64>,
 }
 
 impl InputStockOutlook {
@@ -32,6 +43,59 @@ fn ticks_to_review(tick: u64) -> u64 {
 }
 
 impl Economy {
+    /// Match the authoritative active order to exactly one carrier and cargo ID.
+    /// This is a snapshot of remaining road travel, not an arrival promise.
+    pub fn input_arrival_bounds(
+        &self,
+        firm: &Firm,
+        network: &Network,
+        junctions: &Junctions,
+        effects: &[Effect],
+        tick: u64,
+    ) -> Vec<InputArrivalBound> {
+        if !firm.is_open() {
+            return Vec::new();
+        }
+        let commodity = firm.trade().consumes.commodity;
+        let buyer = Partner::Firm(firm.number);
+        if firm.stocks.get(commodity).target_stock <= 0.0 {
+            return Vec::new();
+        }
+        let mut carriers = BTreeMap::new();
+        for truck in self.trucks.list() {
+            let cargo = &truck.shipment;
+            if cargo.to == buyer && cargo.commodity == commodity {
+                carriers
+                    .entry(cargo.order)
+                    .and_modify(|entry| *entry = None)
+                    .or_insert(Some(truck));
+            }
+        }
+        self.orders
+            .active()
+            .filter(|order| {
+                order.destination == buyer
+                    && order.commodity == commodity
+                    && order.status == OrderStatus::Dispatched
+            })
+            .map(|order| {
+                let road_ticks = carriers
+                    .get(&order.number)
+                    .and_then(|entry| *entry)
+                    .filter(|truck| {
+                        order.shipment == Some(truck.shipment.number)
+                            && order.quantity == truck.shipment.quantity
+                            && self.receiving_window().wait(tick) == 0
+                    })
+                    .and_then(|truck| truck.optimistic_road_ticks(network, junctions, effects));
+                InputArrivalBound {
+                    quantity: order.quantity,
+                    road_ticks,
+                }
+            })
+            .collect()
+    }
+
     /// Read only active input orders; historical orders and exports do not arrive here.
     pub fn input_stock_outlook(&self, firm: &Firm, tick: u64) -> Option<InputStockOutlook> {
         if !firm.is_open() {
