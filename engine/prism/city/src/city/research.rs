@@ -1,9 +1,11 @@
 //! Research that the city pays for at its college.
 
 use super::City;
+use crate::economy::private_research::FirmTerms;
 use crate::research::{
     CLINICAL_STUDY_POSTING, ClinicalQuote, ClinicalRefusal, Effort, MAX_CLINICAL_CASES, NoCollege,
-    PATENT_FILING, PatentRefusal, PatentStage, Research,
+    PATENT_FILING, PatentRefusal, PatentStage, PrivateResearchQuote, PrivateResearchRefusal,
+    Research,
 };
 use crate::services::ServiceKind;
 
@@ -81,6 +83,49 @@ impl City {
         Ok(quote)
     }
 
+    /// Quote one actually staffed private contribution, without spending.
+    pub fn private_research_quote(
+        &self,
+        cell: usize,
+    ) -> Result<PrivateResearchQuote, PrivateResearchRefusal> {
+        self.training
+            .college()
+            .ok_or(PrivateResearchRefusal::NoCollege)?;
+        let terms = self.economy.private_research_terms(cell)?;
+        let gain = self.research.private_gain(self.tick, terms.staff)?;
+        Ok(PrivateResearchQuote {
+            firm_id: terms.firm_id,
+            staff: terms.staff,
+            fee_cents: terms.fee_cents,
+            reserve_cents: terms.reserve_cents,
+            gain,
+        })
+    }
+
+    pub(super) fn do_commission_private_research(
+        &mut self,
+        cell: usize,
+        firm_id: &str,
+        staff: u32,
+        fee_cents: i64,
+    ) -> Result<PrivateResearchQuote, PrivateResearchRefusal> {
+        let quote = self.private_research_quote(cell)?;
+        if quote.firm_id != firm_id || quote.staff != staff || quote.fee_cents != fee_cents {
+            return Err(PrivateResearchRefusal::ChangedQuote);
+        }
+        self.economy.pay_private_research(
+            cell,
+            &FirmTerms {
+                firm_id: quote.firm_id.clone(),
+                staff,
+                fee_cents,
+                reserve_cents: quote.reserve_cents,
+            },
+        )?;
+        self.research.complete_private_contract(self.tick, &quote);
+        Ok(quote)
+    }
+
     /// Pays for so much research each month from now on.
     pub(super) fn do_fund_research(&mut self, effort: Effort) -> Result<(), NoCollege> {
         self.training.college().ok_or(NoCollege)?;
@@ -139,6 +184,20 @@ mod tests {
         let treasury = city.treasury.balance();
         let knowledge = city.research().knowledge();
         let before = save(&city);
+        assert_eq!(
+            city.commission_private_research(
+                cell,
+                &quote.firm_id,
+                quote.staff,
+                quote.fee_cents + 1
+            ),
+            Err(PrivateResearchRefusal::ChangedQuote)
+        );
+        assert_eq!(
+            city.commission_private_research(cell, "firm:0", quote.staff, quote.fee_cents),
+            Err(PrivateResearchRefusal::ChangedQuote)
+        );
+        assert_eq!(save(&city), before);
 
         city.commission_private_research(cell, &quote.firm_id, quote.staff, quote.fee_cents)
             .unwrap();
@@ -169,6 +228,21 @@ mod tests {
                 .is_err()
         );
         assert_eq!(save(&city), completed);
+        let mut invalid: serde_json::Value = serde_json::from_slice(&completed).unwrap();
+        invalid["research"]["privateContract"]["feeCents"] = 1.into();
+        assert_eq!(
+            City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
+            Some(CityError::Damaged("research"))
+        );
+        let mut invalid: serde_json::Value = serde_json::from_slice(&completed).unwrap();
+        invalid["firmAccounts"]["flows"]
+            .as_object_mut()
+            .unwrap()
+            .remove("research");
+        assert_eq!(
+            City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
+            Some(CityError::Damaged("private research accounting"))
+        );
         let mut restored = City::load(&completed).unwrap();
         pass(&mut city, 50);
         pass(&mut restored, 50);
