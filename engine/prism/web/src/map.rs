@@ -2,7 +2,7 @@
 
 use prism_game::keys::{self, Action};
 use prism_game::scene::camera::Point;
-use prism_game::tools::{self, TOOLS, Tool, ToolSpec};
+use prism_game::tools::{self, Tool, ToolSpec};
 use web_sys::{Element, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
 
 use crate::app::App;
@@ -63,6 +63,10 @@ fn describe_tool(spec: &ToolSpec) {
     let hint = hint.and_then(|it| it.text_content()).unwrap_or_default();
     page::write("[data-tool-name]", spec.label);
     page::write("[data-tool-hint]", &hint);
+    page::set_hidden(
+        "#stadium-commissioning-options",
+        !matches!(spec.tool, Tool::Stadium | Tool::StadiumCommissioned(_)),
+    );
 }
 
 impl App {
@@ -126,7 +130,7 @@ impl App {
     }
 
     pub fn pick_tool(&mut self, id: &str) {
-        let Some(spec) = TOOLS.iter().find(|it| it.id == id) else {
+        let Some(spec) = tools::by_id(id) else {
             return;
         };
         self.cancel_gesture();

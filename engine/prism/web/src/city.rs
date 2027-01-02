@@ -25,7 +25,7 @@ use prism_game::panels::{
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
-use prism_game::tools::{TOOLS, lock};
+use prism_game::tools::{STADIUM_COMMISSIONING_TOOLS, TOOLS, lock};
 use prism_game::undo::Undo;
 use prism_world::climate::Scenario;
 use prism_world::detention::DetentionTest;
@@ -399,7 +399,7 @@ impl App {
 
     /// Marks the tools that the player does not have yet.
     fn show_locks(&self) {
-        for spec in &TOOLS {
+        for spec in TOOLS.iter().chain(STADIUM_COMMISSIONING_TOOLS.iter()) {
             let tile = page::find::<Element>(&format!(r#"[data-tool="{}"]"#, spec.id));
             if let Some(tile) = tile {
                 let is_locked = lock(&self.city, spec.tool).is_some();

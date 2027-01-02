@@ -112,6 +112,9 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
         Tool::Signal if control(after) != Some(Control::Signal) => {
             "Stop signs instead of traffic signal".to_owned()
         }
+        Tool::StadiumCommissioned(duration) => {
+            format!("Stadium, opens after {duration} ticks of commissioning")
+        }
         Tool::Stadium => {
             let price = after.stadium().map_or(0, |it| it.price());
             let people = after.match_forecast(price).unwrap_or(0.0);

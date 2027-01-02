@@ -1405,3 +1405,5 @@ fields when resaving. Keep a backup before downgrading.
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
 
 Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.
+
+Current stadium records optionally contain `commissioningUntil` (the original due tick for opt-in placement, no field for ordinary stadiums). A future due date can be at most 400 ticks away, and matches before the date are invalid. Frozen legacy migration strips it. Format unchanged.

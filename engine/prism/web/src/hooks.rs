@@ -7,7 +7,7 @@ use prism_game::pace::Thread;
 use prism_game::scene::art::Catalog;
 use prism_game::scene::camera::Point;
 use prism_game::scene::daylight::hour;
-use prism_game::tools::TOOLS;
+use prism_game::tools::by_id;
 use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
 use serde_json::json;
@@ -167,7 +167,7 @@ impl Handle {
     /// Drags a tool from one cell to another, without the pointer.
     #[wasm_bindgen(js_name = useTool)]
     pub fn use_tool(&self, id: &str, from: &[usize], to: &[usize]) -> Result<String, JsValue> {
-        let spec = TOOLS.iter().find(|it| it.id == id).ok_or("no such tool")?;
+        let spec = by_id(id).ok_or("no such tool")?;
         let mut app = self.app()?;
         let grid = &app.city.world.terrain().grid;
         let (width, height) = (grid.width, grid.height);

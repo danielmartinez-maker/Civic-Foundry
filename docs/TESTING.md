@@ -256,3 +256,5 @@ TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and 
 BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.
 
 Bridge upkeep / primary feeder cross-test: actual Mountain Valley bridge and a power station, independent journaled edits, exact cash and save/undo/redo/reload at both standard viewports.
+
+BLD-07 stadium commissioning: native `commissioned_stadium_holds_actual_opening_without_double_capital` and portable `rust_stadium_commissioning_smoke.py` at both viewports check actual match reopening, exact capital, and save/undo/reload.

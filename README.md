@@ -479,3 +479,5 @@ Inspect a road to restrict directional straight private-car movements as well as
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
 
 Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).
+
+Stadium commissioning: choose a 100, 200 or 400 tick alternative in Leisure to build the same $120,000 stadium with a real commissioning window. See [Stadium commissioning](docs/BLD07_STADIUM_COMMISSIONING.md).

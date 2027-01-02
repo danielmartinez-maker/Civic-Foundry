@@ -1,0 +1,7 @@
+# BLD-07: optional stadium commissioning (PIN 79149)
+
+Choose Stadium in the Leisure build tools, then select 100, 200 or 400 ticks from its optional commissioning choices to create a stadium with a commissioning period. Ordinary Stadium remains immediate. Both cost the same $120,000, charged once at construction by Treasury. During commissioning the venue occupies the cell and incurs its normal $500 monthly upkeep, but does not schedule matches, send match-goers, collect ticket revenue or draw tourists for matches. No construction finance account or invented structural condition is added.
+
+The existing Stadium owns its one optional commissioningUntil tick, set atomically at successful placement. Its match schedule, actual goers, historical matches and tourism draw all respect that date; after it the regular 200-tick match cadence resumes. There is no post-placement extension or repeat order, and demolition removes the entire stadium record. An ordinary replacement has no commissioning gate. The current save includes the original due tick only when explicitly chosen; validation rejects a zero or more-than-400-tick future date and matches predating commissioning. Frozen older formats ignore it.
+
+Use Inspect to see the due tick and closed status, then actual ticket controls after opening. The normal build edit is unchanged. Each new placement is one typed edit, with the usual undo, redo and exact continuation. Broader megaproject financing, structural maintenance and other commissioning types remain available.
