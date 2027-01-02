@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct SavedGroundwater {
     /// Whether water plants have deep wells.
     pub has_wells: bool,
+    /// Whether the optional depth-dependent well policy is in use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub site_rated: bool,
     /// From 0 for none left to 1.
     pub level: f64,
 }
