@@ -12,7 +12,7 @@ use prism_domain::households::{LifeEvents, Relocations};
 use prism_domain::js_math::{is_safe_integer, round};
 use prism_domain::mobility::SavedMoves;
 use prism_domain::people::{
-    SavedHousehold, SavedLoss, SavedOccupation, SavedPerson, SavedResidents,
+    SavedHousehold, SavedLoss, SavedOccupation, SavedPerson, SavedPreparation, SavedResidents,
 };
 use prism_world::drainage::Grid;
 use serde::Serialize;
@@ -28,8 +28,8 @@ use crate::household_months::Months;
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
-    Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH,
-    TICKS_PER_YEAR, draw, happens,
+    Age, Ages, CAR, Education, Event, HIGH_SCHOOL, Household, Job, MOST_MEMBERS, Members, Person,
+    Place, REACH, SchoolPreparation, TICKS_PER_YEAR, draw, happens,
 };
 use crate::residences::Residences;
 use crate::service_demand::Residents;
@@ -295,6 +295,7 @@ impl Households {
                     SavedOccupation::Firm(number) => Some(Job::Firm(number)),
                 },
                 since,
+                preparation: None,
             };
             let does_exist = match person.job {
                 Some(Job::Firm(number)) => is_firm(number),
@@ -325,6 +326,25 @@ impl Households {
             for it in &it.people {
                 members.add(person(it)?);
                 numbers.push(it.0);
+            }
+            if it.preparation.len() > MOST_MEMBERS
+                || !it.preparation.is_sorted_by(|a, b| a.person < b.person)
+            {
+                return Err(Invalid("school preparation"));
+            }
+            for sample in &it.preparation {
+                let person = members
+                    .iter_mut()
+                    .find(|person| person.number == sample.person)
+                    .ok_or(Invalid("school preparation"))?;
+                let preparation = SchoolPreparation {
+                    months: sample.months,
+                    earned: sample.earned,
+                };
+                if !HIGH_SCHOOL.contains(&person.years(today)) || !preparation.valid() {
+                    return Err(Invalid("school preparation"));
+                }
+                person.preparation = Some(preparation);
             }
             let is_money = |cents: i64| (0..=MOST_MONEY).contains(&cents);
             let household = Household {
@@ -383,6 +403,18 @@ impl Households {
                     (None, lost)
                 }
             };
+            let mut preparation: Vec<_> = it
+                .members
+                .iter()
+                .filter_map(|person| {
+                    person.preparation.map(|value| SavedPreparation {
+                        person: person.number,
+                        months: value.months,
+                        earned: value.earned,
+                    })
+                })
+                .collect();
+            preparation.sort_unstable_by_key(|sample| sample.person);
             SavedHousehold {
                 number: it.number,
                 band: it.band,
@@ -392,6 +424,7 @@ impl Households {
                 savings: it.savings,
                 debt: it.debt,
                 people: it.members.iter().map(person).collect(),
+                preparation,
             }
         };
         SavedResidents {
