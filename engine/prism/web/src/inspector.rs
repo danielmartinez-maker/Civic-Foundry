@@ -216,6 +216,7 @@ impl App {
         if inspect::has_input_arrivals(&self.city, at) {
             html += &closed("input-arrival-forecast", "Input arrival forecast");
         }
+        html += &inspect::warehouse_expansion_html(&self.city, at);
         html += &self.planning_ruler();
         html += &prism_game::panels::commissioning::site_controls(&self.city, at);
         html += &soil_treatment::controls(&self.city, at);
@@ -818,8 +819,42 @@ impl App {
         }
     }
 
+    fn expand_warehouse_capacity(&mut self, at: usize, button: &Element) {
+        let Some(firm) = button.get_attribute("data-firm-id") else {
+            return;
+        };
+        let Some(before) = button
+            .get_attribute("data-before")
+            .and_then(|value| value.parse::<f64>().ok())
+        else {
+            return;
+        };
+        let result = self
+            .city
+            .expand_warehouse_capacity(at, &firm, before)
+            .map(|_| "Warehouse input shelf expanded.".to_owned())
+            .map_err(|reason| {
+                use prism_city::economy::warehouse::WarehouseShelfRefusal::*;
+                match reason {
+                    InsufficientFunds => "The municipality cannot afford this contract.",
+                    Changed => "The quoted warehouse or shelf changed. Check the current offer.",
+                    Capacity | NotAvailable => "This warehouse has no available shelf expansion.",
+                }
+                .to_owned()
+            });
+        let focus = &["#warehouse-expansion-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
+            "expand-warehouse-capacity" => self.expand_warehouse_capacity(at, button),
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
             "resurface-bridge-span" => self.resurface_bridge_span(at, button),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
