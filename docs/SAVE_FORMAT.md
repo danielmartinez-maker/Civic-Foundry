@@ -509,6 +509,8 @@ Without the field there are no toll points, the rate is the usual 2 and nothing 
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
 
+**Primary feeder isolation.** Optional format-2 `isolatedPrimaryPowerPlantIds` is a unique list of existing power-station IDs whose first physical feeder the player isolated. Omitted when none; null, wrong types, unknown/duplicate/non-power IDs and presence in earlier formats are rejected. The separate alternate export switch is unchanged. The existing utility owner restores the flag; actual topology and effective delivery are recalculated by the ordinary power allocator. See [primary feeder isolation](UTL10_PRIMARY_FEEDER_ISOLATION.md).
+
 Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).
 
 Save V32 adds `privateCarLeftTurnBans`, a sorted list of unique live left-turn movement IDs. The live transportation runtime owns this list and removes only private-car routing permission. Loading validates all IDs against the rebuilt road graph and rejects corruption; V31 and older default to no restrictions. Existing trips, traffic queues and independently configured signals retain their state. See [directional turn restrictions](TRN02_TURN_RESTRICTIONS.md).
