@@ -636,7 +636,7 @@ impl App {
     pub fn city_click(&mut self, action: &str) -> bool {
         match action {
             "road-access-audit" => {
-                let html = budget::road_access(&self.city);
+                let html = budget::road_access_with_shed(&self.city);
                 page::write_html("[data-road-access-audit]", &html);
             }
             "sample-service-reach" => {

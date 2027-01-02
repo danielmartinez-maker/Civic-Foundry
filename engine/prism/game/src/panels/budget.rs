@@ -511,6 +511,15 @@ pub fn road_access(city: &City) -> String {
         access.cut_off + access.without_road,
         access.missing_parcels
     ));
+    format!(
+        "{summary}<p>Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity only; no journey time, turn permissions or accessibility rating.</p>{coverage}<ul>{alerts}</ul>"
+    )
+}
+
+/// The explicitly opened audit includes a gateway picker. Default panel snapshots remain unchanged.
+pub fn road_access_with_shed(city: &City) -> String {
+    let access = road_access(city);
+    let width = city.world.terrain().grid.width;
     let gates = city.commuting_gateways();
     let choices: String = gates.iter().map(|&gate| {
         let (x, y) = (gate % width, gate / width);
@@ -522,7 +531,7 @@ pub fn road_access(city: &City) -> String {
         format!("<ul>{choices}</ul>")
     };
     format!(
-        "{summary}<p>Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity only; no journey time, turn permissions or accessibility rating.</p>{coverage}<ul>{alerts}</ul><h4>Potential regional commuting shed</h4><p>Choose one current road gateway to sample local accessibility.</p>{choice}<div data-commuting-shed-result></div>"
+        "{access}<h4>Potential regional commuting shed</h4><p>Choose one current road gateway to sample local accessibility.</p>{choice}<div data-commuting-shed-result></div>"
     )
 }
 
