@@ -696,6 +696,36 @@ impl App {
         }
     }
 
+    fn treat_soil(&mut self, at: usize, button: &Element) {
+        let Some(expected) = button
+            .get_attribute("data-before")
+            .and_then(|value| value.parse::<f64>().ok())
+        else {
+            return;
+        };
+        let result = self
+            .city
+            .treat_soil(at, expected)
+            .map(|quote| {
+                format!(
+                    "Municipal treatment removed {} percentage points of dirt.",
+                    prism_game::numbers::fixed(quote.removed * 100.0, 1)
+                )
+            })
+            .map_err(|reason| soil_treatment::refused(reason).to_owned());
+        let focus = &["#soil-treatment-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+            if self.city.soil().at(at) == 0.0 {
+                focus_inspector();
+            }
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -706,33 +736,7 @@ impl App {
         if name == "relocate-utility-corridor" {
             self.relocate_corridor(at, button);
         } else if name == "treat-soil" {
-            let Some(expected) = button
-                .get_attribute("data-before")
-                .and_then(|value| value.parse::<f64>().ok())
-            else {
-                return;
-            };
-            let result = self
-                .city
-                .treat_soil(at, expected)
-                .map(|quote| {
-                    format!(
-                        "Municipal treatment removed {} percentage points of dirt.",
-                        prism_game::numbers::fixed(quote.removed * 100.0, 1)
-                    )
-                })
-                .map_err(|reason| soil_treatment::refused(reason).to_owned());
-            let focus = &["#soil-treatment-heading"];
-            if result.is_ok() {
-                self.after_edit(result, focus);
-                if self.city.soil().at(at) == 0.0 {
-                    focus_inspector();
-                }
-            } else {
-                self.tell(result);
-                self.show_inspector();
-                focus_first(focus);
-            }
+            self.treat_soil(at, button);
         } else if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
             let Some(expected) = button.get_attribute("data-parcel") else {
                 return;
