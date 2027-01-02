@@ -494,11 +494,12 @@ transportation3R: {
     rate: number      // above 0, at most 20
     collected: number // paid by cars, not yet in the treasury
     followsTraffic?: true // absent if prices never change
+    pointCaps?: { point: string, maxCents: number }[] // existing point, 0–4000 integer cents; absent if uncapped
   }
 }
 ```
 
-Without the field there are no toll points, the rate is the usual 2 and nothing is collected. A settlement has an optional `tollRevenue`, which is 0 if it is missing. A city is refused if a point is not on a road or is there twice, or if an amount is out of its range. The format stays at 1, as a missing field has a truthful meaning.
+Without the field there are no toll points, the rate is the usual 2 and nothing is collected. A settlement has an optional `tollRevenue`, which is 0 if it is missing. A city is refused if a point is not on a road or is there twice, or if an amount is out of its range. Format 2 gains only the optional pointCaps field, omitted when empty. Entries are ordered by road cell and name an existing unique toll point. Values outside 0–4000 integer cents, duplicate, malformed or orphaned points are refused; zero is explicitly free, not unconfigured. No migration or format bump.
 
 ## Older V-numbered saves
 
