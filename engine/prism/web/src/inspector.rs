@@ -66,6 +66,7 @@ const SOURCE: &str = "#power-source-heading";
 const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
+const PRIMARY_FEEDER: &str = r#"[data-testid="primary-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
 /// terms first.
@@ -303,6 +304,7 @@ impl App {
             let care = self.city.utility_care(at);
             self.offers.overhaul = care.and_then(|it| it.overhaul);
             html += &controls::feeder(&self.city, at);
+            html += &controls::primary_feeder(&self.city, at);
         }
         if inspection.kind == "terrain" {
             let draft = self.offers.dig.as_ref().map(|it| &it.1);
@@ -819,6 +821,7 @@ impl App {
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
             "treat-soil" => self.treat_soil(at, button),
+            "primary-feeder-toggle" => self.switch_primary_feeder(at),
             _ => return false,
         }
         true
@@ -1202,6 +1205,18 @@ impl App {
         }
         let text = "Feeder setting changed. Supply updates on the next utility pass.";
         self.after_edit(Ok(text.to_owned()), &[FEEDER]);
+    }
+
+    fn switch_primary_feeder(&mut self, at: usize) {
+        let Some((isolated, _)) = self.city.primary_feeder(at) else {
+            return;
+        };
+        if self.city.isolate_primary_station(at, !isolated).is_err() {
+            self.say("Primary feeder switch rejected.", Mood::Bad);
+            return;
+        }
+        let text = "Primary feeder setting changed. Supply updates on the next utility pass.";
+        self.after_edit(Ok(text.to_owned()), &[PRIMARY_FEEDER]);
     }
 
     fn set_curb(&mut self, at: usize, rule: Option<CurbRule>, done: &str) {
