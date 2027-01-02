@@ -75,6 +75,64 @@ mod tests {
     }
 
     #[test]
+    fn district_association_partitions_actual_residents_and_preserves_membership() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 900);
+        let residents = city.households.people_by_cell();
+        let cells: Vec<_> = residents
+            .iter()
+            .filter(|(_, people)| **people > 0.0)
+            .map(|(&cell, _)| cell)
+            .collect();
+        assert!(cells.len() >= 2);
+        let inside = cells[0];
+        let outside = cells[1];
+        let expected_residents = residents[&inside];
+        let other_residents = residents[&outside];
+        let first = city.draw_area(None, &[inside]).unwrap();
+        let second = city.draw_area(None, &[outside]).unwrap();
+        let before = save(&city);
+        assert!(city.choose_community_area(Some(999)).is_err());
+        assert_eq!(save(&city), before);
+        city.choose_community_area(Some(first)).unwrap();
+        city.support_groups(Support::Staff);
+        assert_eq!(city.groups_cost(Support::Staff), expected_residents * 0.9);
+        assert_eq!(city.pass_month_of::<Community>(), expected_residents * 0.9);
+        for _ in 0..60 {
+            city.pass_month_of::<Community>();
+        }
+        let share = city.community().members();
+        assert!(share > 0.0);
+        assert_eq!(city.community_members_at(inside), share);
+        assert_eq!(city.community_members_at(outside), 0.0);
+        let funded = save(&city);
+        assert!(city.choose_community_area(Some(second)).is_err());
+        assert_eq!(save(&city), funded);
+        city.support_groups(Support::None);
+        assert!(city.choose_community_area(None).is_err());
+        assert_eq!(city.pass_month_of::<Community>(), 0.0);
+        let share = city.community().members();
+        city.draw_area(Some(first), &[outside]).unwrap();
+        assert!(
+            (city.community().members() * (expected_residents + other_residents)
+                - share * expected_residents)
+                .abs()
+                < 1e-9
+        );
+        let mut loaded = City::load(&save(&city)).unwrap();
+        assert_eq!(save(&loaded), save(&city));
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        assert_eq!(save(&loaded), save(&city));
+        city.remove_area(first).unwrap();
+        assert_eq!(city.community().members(), 0.0);
+        assert_eq!(city.community().support(), Support::None);
+        assert_eq!(city.community().area(), None);
+        assert_eq!(city.draw_area(None, &[inside]).unwrap(), first);
+        assert_eq!(city.community_members_at(inside), 0.0);
+    }
+
+    #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {
         let mut city = City::living().ok().unwrap();
         let text = String::from_utf8(save(&city)).unwrap();
