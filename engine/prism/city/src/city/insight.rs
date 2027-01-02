@@ -927,6 +927,9 @@ mod regional_shed_tests {
             before,
             serde_json::to_vec(&city.saved()).expect("same save")
         );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
