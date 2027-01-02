@@ -226,6 +226,7 @@ impl App {
         if let Some(review) = &self.offers.equipment {
             html += &format!("<div data-firm-equipment>{}</div>", equipment::html(review));
         }
+        html += &equipment::private_research(&self.city, at);
         let covenant = self.rental_covenant_html(at);
         if !covenant.is_empty() {
             html += &format!("<div data-rental-covenant>{covenant}</div>");
@@ -813,6 +814,32 @@ impl App {
         }
     }
 
+    fn commission_private_research(&mut self, at: usize, button: &Element) {
+        use prism_city::research::PrivateResearchRefusal;
+        let parse = |name: &str| button.get_attribute(name);
+        let expected = parse("data-firm")
+            .zip(parse("data-staff").and_then(|value| value.parse::<u32>().ok()))
+            .zip(parse("data-fee").and_then(|value| value.parse::<i64>().ok()))
+            .zip(parse("data-gain").and_then(|value| value.parse::<f64>().ok()));
+        let Some((((firm, staff), fee), gain)) = expected else {
+            return;
+        };
+        let result = self.city.private_research_quote(at).and_then(|quote| {
+            if quote.firm_id != firm
+                || quote.staff != staff
+                || quote.fee_cents != fee
+                || quote.gain != gain
+            {
+                return Err(PrivateResearchRefusal::ChangedQuote);
+            }
+            self.city.commission_private_research(at, &firm, staff, fee)
+        });
+        let result = result
+            .map(|_| "Private research sponsored from the firm's cash.".to_owned())
+            .map_err(|reason| equipment::private_research_refused(reason).to_owned());
+        self.after_edit(result, &["#private-research-heading"]);
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
@@ -820,6 +847,7 @@ impl App {
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
             "treat-soil" => self.treat_soil(at, button),
+            "private-research-contract" => self.commission_private_research(at, button),
             _ => return false,
         }
         true
