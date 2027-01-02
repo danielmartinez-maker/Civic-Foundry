@@ -361,6 +361,10 @@ fn change(app: &mut App, control: &Element) {
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if list.id() == "gamepad-navigation" {
+            app.choose_gamepad_navigation(list.value() == "on");
+            return;
+        }
         if list.id() == "binding-language" {
             app.choose_binding_language(&list.value());
             return;

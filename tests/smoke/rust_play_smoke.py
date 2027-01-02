@@ -39,6 +39,7 @@ from rust_school_preparation_smoke import check as check_school_preparation
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 from rust_keys_language_smoke import check as check_keys_language
+from rust_gamepad_inspection_smoke import check as check_gamepad_inspection
 from rust_regional_shed_smoke import check as check_regional_shed
 from rust_regional_through_cross_smoke import check as check_regional_through_cross
 
@@ -4091,6 +4092,7 @@ def main() -> None:
     check_key_preferences()
     for size in ((1600, 1000), (1024, 650)):
         check_keys_language(*size)
+        check_gamepad_inspection(*size)
     check_reading()
     check_inspector_reading()
     check_sounds()

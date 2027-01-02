@@ -69,6 +69,7 @@ pub struct App {
     pub sound: Sound,
     pub reading: Reading,
     pub bindings: prism_game::keys::bindings::Bindings,
+    pub gamepad: crate::gamepad::Navigation,
     pub binding_language: crate::tutorial_language::Language,
     /// How often the map was drawn.
     pub frames: u64,
@@ -174,6 +175,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         ),
         reading: Reading::kept(),
         bindings: storage::bindings(),
+        gamepad: crate::gamepad::Navigation::new(storage::gamepad_navigation()),
         binding_language: storage::binding_language(),
         frames: 0,
         read_at: None,
@@ -377,6 +379,7 @@ impl App {
         if self.is_broken {
             return;
         }
+        self.poll_gamepad();
         let is_running = self.is_running();
         if is_running {
             let passed = last_frame_ms.clamp(0.0, LONGEST_FRAME_MS);

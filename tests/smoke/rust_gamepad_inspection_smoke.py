@@ -41,8 +41,8 @@ def check(width, height):
             page.evaluate("(key) => pad.held = [key]", key)
 
         def neutral():
-            page.evaluate("pad.held = []")
-            page.wait_for_timeout(150)
+            polls = page.evaluate("pad.held = []; pad.polls")
+            page.wait_for_function("(p) => pad.polls > p", arg=p)
 
         def wait_for_mark(value):
             page.wait_for_function("(v) => JSON.stringify(JSON.parse(__civicApp.state()).marked) === JSON.stringify(v)", arg=value)
@@ -92,12 +92,37 @@ def check(width, height):
         press(1)
         wait_for_mark(None)
         neutral()
+        # The same mark movement follows the actual rotated map.
+        page.keyboard.press("e")
+        game.settle()
+        assert game.state()["turn"] == 1
+        press(15)
+        wait_for_mark([6, 4])
+        neutral()
+        press(1)
+        wait_for_mark(None)
+        neutral()
+
+        # Ignore controller input while a text field has focus.
+        page.keyboard.press("/")
+        field = page.locator("#search")
+        expect(field).to_be_focused()
+        press(15)
+        page.wait_for_timeout(200)
+        assert game.state()["marked"] is None
+        page.locator("#world").focus()
+        page.wait_for_timeout(200)
+        assert game.state()["marked"] is None
+        neutral()
         page.evaluate("pad.mapping = 'unknown'; pad.held = [15]")
         page.wait_for_timeout(200)
         assert game.state()["marked"] is None
         assert game.save() == before
         page.reload()
         expect(choice).to_have_value("on")
+        page.evaluate("localStorage.setItem('civic-foundry-gamepad-navigation', 'unknown')")
+        page.reload()
+        expect(choice).to_have_value("off")
     print(f"UX03_GAMEPAD_INSPECTION_PASS {width}x{height}")
 
 

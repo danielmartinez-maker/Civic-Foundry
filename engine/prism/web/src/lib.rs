@@ -11,6 +11,7 @@ mod choices;
 mod city;
 mod crew;
 mod events;
+mod gamepad;
 mod gl;
 mod history;
 mod hooks;

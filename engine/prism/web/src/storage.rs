@@ -107,6 +107,7 @@ fn kept(name: &str) -> Option<String> {
 
 /// Keyboard preferences belong to this browser profile, never a saved city.
 const BINDINGS: &str = "civic-foundry-keybindings-v1";
+const GAMEPAD_NAVIGATION: &str = "civic-foundry-gamepad-navigation";
 const BINDING_LANGUAGE: &str = "civic-foundry-binding-language";
 
 pub fn bindings() -> prism_game::keys::bindings::Bindings {
@@ -195,6 +196,14 @@ pub fn keep_colors(colors: Colors) {
             Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
     }
+}
+
+pub fn gamepad_navigation() -> bool {
+    kept(GAMEPAD_NAVIGATION).as_deref() == Some("on")
+}
+
+pub fn keep_gamepad_navigation(enabled: bool) {
+    keep_choice(GAMEPAD_NAVIGATION, if enabled { "on" } else { "off" });
 }
 
 pub fn binding_language() -> crate::tutorial_language::Language {
