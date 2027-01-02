@@ -199,7 +199,9 @@ mod tests {
     }
     #[test]
     fn drought_source_reserve_round_trip_and_reduces_live_surface_forecast() {
-        let mut city = dry_town();
+        // Use a valid live save, not dry_town's artificial clock jump with old
+        // in-flight travel crossings. Forecasts take explicit drought conditions.
+        let mut city = City::living().ok().unwrap();
         let save = |city: &City| serde_json::to_value(city.saved()).unwrap();
         assert!(save(&city).get("droughtSourceReserve").is_none());
         let worst = city.water_outlook(Some(1.0));
