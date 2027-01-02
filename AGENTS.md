@@ -2,6 +2,12 @@
 
 Instructions for every coding agent working in this repository (OpenCode, Codex, Claude Code and others). Read this file in full before you change anything.
 
+## Engineering doctrine
+
+Do the hard, right thing. Reject workarounds, embrace the pain, and fix root causes. Caching, timeouts, limits, caps are a crutch until the code is fast.
+
+Push to the limits of physics. On hot paths and scale, never accept the first working result. Compute hardware limits in bandwidth, cycles, cores, or frame time, iterate hard until near them, and keep only measured gains. Leave cold bugfixes simple.
+
 ## What this project is
 
 Civic Foundry is a systems-heavy city, metropolitan and regional simulation. The game is written in Rust, in `engine/prism/`, and runs as WebAssembly in a browser page and an Electron Windows host. There are Python smoke tests and a transitional C++ mirror under `cpp/` that the game does not use. The simulation is **deterministic**: the same input must always produce the same future.
