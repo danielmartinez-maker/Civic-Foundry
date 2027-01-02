@@ -2653,7 +2653,25 @@ impl City {
         };
         let sites = self.sites();
         let places = Served::of(&self.cores, &self.streets(), &sites);
-        let seats = self.high_schools(&places).access;
+        let enrollment = self.high_schools(&places);
+        let preparation = self.school_attendance.has_preparation().then(|| {
+            let mut by_home = BTreeMap::<usize, f64>::new();
+            for (home, _, pupils) in enrollment.runs {
+                *by_home.entry(home).or_default() += pupils;
+            }
+            let present = self.school_attendance.present();
+            let teenagers = self.households.teenagers();
+            by_home
+                .into_iter()
+                .filter_map(|(home, pupils)| {
+                    let count = teenagers.get(&home).copied()?;
+                    let credit =
+                        (1000.0 * (pupils / count).clamp(0.0, 1.0) * present).floor() as u16;
+                    Some((home, credit))
+                })
+                .collect::<BTreeMap<_, _>>()
+        });
+        let seats = enrollment.access;
         let cells = sites.iter().map(|site| site.cell);
         let seats: HashMap<_, _> = cells.zip(seats).collect();
         // Nobody is taught much without a seat, but there are schools in other towns.
@@ -2662,10 +2680,18 @@ impl City {
             let seat = seat.copied().unwrap_or(0.0);
             schooling * (ELSEWHERE + (1.0 - ELSEWHERE) * seat)
         };
-        let died = self.households.live_month(tick, room, learned, around);
+        let died = match preparation.as_ref() {
+            Some(preparation) => self.households.live_month_with_preparation(
+                tick,
+                room,
+                learned,
+                around,
+                Some(preparation),
+            ),
+            None => self.households.live_month(tick, room, learned, around),
+        };
         self.hold_funerals(&died);
     }
-
     /// The buildings in use, in the order of their names.
     pub fn sites(&self) -> Vec<Site> {
         sites(&self.buildings, self.world.terrain().grid.width)
