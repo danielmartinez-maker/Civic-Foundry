@@ -361,3 +361,7 @@ Commissioning holds belong to Buildings, never Property financing; the existing 
 ### Regional commuting shed
 
 `City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).
+
+### Gateway import quota
+
+Economy owns optional gateway import quotas and the existing dispatch budget. A configured quota caps each booking pass and is reduced by the existing obstruction share; the dispatch map decrements actual orders. Existing traffic and settlement owners are unchanged.

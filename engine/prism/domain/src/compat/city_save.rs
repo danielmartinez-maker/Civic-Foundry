@@ -2027,6 +2027,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     validate_domestic_price_lock_format(&save.economy_domain, marker)?;
+    if !save.economy_domain.gateway_import_quotas.is_empty()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "economyDomain.gatewayImportQuotas requires save format 2".into(),
+        });
+    }
     if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {

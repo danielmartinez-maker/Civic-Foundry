@@ -1401,3 +1401,7 @@ fields when resaving. Keep a backup before downgrading.
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
 
 Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.
+
+### Regional gateway import quotas
+
+Optional format 2 `economyDomain.gatewayImportQuotas` entries hold an existing gateway ID and hard quota 0, 15, 30 or 60. Absent or empty means legacy; duplicate/invalid/missing gateway IDs and nonempty earlier-format fields are rejected. Existing `trade.gateways` records remain unchanged.

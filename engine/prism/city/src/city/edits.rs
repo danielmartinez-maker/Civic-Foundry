@@ -375,6 +375,7 @@ edits! {
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();
     SetDispatchOrdering set_dispatch_ordering do_set_dispatch_ordering(ordering: DispatchOrdering) -> ();
     SetLoadingOverflow set_loading_overflow do_set_loading_overflow(overflow: LoadingOverflow) -> ();
+    SetGatewayImportQuota set_gateway_import_quota do_set_gateway_import_quota(cell: usize, units: Option<u32>) -> Result<(), crate::economy::GatewayQuotaRefusal>;
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;

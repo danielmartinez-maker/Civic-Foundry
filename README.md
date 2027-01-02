@@ -476,3 +476,7 @@ Inspect a road to restrict directional straight private-car movements as well as
 ### Regional commuting access
 
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
+
+### Regional gateway import quotas
+
+Select an existing outside road connection to set a new import booking quota or restore legacy operation. See [Regional import quotas](docs/REG02_GATEWAY_IMPORT_QUOTA.md).

@@ -2060,6 +2060,14 @@ impl City {
         self.economy.set_loading_overflow(overflow);
     }
 
+    pub(super) fn do_set_gateway_import_quota(
+        &mut self,
+        cell: usize,
+        units: Option<u32>,
+    ) -> Result<(), economy::GatewayQuotaRefusal> {
+        self.economy.set_gateway_import_quota(cell, units)
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }

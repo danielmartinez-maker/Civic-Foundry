@@ -130,6 +130,16 @@ pub struct SavedEconomy {
     /// Absent if there are no firms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sectors: Option<SavedSectors>,
+    /// Explicit import bookings per gateway. Omitted for legacy dispatch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gateway_import_quotas: Vec<SavedGatewayImportQuota>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedGatewayImportQuota {
+    pub gateway_id: String,
+    pub units: u32,
 }
 
 /// What things cost, compared to usual. The numbers are not checked here.

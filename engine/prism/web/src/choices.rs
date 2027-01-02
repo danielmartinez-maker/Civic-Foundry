@@ -22,6 +22,10 @@ const FIELDS: [(&str, &str); 9] = [
 /// What adds something, or is about one place. Doing it twice is two steps.
 const DEEDS: &[(&str, &str)] = &[
     (
+        r#"[data-action=\"apply-gateway-import-quota\"]"#,
+        "Regional import quota",
+    ),
+    (
         r#"[data-action="apply-counseling-desk"]"#,
         "Counseling desk",
     ),

@@ -294,6 +294,7 @@ impl App {
         html += &controls::left_turns(&self.city, at);
         html += &controls::through_turns(&self.city, at);
         html += &controls::toll_point_cap(&self.city, at);
+        html += &controls::gateway_import_quota(&self.city, at);
         if inspection.kind == "park" {
             html += &park::renewal(&self.city, at);
             let worn = self.city.parks().worn_at(at);
@@ -813,9 +814,43 @@ impl App {
         }
     }
 
+    fn set_gateway_import_quota(&mut self, at: usize) {
+        let value = page::value("#gateway-import-quota");
+        let units = if value == "legacy" {
+            None
+        } else {
+            let Ok(units) = value.parse::<u32>() else {
+                self.tell(Err("Choose a gateway quota."));
+                return;
+            };
+            Some(units)
+        };
+        if self.city.economy().gateway_import_quota(at) == Some(units) {
+            return;
+        }
+        let result = self
+            .city
+            .set_gateway_import_quota(at, units)
+            .map(|()| "Gateway import quota updated.".to_owned())
+            .map_err(|reason| match reason {
+                prism_city::economy::GatewayQuotaRefusal::NoGateway => {
+                    "There is no gateway here anymore.".to_owned()
+                }
+                prism_city::economy::GatewayQuotaRefusal::InvalidQuota => {
+                    "Choose Legacy, 0, 15, 30 or 60.".to_owned()
+                }
+            });
+        if result.is_ok() {
+            self.after_edit(result, &["#gateway-import-quota"]);
+        } else {
+            self.tell(result);
+        }
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
+            "apply-gateway-import-quota" => self.set_gateway_import_quota(at),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),

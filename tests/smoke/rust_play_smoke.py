@@ -20,6 +20,7 @@ from rust_business_network_smoke import check as check_business_network
 from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_through_turn_smoke import check as check_through_turn
 from rust_domestic_price_lock_smoke import check as check_domestic_price_lock
+from rust_gateway_import_quota_smoke import check as check_gateway_import_quota
 from rust_locked_input_forecast_smoke import check as check_locked_input_forecast
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
@@ -4116,6 +4117,7 @@ def main() -> None:
         check_toll_point_cap(*size)
         check_through_turn(*size)
         check_domestic_price_lock(*size)
+        check_gateway_import_quota(*size)
         check_locked_input_forecast(*size)
         check_planning_network_history(*size)
         check_history_weather(*size)
