@@ -697,7 +697,7 @@ mod regional_shed_tests {
 
     #[test]
     fn regional_shed_is_gateway_specific_and_read_only() {
-        let city = City::starter().expect("starter city");
+        let city = City::starter().ok().expect("starter city");
         let width = city.world.terrain().grid.width;
         let gate = city
             .economy
