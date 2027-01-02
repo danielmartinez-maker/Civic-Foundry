@@ -54,6 +54,7 @@ pub mod medicines;
 pub mod minimum_wage;
 pub mod mobility;
 pub mod mods;
+pub mod mortgage_runoff;
 pub mod neighbors;
 pub mod nightlife;
 pub mod opinion;

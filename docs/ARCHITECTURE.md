@@ -323,6 +323,10 @@ free-seat calculation and stop definitions as boarding. Previewing a stop cannot
 a rider cohort, pay a fare, advance a vehicle or reserve capacity. See
 [Terminal boarding capacity](MOB08_TERMINAL_CAPACITY.md).
 
+### Contractual mortgage runoff
+
+Housing Finance samples twelve months from the existing mortgage book using the same scheduled-payment function as live monthly servicing, including the final contractual balloon. Exact cents and payoff counts accumulate into a fixed-size citywide schedule and borrower origination bands. The snapshot assumes current ownership and terms; no loans, payments, refinancing, default, lender account, saved fields or simulation ticks are created. The report is calculated only upon request and cleared when a different city or checkpoint is loaded.
+
 ### Residential mortgage collateral
 
 Housing can request an on-demand collateral report from `Property.mortgages` against the current residential `Market`. Each active loan uses its building's per-home appraisal, the same source as the building inspector. The optional 10% and 20% declines are scenarios, not changes to prices or underwriting. Round the base appraisal to cents, then round the stressed price to the nearest cent. Sum positive shortfalls for individual loans; never offset a borrower's shortfall with another borrower's equity. Missing or invalid appraisals contribute to outstanding and unpriced principal but never to a measured shortfall. The report uses fixed-size citywide and origination-band accumulators, without copying or sorting the loan book. No simulation tick, cash posting, save field, or migration depends on the report.

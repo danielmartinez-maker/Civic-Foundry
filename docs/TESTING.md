@@ -185,6 +185,8 @@ GOV-03 grant applications: `cargo test -p prism-city applications_` checks the a
 
 School catch-up lessons: `cargo test -p prism-city catch_up` checks earned lessons, charges, closures, save refusal and continuation. Run `python3 tests/smoke/rust_school_catch_up_smoke.py` on the packaged game to exercise the City control, persistence and stop/restart behavior at two sizes.
 
+For contractual mortgage runoff, run `cargo test -p prism-city --lib contractual_runoff` and `python tests/smoke/rust_mortgage_runoff_smoke.py` against the built game. The native fixture compares all twelve months to the actual servicing ledger, including a final balloon and zero-rate loan; the two-view player test covers exact cents, band sums, no book mutation and reload.
+
 For the Housing mortgage collateral report, run `python tests/smoke/rust_collateral_smoke.py` against the built game. It uses two screen sizes, three seeded loans (including an unpriced address), three scenarios, and save/reload. The independent Rust tests cover exact cents, no cross-loan netting, unpriced exposure, empty books and portfolio totals larger than i64.
 
 Criminal benches: `cargo test -p prism-city bench_tests`, `cargo test -p prism-game staffing_round_trips`, and `python tests/smoke/rust_court_bench_smoke.py` against the packaged runtime.

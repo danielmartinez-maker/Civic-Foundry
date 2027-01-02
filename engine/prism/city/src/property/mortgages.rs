@@ -55,10 +55,6 @@ struct Mortgage {
 }
 
 impl Mortgage {
-    fn interest(&self) -> i64 {
-        month_of_interest(self.balance, self.rate)
-    }
-
     fn offer(&self, worth: f64, interest_rate: f64) -> LoanOffer {
         LoanOffer {
             number: self.number,
@@ -357,13 +353,8 @@ impl Mortgages {
     /// `owned` says how many homes in a building the residents own.
     pub fn run_month(&mut self, owned: &HashMap<usize, i64>, ledger: &mut Ledger) {
         for loan in &mut self.loans {
-            let interest = loan.interest();
-            let due = loan.balance + interest;
-            let payment = if loan.months_paid + 1 >= MONTHS {
-                due
-            } else {
-                i64::min(loan.payment, due)
-            };
+            let (interest, payment) =
+                scheduled_payment(loan.balance, loan.rate, loan.payment, loan.months_paid);
             ledger.repay_lenders(payment);
             loan.balance -= payment - interest;
             loan.months_paid += 1;
@@ -671,7 +662,20 @@ fn load_mortgage(saved: &SavedMortgage, grid: &Grid) -> Option<Mortgage> {
     is_valid.then_some(loan)
 }
 
+/// Contractual installment used by both actual servicing and the read-only forecast.
+fn scheduled_payment(balance: i64, rate: i64, contracted: i64, months_paid: i64) -> (i64, i64) {
+    let interest = month_of_interest(balance, rate);
+    let due = balance + interest;
+    let payment = if months_paid + 1 >= MONTHS {
+        due
+    } else {
+        i64::min(contracted, due)
+    };
+    (interest, payment)
+}
+
 pub mod collateral;
+pub mod runoff;
 
 #[cfg(test)]
 mod runoff_tests {
