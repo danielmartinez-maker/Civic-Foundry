@@ -211,4 +211,42 @@ mod tests {
         assert_eq!(Groundwater::load(water.saved(), 0), Some(water));
         assert_eq!(Groundwater::default().saved(), None);
     }
+    #[test]
+    fn site_rated_wells_do_not_deplete_a_low_aquifer_twice() {
+        let mut water = Groundwater::load(
+            Some(SavedGroundwater {
+                has_wells: true,
+                site_rated: true,
+                level: 0.25,
+            }),
+            0,
+        )
+        .unwrap();
+        assert_eq!(water.units(), 30);
+        assert_eq!(rated_site_units(30, 3.0, 1.0), 30);
+        assert_eq!(rated_site_units(30, 12.0, 1.0), 15);
+        assert_eq!(rated_site_units(30, 20.0, 1.0), 15);
+        assert_eq!(rated_site_units(30, 12.0, 0.5), 8);
+        let site_units = 45;
+        assert_eq!(
+            water.pass_month(Plants {
+                count: 2,
+                site_units,
+                dryness: 0.0
+            }),
+            2.0 * PRICE
+        );
+        let expected = 0.25 + 0.01 - 0.01 * 45.0 / 60.0;
+        assert!((water.level() - expected).abs() < 1e-12);
+        water.drill(false);
+        assert_eq!(
+            water.pass_month(Plants {
+                count: 2,
+                site_units,
+                dryness: 0.0
+            }),
+            0.0
+        );
+        assert!((water.level() - (expected + 0.01)).abs() < 1e-12);
+    }
 }
