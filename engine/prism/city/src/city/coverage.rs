@@ -430,3 +430,38 @@ fn school_district_without_its_own_school_does_not_borrow_an_outside_seat() {
     let outside_school = city.work_at(secondary).unwrap();
     assert!(outside_school.done > 0.0 && outside_school.done < outside_school.possible);
 }
+
+#[test]
+fn pupil_preparation_credits_actual_high_school_capacity() {
+    let mut city = town();
+    city.do_place_service(ServiceKind::HighSchool, 58.0, 42.0)
+        .unwrap();
+    go_on(&mut city);
+
+    let sites = city.sites();
+    let places = Served::of(&city.cores, &city.streets(), &sites);
+    let enrollment = city.high_schools(&places);
+    assert!(enrollment.report.enrolled > 0.0);
+
+    let mut control = city.clone();
+    city.offer_school_preparation(true);
+    let tick = city.tick + 50;
+    let attendance = city.school_attendance().present();
+    city.run_life_cycle(tick, 0.5);
+    control.run_life_cycle(tick, 0.5);
+
+    let preparation = |city: &City| {
+        city.named_people()
+            .filter_map(|(_, person)| person.preparation)
+            .map(|it| f64::from(it.earned) / 1000.0)
+            .sum::<f64>()
+    };
+    let credited = preparation(&city);
+    assert!(credited > 0.0);
+    assert!(credited <= enrollment.report.enrolled * attendance + 1e-9);
+    assert_eq!(preparation(&control), 0.0);
+
+    let bytes = city.save_file().unwrap();
+    let restored = City::load(&bytes).unwrap();
+    assert_eq!(preparation(&restored), credited);
+}
