@@ -630,4 +630,70 @@ mod tests {
         };
         assert!(made(&soil) < made(&Soil::default()) / 2);
     }
+    #[test]
+    fn drought_reserve_conserves_each_shared_surface_source() {
+        use prism_world::terrain_generator::Preset;
+        let mut shared = false;
+        for seed in 0..4 {
+            let world = World::generate(seed, 48, 36, 30.0, Preset::RiverValley).unwrap();
+            let mut city = crate::city::City::found(&world, 5e7).unwrap();
+            for y in (3..33).step_by(3) {
+                for x in 3..44 {
+                    let ends = [
+                        (f64::from(x), f64::from(y)),
+                        (f64::from(x + 1), f64::from(y)),
+                    ];
+                    let _ = city.build_road(&ends, RoadKind::Local);
+                    let _ = city.place_utility(UtilityKind::Water, f64::from(x), f64::from(y + 1));
+                }
+            }
+            let grid = city.world.terrain().grid;
+            let groups = RoadGroups::build(city.roads(), grid);
+            let run = |dryness, reserve| {
+                let sources = Sources::of(&city.world, dryness)
+                    .with_wells(60)
+                    .with_drought_reserve(reserve);
+                plan(
+                    city.utilities(),
+                    (city.roads(), &groups),
+                    &sources,
+                    &[],
+                    &mut LastFlow::default(),
+                )
+            };
+            assert_eq!(run(0.0, false), run(0.0, true));
+            let normal = run(1.0, false);
+            let reserved = run(1.0, true);
+            let mut budgets = BTreeMap::<usize, (u64, u64, usize)>::new();
+            for (before, after) in normal.facilities.iter().zip(&reserved.facilities) {
+                assert_eq!(before.facility_id, after.facility_id);
+                assert_eq!(before.well_units, after.well_units);
+                let Some(a) = before.intake else {
+                    assert_eq!(before, after);
+                    continue;
+                };
+                let b = after.intake.unwrap();
+                assert_eq!(a.cell, b.cell);
+                assert_eq!(a.pump_limit_units, b.pump_limit_units);
+                assert_eq!(b.source_yield_units, a.source_yield_units - a.source_yield_units / 5);
+                let budget = budgets.entry(a.cell).or_insert((b.source_yield_units, 0, 0));
+                budget.1 += after.intake_units();
+                budget.2 += usize::from(after.connected);
+            }
+            for (limit, used, pumps) in budgets.values() {
+                assert!(used <= limit);
+                shared |= *pumps > 1 && *limit > 0;
+            }
+            assert!(reserved.production_units <= normal.production_units);
+            let retained = reserved.facilities.iter().map(|p| p.storage_units).sum::<u64>();
+            let initial = city.utilities().of_kind(UtilityKind::Water).iter()
+                .map(|p| p.stored_water).sum::<u64>();
+            assert_eq!(
+                retained + reserved.delivered_units + reserved.spilled_units,
+                initial + reserved.production_units
+            );
+        }
+        assert!(shared, "fixture must have a genuinely shared nonempty source");
+    }
+
 }
