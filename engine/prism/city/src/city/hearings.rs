@@ -53,6 +53,64 @@ mod tests {
     }
 
     #[test]
+    fn site_hearing_uses_real_neighbor_and_existing_monthly_bill() {
+        use crate::building_types::Intensity;
+        use crate::definitions::Definitions;
+        use crate::lots::lot_id;
+        use crate::property::permits::Procedure;
+        use crate::zones::ZoneKind;
+
+        let mut city = City::living().ok().unwrap();
+        let width = city.world.terrain().grid.width;
+        let kind = Definitions::stock()
+            .buildings()
+            .iter()
+            .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
+            .unwrap();
+        let existing = city.property.permits.saved().entitlements;
+        let lot = city
+            .lots()
+            .iter()
+            .find(|lot| {
+                lot.takes(kind)
+                    && city.households().housed().keys().any(|home| {
+                        let cell = home.address.cell;
+                        (cell % width).abs_diff(lot.cell % width)
+                            + (cell / width).abs_diff(lot.cell / width)
+                            == 1
+                    })
+                    && !existing.iter().any(|permit| {
+                        permit.lot_id == lot_id(lot.cell, width) && permit.definition_id == kind.id
+                    })
+            })
+            .copied()
+            .expect("an actual lot beside a lived-in home");
+        let place = lot_id(lot.cell, width);
+        let filed = city.tick as i64;
+        city.property
+            .permits
+            .stage(&place, kind, filed, &city.policy, Procedure::default());
+        let key = format!("{place}|{}", kind.id);
+        let before = save(&city);
+        assert!(city.hold_site_hearing(&key, filed - 1).is_err());
+        assert_eq!(save(&city), before);
+        let owed = city.hearings().owed();
+        assert_eq!(city.hold_site_hearing(&key, filed), Ok(50));
+        assert_eq!(city.hearings().owed(), owed + crate::hearings::PRICE);
+        assert_eq!(city.temper(), USUAL);
+        assert!(!city.hearings().are_held());
+        let after = save(&city);
+        assert!(city.hold_site_hearing(&key, filed).is_err());
+        assert_eq!(save(&city), after);
+        let mut loaded = City::load(&after).unwrap();
+        assert_eq!(loaded.hearings(), city.hearings());
+        assert!(loaded.hold_site_hearing(&key, filed).is_err());
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        assert_eq!(save(&city), save(&loaded));
+    }
+
+    #[test]
     fn people_are_calmer_once_they_feel_heard() {
         let mut city = City::living().ok().unwrap();
         city.hold_hearings(true);

@@ -273,6 +273,80 @@ mod tests {
     use super::*;
 
     #[test]
+    fn site_hearing_preserves_actual_filing_pace_and_is_once_per_permit() {
+        let policy = Policy::default();
+        let kind = crate::definitions::Definitions::stock()
+            .buildings()
+            .iter()
+            .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
+            .unwrap();
+        for (deadline, extension) in [(false, 50), (true, 25)] {
+            let mut permits = Permits::default();
+            let procedure = Procedure {
+                has_deadline: deadline,
+                ..Procedure::default()
+            };
+            assert_eq!(
+                permits.stage("lot:1,2", kind, 100, &policy, procedure),
+                Stage::Concept
+            );
+            let original = permits.saved().entitlements[0].clone();
+            assert!(
+                permits
+                    .schedule_site_hearing(&original.key, 99, 102)
+                    .is_err()
+            );
+            assert_eq!(permits.saved().entitlements[0], original);
+            assert_eq!(
+                permits.schedule_site_hearing(&original.key, 100, 102),
+                Ok(extension)
+            );
+            let changed = permits.saved().entitlements[0].clone();
+            assert_eq!(changed.filed_tick, original.filed_tick);
+            assert_eq!(changed.zoning_tick, original.zoning_tick + extension);
+            assert_eq!(changed.review_tick, original.review_tick + extension);
+            assert_eq!(changed.permit_tick, original.permit_tick + extension);
+            assert_eq!(changed.expires_tick, original.expires_tick + extension);
+            assert!(
+                permits
+                    .schedule_site_hearing(&original.key, 100, 103)
+                    .is_err()
+            );
+            assert_eq!(permits.saved().entitlements[0], changed);
+            let mut restored = Permits::load(permits.saved()).unwrap();
+            assert_eq!(restored, permits);
+            assert_ne!(
+                restored.stage("lot:1,2", kind, original.permit_tick, &policy, procedure),
+                Stage::Financing
+            );
+            assert_eq!(
+                restored.stage("lot:1,2", kind, changed.permit_tick, &policy, procedure),
+                Stage::Financing
+            );
+        }
+        for (has_hearing, when) in [(true, 102), (false, 115)] {
+            let mut permits = Permits::default();
+            permits.stage(
+                "lot:1,2",
+                kind,
+                100,
+                &policy,
+                Procedure {
+                    has_hearing,
+                    ..Procedure::default()
+                },
+            );
+            let before = permits.saved().entitlements[0].clone();
+            assert!(
+                permits
+                    .schedule_site_hearing(&before.key, 100, when)
+                    .is_err()
+            );
+            assert_eq!(permits.saved().entitlements[0], before);
+        }
+    }
+
+    #[test]
     fn projects_with_a_hearing_wait_a_month_longer_and_ask_once() {
         let policy = Policy::default();
         let kind = crate::definitions::Definitions::stock()
