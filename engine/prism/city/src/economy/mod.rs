@@ -2,6 +2,9 @@
 
 pub mod accounts;
 pub mod banks;
+pub mod business_network;
+#[cfg(test)]
+mod business_network_tests;
 pub mod clusters;
 mod directory;
 pub mod equipment;
@@ -2896,6 +2899,60 @@ mod supplier_index_tests {
         });
     }
 
+    #[test]
+    fn business_network_tracks_real_local_dispatch_and_failed_return() {
+        with_freight_fixture(|mut economy, around| {
+            economy.send_trucks(10, around);
+            let report = economy.business_network();
+            assert_eq!(report.goods.len(), 1);
+            let good = &report.goods[0];
+            assert_eq!((good.local.trucks, good.local.units), (2, 10.0));
+            assert_eq!(
+                (good.waiting_supply.orders, good.waiting_supply.units),
+                (1, 5.0)
+            );
+            assert_eq!(report.local_connections, 2);
+            assert_eq!((good.local_buyers, good.single_source_buyers), (1, 0));
+            assert_eq!(report.links.len(), 2);
+            assert_eq!(report.links[0].cargo.units, 5.0);
+            assert_eq!(report.links[1].cargo.units, 5.0);
+            let removed = economy
+                .trucks
+                .remove_if(|t| t.shipment.from == Partner::Firm(FirmNumber::new(1)));
+            economy.end_shipments(
+                removed
+                    .into_iter()
+                    .map(|shipment| Ending {
+                        shipment,
+                        lateness: None,
+                    })
+                    .collect(),
+                around.surcharges,
+            );
+            let report = economy.business_network();
+            assert_eq!(report.local_connections, 1);
+            assert_eq!(
+                (report.goods[0].local.trucks, report.goods[0].local.units),
+                (1, 5.0)
+            );
+            assert_eq!(
+                (
+                    report.goods[0].waiting_supply.orders,
+                    report.goods[0].waiting_supply.units
+                ),
+                (2, 10.0)
+            );
+            assert_eq!(
+                (
+                    report.goods[0].local_buyers,
+                    report.goods[0].single_source_buyers
+                ),
+                (1, 1)
+            );
+            assert!(economy.are_shipments_right());
+        });
+    }
+
     fn warehouse_fixture(economy: &mut Economy, network: &Network, limit: f64) -> FirmNumber {
         let number = FirmNumber::new(2);
         let cell = economy.firms[number].cell;
@@ -3343,6 +3400,22 @@ mod supplier_index_tests {
             let total = economy.goods_accounted();
             economy.send_trucks(12, around);
             let shipment = economy.trucks.list()[0].shipment;
+            let sampled = |economy: &Economy| {
+                let before = economy.saved(around.network);
+                let report = economy.business_network();
+                assert_eq!(economy.saved(around.network), before);
+                report
+            };
+            let dispatched = sampled(&economy);
+            assert_eq!(dispatched.local_connections, 1);
+            assert_eq!(
+                (
+                    dispatched.goods[0].local.trucks,
+                    dispatched.goods[0].local.units
+                ),
+                (1, 5.0)
+            );
+            assert_eq!(dispatched.goods[0].waiting_supply.orders, 0);
             let width = economy.grid.width;
             let cell = economy.firms[buyer].cell;
             let location = |cell| format!("{},{}", cell % width, cell / width);
@@ -3387,11 +3460,37 @@ mod supplier_index_tests {
             );
             assert_eq!(economy.goods_accounted(), total);
 
+            // Actual full-bay return makes the original order unassigned; no phantom link.
+            let returned = sampled(&economy);
+            assert_eq!(returned.local_connections, 0);
+            assert!(returned.links.is_empty());
+            assert_eq!(
+                (
+                    returned.goods[0].local.trucks,
+                    returned.goods[0].local.units
+                ),
+                (0, 0.0)
+            );
+            assert_eq!(
+                (
+                    returned.goods[0].waiting_supply.orders,
+                    returned.goods[0].waiting_supply.units
+                ),
+                (1, 5.0)
+            );
+
             parking.advance(212, std::iter::empty(), HashSet::new);
             assert!(parking.saved(width).reservations.is_empty());
             economy.send_trucks(212, around);
             let second = economy.trucks.list()[0].shipment;
             assert_eq!(second.order, shipment.order);
+            let retried = sampled(&economy);
+            assert_eq!(retried.local_connections, 1);
+            assert_eq!(
+                (retried.goods[0].local.trucks, retried.goods[0].local.units),
+                (1, 5.0)
+            );
+            assert_eq!(retried.goods[0].waiting_supply.orders, 0);
             let mut settled_with_bay = false;
             for tick in 213..313 {
                 parking.advance(tick, std::iter::empty(), HashSet::new);
@@ -3412,6 +3511,10 @@ mod supplier_index_tests {
             );
             assert_eq!(economy.goods_accounted(), total);
             assert!(economy.are_shipments_right());
+            let delivered = sampled(&economy);
+            assert!(delivered.goods.is_empty());
+            assert!(delivered.links.is_empty());
+            assert_eq!(delivered.local_connections, 0);
         });
     }
 

@@ -299,6 +299,11 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.mute_news(&kind, true);
     } else if let Some(kind) = get("data-hear") {
         app.mute_news(&kind, false);
+    } else if action == "sample-business-network" {
+        page::write_html(
+            "[data-business-network-result]",
+            &prism_game::panels::business_network::html(&app.city),
+        );
     } else if let Some(page) = get("data-commission-page").and_then(|it| it.parse().ok()) {
         let html = prism_game::panels::commissioning::html(&app.city, page);
         page::write_html("#commissioning-report", &html);
@@ -317,6 +322,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.find_traveler(&kind);
     } else if let Some(comparison) = get("data-use-selection") {
         app.use_selection(&comparison);
+    } else if let Some(action) = get("data-ruler-action") {
+        app.ruler_click(&action);
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
         app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-service-reach-audit]").is_some() {

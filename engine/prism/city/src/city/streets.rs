@@ -487,11 +487,20 @@ mod tests {
         }
         let cells = found.expect("a real freight truck on an otherwise closable road link");
         let before = serde_json::to_vec(&city.saved()).unwrap();
+        let network = city.economy().business_network();
+        assert!(network.goods.iter().any(|good| good.local.trucks
+            + good.imports.trucks
+            + good.exports.trucks
+            + good.unresolved.trucks
+            > 0));
         assert_eq!(
             city.start_construction_closure(cells, 10.0),
             Err(WorksRefusal::Occupied)
         );
         assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+        assert_eq!(city.economy().business_network(), network);
+        let loaded = City::load(&before).unwrap();
+        assert_eq!(loaded.economy().business_network(), network);
     }
 
     /// Cars go on over small junctions after it was counted how full streets are, so a loaded

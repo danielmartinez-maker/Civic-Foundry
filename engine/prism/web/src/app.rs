@@ -100,6 +100,8 @@ pub struct App {
     /// The cells that the map highlights.
     pub path: Vec<Cell>,
     pub selected: Option<Cell>,
+    /// Origin of the read-only Inspector planning ruler, never saved.
+    pub ruler_origin: Option<Cell>,
     /// Where the keyboard would use the tool.
     pub marked: Option<Cell>,
     /// Where the pointer is on the map, for the view in 3D, which marks that cell.
@@ -189,6 +191,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         gesture: None,
         path: Vec::new(),
         selected: None,
+        ruler_origin: None,
         marked: None,
         pointed: None,
         note: Note::default(),

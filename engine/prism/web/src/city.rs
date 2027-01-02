@@ -922,6 +922,7 @@ impl App {
         self.next_connection = 0;
         self.restart_autosave();
         self.selected = None;
+        self.ruler_origin = None;
         self.imports += 1;
         page::set_value("#local-terrain-raster", "");
         self.set_raster(None, "");
@@ -929,6 +930,7 @@ impl App {
 
         page::write("[data-transit-fare-result]", "No snapshot sampled yet.");
         page::write_html("[data-road-access-audit]", "");
+        page::write("[data-business-network-result]", "No snapshot sampled yet.");
         if self.baseline.is_some() {
             self.forget_housing(
                 "Baseline cleared after loading a city. Pin a new baseline to compare changes.",
@@ -958,6 +960,7 @@ impl App {
                 "[data-transit-fare-result]",
                 "Run a new fare settlement check after restoring a checkpoint.",
             );
+            page::write("[data-business-network-result]", "No snapshot sampled yet.");
             let tick = self.city.tick;
             if self.baseline.as_ref().is_some_and(|it| it.tick > tick) {
                 self.forget_housing("Baseline cleared, as the city went back to before it.");

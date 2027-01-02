@@ -27,4 +27,6 @@ To start an area at a certain cell, mark it with Inspect before you pick the zon
 
 These choices stay in the browser profile, across cities and reloads, and do not travel with exported city files. If storage is blocked, the editor says that changes last only for this session.
 
+**Planning ruler.** Inspect any cell and open Planning ruler in its Inspector. Choose Set start here, then inspect another cell with a pointer or Shift + arrows and Enter. The pinned origin stays while inspecting. The ruler shows horizontal center-to-center distance, the column and row spans in actual terrain meters, and the inclusive rectangular grid footprint (number of cells and area in square meters). The footprint includes both endpoint cells and can include water or other unbuildable terrain. This is not a parcel survey, route distance, travel time, or building cost. Choose Set start here again to repin, or Clear ruler to cancel; focus returns to the ruler controls. The ruler does not build anything, change the city or consume an undo step, and a new or loaded city clears it.
+
 **Not there yet.** Gamepads and further planning tools.
