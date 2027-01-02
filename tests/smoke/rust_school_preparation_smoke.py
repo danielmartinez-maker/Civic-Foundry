@@ -37,11 +37,14 @@ def check(width: int, height: int) -> None:
         game.call("inspect", x, y)
         expect(page.locator("#inspector-content")).to_contain_text("modeled preparation")
         game.load(before)
-        page.get_by_test_id("tab-city").click()
+        if not mode.is_visible():
+            page.get_by_test_id("tab-city").click()
+        expect(mode).to_be_visible()
         expect(mode).to_have_value("offered")
         game.step(50)
         assert game.save() == earned
 
+        expect(mode).to_be_visible()
         mode.select_option("none")
         assert "preparation" not in game.save()["attendance"]
         assert game.save()["residents"] == earned["residents"]
