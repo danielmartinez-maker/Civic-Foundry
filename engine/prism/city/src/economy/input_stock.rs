@@ -6,8 +6,8 @@ use super::{Economy, ORDERS_AT, TICKS_PER_ORDERS};
 use crate::junctions::Junctions;
 use crate::network::Network;
 use crate::obstructions::Effect;
-use std::collections::BTreeMap;
 use prism_domain::economy::{Commodity, OrderStatus};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InputStockOutlook {
