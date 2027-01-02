@@ -948,6 +948,13 @@ impl City {
             services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
             definitions,
         )?;
+        let paid = economy.ledger().flows.research;
+        if research
+            .private_contract()
+            .map_or(paid != 0, |record| paid < record.fee_cents)
+        {
+            return Err(CityError::Damaged("private research accounting"));
+        }
         let appeals = Appeals::load(saved.appeals, saved.land.tick, economy.freight())?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
