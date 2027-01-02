@@ -337,6 +337,7 @@ edits! {
     SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();
     SetWaterReuse set_water_reuse do_set_water_reuse(reuse: bool) -> ();
     SaveWater save_water do_save_water(saves: bool) -> ();
+    ReserveDroughtSources reserve_drought_sources do_reserve_drought_sources(reserve: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
     SellPower sell_power do_sell_power(sells: bool) -> ();
