@@ -361,6 +361,32 @@ mod tests {
     }
 
     #[test]
+    fn point_caps_feed_the_real_car_route_deterrents_and_remove_with_road() {
+        let mut city = City::living().ok().unwrap();
+        let cell = city.network().ends_of(0)[1];
+        city.toggle_toll_point(cell).unwrap();
+        city.set_toll_rate(5.0).unwrap();
+        city.let_tolls_follow_traffic(true);
+        let before = city.car_deterrents();
+        city.set_toll_point_cap(cell, Some(50)).unwrap();
+        let after = city.car_deterrents();
+        let mut affected = false;
+        for (way, (&old, &new)) in before.iter().zip(&after).enumerate() {
+            if city.network().ends_of(way)[1] == cell {
+                assert_eq!(new, old.min(0.5));
+                affected |= new < old;
+            } else {
+                assert_eq!(new, old);
+            }
+        }
+        assert!(affected);
+        assert_eq!(city.car_deterrents(), city.toll_prices());
+        assert!(city.tear_down(cell).is_ok());
+        assert!(!city.tolls().is_at(cell));
+        assert_eq!(city.tolls().point_cap(cell), None);
+    }
+
+    #[test]
     fn construction_closure_blocks_both_directions_and_reopens_after_reload() {
         let mut city = City::starter().ok().expect("starter");
         let width = city.world.terrain().grid.width;

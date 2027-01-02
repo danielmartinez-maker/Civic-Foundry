@@ -12,10 +12,12 @@ from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
+from rust_autosave_history_smoke import check_autosave_history, check_autosave_toll_cross
 from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
+from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_history_chronicle_smoke import check as check_history_chronicle
@@ -31,6 +33,7 @@ from rust_service_appeal_independence_smoke import check as check_service_appeal
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
+from rust_regional_shed_smoke import check as check_regional_shed
 
 ROAD = '[data-testid="tool-road-local"]'
 SAVE_KEY = "civic-foundry-save-v7"
@@ -3978,6 +3981,7 @@ def main() -> None:
     check_referendum()
     for size in ((1600, 1000), (1024, 650)):
         check_council_bond_vote(*size)
+        check_regional_shed(*size)
     check_grants()
     check_petitions()
     check_protests()
@@ -4051,6 +4055,7 @@ def main() -> None:
         check_planning_ruler(*size)
         check_cluster_history(*size)
         check_business_network(*size)
+        check_toll_point_cap(*size)
         check_planning_network_history(*size)
         check_history_weather(*size)
         check_history_fares_covenant(*size)
@@ -4075,6 +4080,8 @@ def main() -> None:
     check_difficulty()
     check_new_city()
     check_slots()
+    check_autosave_history()
+    check_autosave_toll_cross()
     check_save_files()
     check_recording()
     check_flu()

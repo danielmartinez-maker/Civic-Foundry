@@ -91,7 +91,7 @@ cd engine/prism && PRISM_RECORD=1 cargo test -p prism-game --test played
 ```
 
 `PRISM_TEXTS=<folder>` writes the texts themselves. Compare the folders of two versions to see what
-a fingerprint is about.
+a fingerprint is about. Failure reports identify the first changed checkpoint per city and name the differing outputs. Missing and extra checkpoints fail too. The recorded rows stay in the report for comparison.
 
 `cargo run --release -p prism-game --example pace` times ticks, pictures, saving and loading in
 three sizes of city. [Performance](PERFORMANCE_BENCHMARKS.md) has results.
