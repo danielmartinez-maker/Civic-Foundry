@@ -248,3 +248,5 @@ TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and 
 ### Gateway commuting shed
 
 `cargo test -p prism-city gateway_sweeps_match_legal_directed_routes_and_limits` and `cargo test -p prism-city regional_shed_is_gateway_specific_and_read_only` exercise the route oracle and city sample. `tests/smoke/rust_regional_shed_smoke.py` checks connected, cut-off and opposite gateways in the actual game at both standard sizes; also invoked by portable play acceptance. The native `gateway_shed_obeys_directional_through_bans_on_a_single_corridor` and `rust_regional_through_cross_smoke.py` exercise actual directional disconnection and restoration without changing road geometry or resident records.
+
+SOC-06: `cargo test -p prism-city --lib district_association` exercises actual area resident billing, one membership share, scope refusal, overlap rebasing and removal/reuse. Portable play acceptance exercises both viewports, undo/redo and reload.
