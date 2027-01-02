@@ -517,6 +517,19 @@ impl City {
         Some((station.is_isolated, groups.saturating_sub(1)))
     }
 
+    /// Whether the physical first power feeder is isolated, and the number of actual frontages.
+    pub fn primary_feeder(&self, cell: usize) -> Option<(bool, usize)> {
+        let station = self
+            .utilities
+            .list()
+            .iter()
+            .find(|it| it.kind == UtilityKind::Power && it.cell == cell)?;
+        Some((
+            station.is_primary_isolated,
+            self.road_groups.beside(cell).len(),
+        ))
+    }
+
     /// The same assessment as closure, including the capacity behind a refusal.
     pub fn landfill_replacement(&self, name: &str) -> Result<ReplacementCapacity, ClosingRefusal> {
         assess_landfill(name, &self.services, &self.field_services, self.streets())
