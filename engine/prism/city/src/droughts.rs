@@ -224,5 +224,4 @@ mod tests {
         city.reserve_drought_sources(false);
         assert!(save(&city).get("droughtSourceReserve").is_none());
     }
-
 }
