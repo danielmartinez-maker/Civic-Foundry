@@ -81,6 +81,10 @@ const DEEDS: &[(&str, &str)] = &[
     ),
     (r#"[data-action="continue-appeal"]"#, "Appeal continuance"),
     (
+        r#"[data-action="apply-site-hearing"]"#,
+        "Site-specific hearing",
+    ),
+    (
         r#"[data-action="talk-with-protesters"], [data-action="clear-protest"]"#,
         "Answer to the protest",
     ),
@@ -126,6 +130,10 @@ const DEEDS: &[(&str, &str)] = &[
         "Reconstruction change order",
     ),
     (r#"[data-testid="resurface-road"]"#, "New pavement"),
+    (
+        r#"[data-testid="resurface-bridge-span"]"#,
+        "Bridge span resurfacing",
+    ),
     (r#"[data-testid="utility-rush"]"#, "Extra repair crew"),
     (r#"[data-testid="utility-overhaul"]"#, "Overhaul"),
     (r#"[data-testid="park-renew"]"#, "Renewal"),
@@ -177,6 +185,10 @@ const DEEDS: &[(&str, &str)] = &[
     (
         r#"[data-testid="alternate-feeder-toggle"]"#,
         "Feeder switch",
+    ),
+    (
+        r#"[data-testid="primary-feeder-toggle"]"#,
+        "Primary feeder switch",
     ),
     (r#"[data-testid="road-work-zones"] button"#, "Road works"),
     (

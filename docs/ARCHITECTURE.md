@@ -13,6 +13,8 @@ Quicksave backups read persistent browser slots through `web/src/storage.rs` and
 
 `City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
 
+Site-specific permit hearings extend the existing `Permits` timeline and charge the existing `Hearings` bill; the City rechecks the live lot and neighboring occupancy before submitting the typed edit. No separate planning or cash owner. [Public hearings](LAW01_HEARINGS.md).
+
 ## What runs
 
 ```text
@@ -163,7 +165,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What | Owner | More |
 | --- | --- | --- |
 | Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs` | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
-| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md) |
+| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md), [primary feeder switch](UTL10_PRIMARY_FEEDER_ISOLATION.md) |
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
@@ -361,3 +363,5 @@ Commissioning holds belong to Buildings, never Property financing; the existing 
 ### Regional commuting shed
 
 `City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).
+
+Bridge-span resurfacing is a bounded read and selective edit of existing Pavement physical links, with Treasury as the single cash owner.

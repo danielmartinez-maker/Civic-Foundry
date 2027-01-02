@@ -768,7 +768,8 @@ impl City {
             &parcels,
         )?;
         buildings.identify(&parcels, &plots, grid.width)?;
-        let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
+        let mut utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
+        utilities.load_primary_isolations(saved.isolated_primary_power_plant_ids)?;
         let services = Services::load(saved.services, grid)?;
         if let Some(desk) = saved.counseling_desk {
             if !services
@@ -1457,6 +1458,27 @@ impl City {
         }
         if station.is_isolated != isolated {
             station.is_isolated = isolated;
+            self.forget_stations();
+        }
+        Ok(())
+    }
+
+    /// Switch the physical first power feeder independently of alternate exports.
+    fn do_isolate_primary_station(
+        &mut self,
+        cell: usize,
+        isolated: bool,
+    ) -> Result<(), IsolationRefusal> {
+        let has_primary = !self.road_groups.beside(cell).is_empty();
+        let station = self
+            .utilities
+            .power_station_at(cell)
+            .ok_or(IsolationRefusal::NoStation)?;
+        if isolated && !station.is_primary_isolated && !has_primary {
+            return Err(IsolationRefusal::NothingToIsolate);
+        }
+        if station.is_primary_isolated != isolated {
+            station.is_primary_isolated = isolated;
             self.forget_stations();
         }
         Ok(())

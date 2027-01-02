@@ -22,4 +22,10 @@ On land, difficult ground makes roads more expensive. On water it does not matte
 
 **Saves.** No new field and no new format. `roads.cells` can now have cells with water. Versions of the game before this refuse such a save, as they do for every road where nothing can be built.
 
-**Not there yet.** Dams, boats that need clearance, bridges over other roads, upkeep of bridges, and a time for building them.
+**Not there yet.** Dams, boats that need clearance, bridges over other roads, structural upkeep of bridges, and a time for building them.
+
+## Bridge-span pavement upkeep (PIN 65344)
+
+Inspect an actual bridge road tile. **Bridge span upkeep** covers its connected water-road deck (up to 32 deck cells) and directly attached bank-ramp pavement links, with every physical link counted once. It reports the weakest existing pavement condition, number of worn links and the existing resurfacing price (one credit per started 10 basis points of wear). Repair makes only those links pristine, reducing the existing pavement crash-risk multiplier; unrelated land roads remain worn. This is pavement resurfacing, not a structural safety certification.
+
+The exact sorted link-and-wear quote is checked again before a single Treasury debit. Stale quotes, nonbridge/isolated/oversized/pristine spans and insufficient funds are refused. No lane or traffic state changes, no new condition stock, no saved field or format changes. Existing local resurfacing remains available. Undo, redo and reload use the existing journal and wear book. Dams, structural bridge wear, rail/road crossings and boat clearance remain open.

@@ -3,7 +3,11 @@
 use super::City;
 use super::features::InCity;
 use crate::hearings::Hearings;
+use crate::lots::lot_cell;
+use crate::property::permits::SiteHearingRefusal;
 use crate::protests::{Temper, USUAL};
+use prism_domain::property::SavedPermit;
+use std::collections::BTreeSet;
 
 /// People who are heard put up with more, for longer.
 pub const HEARD: Temper = Temper {
@@ -15,6 +19,16 @@ impl InCity for Hearings {
     fn read(&self, _: &City) {}
 }
 
+/// A pending real permit and one actually occupied neighboring cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SiteHearing {
+    pub key: String,
+    pub filed_tick: i64,
+    pub cell: usize,
+    pub neighbor: usize,
+    pub delay: i64,
+}
+
 impl City {
     pub fn hearings(&self) -> &Hearings {
         &self.features.hearings
@@ -24,6 +38,85 @@ impl City {
     /// already asked for a permit go on as before.
     pub(super) fn do_hold_hearings(&mut self, are_held: bool) {
         self.features.hearings.hold(are_held, self.tick);
+    }
+
+    fn occupied_home_cells(&self) -> BTreeSet<usize> {
+        self.households()
+            .housed()
+            .iter()
+            .filter(|(_, people)| **people > 0.0)
+            .map(|(home, _)| home.address.cell)
+            .collect()
+    }
+
+    fn hearing_site(
+        &self,
+        permit: &SavedPermit,
+        homes: &BTreeSet<usize>,
+    ) -> Option<(usize, usize)> {
+        let grid = &self.world.terrain().grid;
+        let cell = lot_cell(&permit.lot_id, grid)?;
+        let lot = self.plots.lot_at(cell)?;
+        let definition = self.definitions.building(&permit.definition_id)?;
+        if !lot.takes(definition) {
+            return None;
+        }
+        let x = cell % grid.width;
+        let neighbors = [
+            cell.checked_sub(grid.width),
+            x.checked_sub(1).map(|_| cell - 1),
+            (x + 1 < grid.width).then_some(cell + 1),
+            cell.checked_add(grid.width).filter(|&it| it < grid.len()),
+        ];
+        let neighbor = neighbors
+            .into_iter()
+            .flatten()
+            .find(|it| homes.contains(it))?;
+        Some((cell, neighbor))
+    }
+
+    /// Current bounded report; no polling or additional simulation work on ticks.
+    pub fn site_hearings(&self) -> Vec<SiteHearing> {
+        let homes = self.occupied_home_cells();
+        self.property
+            .permits
+            .site_hearing_candidates(self.tick as i64)
+            .filter_map(|(permit, delay)| {
+                let (cell, neighbor) = self.hearing_site(permit, &homes)?;
+                Some(SiteHearing {
+                    key: permit.key.clone(),
+                    filed_tick: permit.filed_tick,
+                    cell,
+                    neighbor,
+                    delay,
+                })
+            })
+            .take(16)
+            .collect()
+    }
+
+    pub(super) fn do_hold_site_hearing(
+        &mut self,
+        key: &str,
+        filed: i64,
+    ) -> Result<i64, SiteHearingRefusal> {
+        let permit = self
+            .property
+            .permits
+            .request_by_key(key)
+            .ok_or(SiteHearingRefusal::Stale)?;
+        if permit.filed_tick != filed {
+            return Err(SiteHearingRefusal::Stale);
+        }
+        self.hearing_site(permit, &self.occupied_home_cells())
+            .ok_or(SiteHearingRefusal::NoNeighbor)?;
+        let delay = self
+            .property
+            .permits
+            .schedule_site_hearing(key, filed, self.tick as i64)?;
+        // Same one-hearing fee and monthly settlement as the blanket policy. No blanket trust.
+        self.features.hearings.charge();
+        Ok(delay)
     }
 
     /// When residents march now.
@@ -102,6 +195,14 @@ mod tests {
         let after = save(&city);
         assert!(city.hold_site_hearing(&key, filed).is_err());
         assert_eq!(save(&city), after);
+        let mut invalid = serde_json::to_value(city.saved()).unwrap();
+        let entries = invalid["planning"]["entitlements"].as_array_mut().unwrap();
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry["key"] == key)
+            .unwrap();
+        entry["siteHearingTick"] = serde_json::json!(city.tick + 1);
+        assert!(City::load(invalid.to_string().as_bytes()).is_err());
         let mut loaded = City::load(&after).unwrap();
         assert_eq!(loaded.hearings(), city.hearings());
         assert!(loaded.hold_site_hearing(&key, filed).is_err());

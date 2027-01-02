@@ -454,6 +454,39 @@ pub fn resurfacing(city: &City, cell: usize) -> String {
     }
 }
 
+/// Bridge-specific upkeep uses the same actual pavement and treasury as local resurfacing.
+pub fn bridge_upkeep(city: &City, cell: usize) -> String {
+    use prism_city::pavement::BridgeUpkeepRefusal;
+    match city.bridge_upkeep_quote(cell) {
+        Ok(quote) => {
+            let mut html = format!(
+                r#"<section data-testid="bridge-upkeep"><h4 id="bridge-upkeep-heading" tabindex="-1">Bridge span upkeep</h4><p>{} deck cells, {} of {} links worn. Worst pavement condition: {}%.</p>"#,
+                quote.deck_cells,
+                quote.worn_segments,
+                quote.linked_segments,
+                fixed(quote.condition * 100.0, 1)
+            );
+            if quote.cost > 0 {
+                html.push_str(&format!(
+                    r#"<button type="button" class="plate-btn" data-testid="resurface-bridge-span" data-quote="{}">Repair bridge span for ${}</button>"#,
+                    quote.fingerprint(), grouped(f64::from(quote.cost), 0, 0)
+                ));
+            } else {
+                html.push_str("<p>The bridge deck and ramps need no resurfacing.</p>");
+            }
+            html.push_str("</section>");
+            html
+        }
+        Err(BridgeUpkeepRefusal::TooLarge) => {
+            "<p>Bridge span exceeds 32 deck cells; use local resurfacing.</p>".to_owned()
+        }
+        Err(BridgeUpkeepRefusal::NoLinks) => {
+            "<p>This bridge has no connected pavement links.</p>".to_owned()
+        }
+        Err(_) => String::new(),
+    }
+}
+
 /// Road works on the streets at a cell.
 pub fn road_works(city: &City, cell: usize) -> String {
     let sites = city.work_sites(cell);
@@ -596,9 +629,16 @@ pub fn feeder(city: &City, cell: usize) -> String {
     let Some((is_isolated, others)) = city.feeder(cell) else {
         return String::new();
     };
+    let primary_isolated = city
+        .primary_feeder(cell)
+        .is_some_and(|(isolated, _)| isolated);
     let (status, action) = if is_isolated {
         (
-            "Alternate export isolated. Primary generation is unchanged.",
+            if primary_isolated {
+                "Alternate export isolated. The primary feeder is also isolated; this station has no usable feeder."
+            } else {
+                "Alternate export isolated. Primary generation is unchanged."
+            },
             Some("Reconnect"),
         )
     } else if others > 0 {
@@ -616,6 +656,35 @@ pub fn feeder(city: &City, cell: usize) -> String {
     });
     format!(
         r#"<section aria-label="Alternate power feeder"><p>{status}</p>{}</section>"#,
+        button.unwrap_or_default()
+    )
+}
+
+/// Independent physical primary power feeder switch.
+pub fn primary_feeder(city: &City, cell: usize) -> String {
+    let Some((isolated, groups)) = city.primary_feeder(cell) else {
+        return String::new();
+    };
+    let (status, action) = if isolated {
+        (
+            "Primary feeder isolated. Only enabled alternate frontage can receive this station's output; the next utility pass measures service.",
+            Some("Reconnect"),
+        )
+    } else if groups > 0 {
+        (
+            "Primary feeder connected. Isolating its own frontage may interrupt service; enabled alternate frontage remains available.",
+            Some("Isolate"),
+        )
+    } else {
+        ("No primary feeder frontage.", None)
+    };
+    let button = action.map(|action| {
+        format!(
+            r#"<button type="button" class="action-btn" data-testid="primary-feeder-toggle">{action} primary feeder</button>"#
+        )
+    });
+    format!(
+        r#"<section aria-label="Primary power feeder"><p>{status}</p>{}</section>"#,
         button.unwrap_or_default()
     )
 }

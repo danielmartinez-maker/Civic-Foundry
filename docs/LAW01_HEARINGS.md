@@ -14,4 +14,6 @@ Before anyone builds next to them, neighbors want to be heard. The city can hold
 
 **Saves.** The optional field [`hearings`](SAVE_FORMAT.md#hearings). Older cities hold none.
 
+**Site-specific hearing.** In City → Public hearings, choose **Sample pending permits** while paused. Select one existing ordinary permit with a real occupied orthogonally adjacent home (up to 16 current choices). Before its zoning decision, the city can schedule a hearing once. It delays the zoning, review, permit and expiry dates by 50 ticks for a normal filing, or 25 ticks when the original filing was accelerated. This does not change the initial filing, open the blanket policy or grant its trust effect. It uses the same $300 hearing bill and monthly service settlement as the existing blanket policy. Already heard, variance, late, stale, missing-site or no-neighbor requests are refused without changes. The snapshot is read-only; sample again after time or land edits. The only new saved value is the optional permit `siteHearingTick`, omitted at default, checked against the original and current tick.
+
 **Not there yet.** Comprehensive plans, objections of single neighbors, and hearings about what the city builds itself.

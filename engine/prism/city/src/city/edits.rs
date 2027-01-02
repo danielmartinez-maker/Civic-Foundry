@@ -259,10 +259,12 @@ edits! {
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
+    HoldSiteHearing hold_site_hearing do_hold_site_hearing(key: &str => String, filed: i64) -> Result<i64, crate::property::permits::SiteHearingRefusal>;
     SetSeasonalPricing set_seasonal_pricing do_set_seasonal_pricing(enabled: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
     IsolateStation isolate_station do_isolate_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
+    IsolatePrimaryStation isolate_primary_station do_isolate_primary_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
     IssueBond issue_bond do_issue_bond(amount: f64, months: u32) -> Result<Offer, BondRefusal>;
     JoinClimateAgreement join_climate_agreement do_join_climate_agreement() -> Result<(), AgreementRefusal>;
     KeepDistance keep_distance do_keep_distance(distance: Distance) -> ();
@@ -330,6 +332,7 @@ edits! {
     RequireFactoryFilters require_factory_filters do_require_factory_filters(required: bool) -> ();
     RequireStrongBuildings require_strong_buildings do_require_strong_buildings(is_strict: bool) -> ();
     Resurface resurface do_resurface(cell: usize) -> Result<u32, ResurfaceRefusal>;
+    ResurfaceBridge resurface_bridge do_resurface_bridge(cell: usize, fingerprint: &str => String) -> Result<u32, crate::pavement::BridgeUpkeepRefusal>;
     RuleEvictions rule_evictions do_rule_evictions(rule: Option<Rule>) -> ();
     RemoveArea remove_area do_remove_area(area: u32) -> Result<(), AreaRefusal>;
     RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();

@@ -441,6 +441,34 @@ impl App {
         self.show_books();
     }
 
+    fn sample_site_hearings(&self) {
+        page::write_html("[data-site-hearings]", &hearings::site_options(&self.city));
+    }
+
+    fn hold_site_hearing(&mut self) {
+        let value = page::value(r#"[data-testid="site-hearing-permit"]"#);
+        let Some((key, filed)) = value
+            .rsplit_once('|')
+            .and_then(|(key, filed)| Some((key, filed.parse::<i64>().ok()?)))
+        else {
+            self.tell(Err::<String, _>("Choose a pending permit."));
+            return;
+        };
+        let result = self.city.hold_site_hearing(key, filed);
+        if result.is_ok() {
+            self.edited();
+            self.show_panel();
+            self.show_books();
+        }
+        self.tell(
+            result
+                .map(|delay| format!("Site hearing scheduled: {delay} more ticks."))
+                .map_err(hearings::site_refusal),
+        );
+        self.sample_site_hearings();
+        page::focus(r#"[data-testid="sample-site-hearings"]"#);
+    }
+
     fn continue_firm_appeal(&mut self) {
         let result = self.city.continue_appeal();
         if result.is_ok() {
@@ -719,6 +747,8 @@ impl App {
             "promise-appeal" => self.answer_firms(true),
             "decline-appeal" => self.answer_firms(false),
             "continue-appeal" => self.continue_firm_appeal(),
+            "sample-site-hearings" => self.sample_site_hearings(),
+            "apply-site-hearing" => self.hold_site_hearing(),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
             _ => return false,
@@ -1030,6 +1060,7 @@ impl App {
     /// Puts another city in the place of this one, and forgets what was about this one.
     fn replace_city(&mut self, city: City) {
         page::write("[data-area-opinion]", "No opinion area sampled yet.");
+        page::write("[data-site-hearings]", "No permits sampled yet.");
         page::write("[data-service-reach-audit]", "No snapshot sampled yet.");
         self.cancel_gesture();
         self.show.close();

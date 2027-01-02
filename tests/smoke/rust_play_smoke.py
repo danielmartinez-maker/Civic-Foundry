@@ -29,6 +29,7 @@ from rust_history_patent_smoke import check as check_history_patent
 from rust_history_weather_smoke import check as check_history_weather
 from rust_timed_metro_connection_smoke import run as check_timed_metro_connection
 from rust_game import ROOT, open_game
+from rust_site_hearing_smoke import check as check_site_hearing
 from rust_appeal_continuance_smoke import check as check_appeal_continuance
 from rust_service_reach_smoke import main as check_service_reach
 from rust_stress_relocation_smoke import check as check_stress_relocation
@@ -4084,6 +4085,8 @@ def main() -> None:
     check_culture()
     check_seasons()
     check_hearings()
+    for size in ((1600, 1000), (1024, 650)):
+        check_site_hearing(*size)
     check_chronicle()
     check_clusters()
     check_sectors()

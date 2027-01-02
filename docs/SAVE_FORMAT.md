@@ -297,7 +297,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="hearings"></a>
 
-**Hearings.** `hearings` has `since`, the tick from which the city holds them, only if it does, and what it has `owed` for them since the last settlement, only if that is above 0. A later tick than now, other numbers, or a field without either make a save invalid. See [Public hearings](LAW01_HEARINGS.md).
+**Hearings.** `hearings` has `since`, the tick from which the city holds them, only if it does, and what it has `owed` for them since the last settlement, only if that is above 0. A later tick than now, other numbers, or a field without either make a save invalid. Current-format planning entitlements can additionally store optional `siteHearingTick` for the one individual hearing. It must be within the original pre-zoning window, no later than the saved tick, with ordinary non-variance extended dates; default omitted, no format bump. See [Public hearings](LAW01_HEARINGS.md).
 
 <a id="chronicle"></a>
 
@@ -508,6 +508,8 @@ Without the field there are no toll points, the rate is the usual 2 and nothing 
 ## Older V-numbered saves
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
+
+**Primary feeder isolation.** Optional format-2 `isolatedPrimaryPowerPlantIds` is a unique list of existing power-station IDs whose first physical feeder the player isolated. Omitted when none; null, wrong types, unknown/duplicate/non-power IDs and presence in earlier formats are rejected. The separate alternate export switch is unchanged. The existing utility owner restores the flag; actual topology and effective delivery are recalculated by the ordinary power allocator. See [primary feeder isolation](UTL10_PRIMARY_FEEDER_ISOLATION.md).
 
 Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).
 
@@ -1334,7 +1336,7 @@ V9 persistence is covered by tests requiring:
 
 ### V28: pavement wear
 
-`0.28.0-pavement-maintenance` adds required top-level `pavementWear`, a sparse array of `{ segmentId, wearBasisPoints }` sorted by segment ID. Omitted segment rows mean pristine pavement, so serialized rows must have integer wear from 1 to 6,000 inclusive. Duplicate IDs, invalid values and IDs absent from the rebuilt road network cause atomic rejection. V27 and older envelopes migrate to an empty book; any forged wear field on an older envelope is ignored. The V27 wastewater envelope and compatibility rules are unchanged. Resurfacing charges are ordinary treasury transactions and need no second history.
+`0.28.0-pavement-maintenance` adds required top-level `pavementWear`, a sparse array of `{ segmentId, wearBasisPoints }` sorted by segment ID. Omitted segment rows mean pristine pavement, so serialized rows must have integer wear from 1 to 6,000 inclusive. Duplicate IDs, invalid values and IDs absent from the rebuilt road network cause atomic rejection. V27 and older envelopes migrate to an empty book; any forged wear field on an older envelope is ignored. The V27 wastewater envelope and compatibility rules are unchanged. Resurfacing charges are ordinary treasury transactions and need no second history. Bridge-span resurfacing uses these same physical segment entries and ordinary treasury transaction, with no additional saved field or format change.
 
 ## WLD-02 derived surveys
 
