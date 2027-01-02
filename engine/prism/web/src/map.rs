@@ -63,6 +63,10 @@ fn describe_tool(spec: &ToolSpec) {
     let hint = hint.and_then(|it| it.text_content()).unwrap_or_default();
     page::write("[data-tool-name]", spec.label);
     page::write("[data-tool-hint]", &hint);
+    page::set_hidden(
+        "#stadium-commissioning-options",
+        !matches!(spec.tool, Tool::Stadium | Tool::StadiumCommissioned(_)),
+    );
 }
 
 impl App {

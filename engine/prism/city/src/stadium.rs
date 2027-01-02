@@ -343,7 +343,17 @@ mod tests {
 
         let mut replacement = city.clone();
         replacement.tear_down(cell).unwrap();
+        // The living scenario cannot fund a third stadium from its initial budget.
+        // A booked fixture grant funds this independent replacement, not the tested build.
+        replacement
+            .treasury
+            .credit(CONSTRUCTION_COST, "Replacement fixture grant".into());
+        let replacement_cash = replacement.treasury.balance();
         replacement.place_stadium(x, y).unwrap();
+        assert_eq!(
+            replacement.treasury.balance(),
+            replacement_cash - CONSTRUCTION_COST
+        );
         assert_eq!(replacement.stadium().unwrap().commissioning_until(), None);
 
         run_to(&mut city, 200);
