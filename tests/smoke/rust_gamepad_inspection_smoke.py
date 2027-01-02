@@ -42,7 +42,7 @@ def check(width, height):
 
         def neutral():
             polls = page.evaluate("pad.held = []; pad.polls")
-            page.wait_for_function("(p) => pad.polls > p", arg=p)
+            page.wait_for_function("(p) => pad.polls > p", arg=polls)
 
         def wait_for_mark(value):
             page.wait_for_function("(v) => JSON.stringify(JSON.parse(__civicApp.state()).marked) === JSON.stringify(v)", arg=value)
@@ -56,6 +56,7 @@ def check(width, height):
         game.settle()
         page.get_by_test_id("tool-road-local").click()
         page.locator("#world").focus()
+        neutral()
         press(15)
         wait_for_mark([6, 5])
         page.wait_for_timeout(300)
@@ -119,9 +120,11 @@ def check(width, height):
         assert game.state()["marked"] is None
         assert game.save() == before
         page.reload()
+        page.wait_for_function("() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0")
         expect(choice).to_have_value("on")
         page.evaluate("localStorage.setItem('civic-foundry-gamepad-navigation', 'unknown')")
         page.reload()
+        page.wait_for_function("() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0")
         expect(choice).to_have_value("off")
     print(f"UX03_GAMEPAD_INSPECTION_PASS {width}x{height}")
 
