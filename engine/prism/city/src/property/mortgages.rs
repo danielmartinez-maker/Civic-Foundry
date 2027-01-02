@@ -672,3 +672,100 @@ fn load_mortgage(saved: &SavedMortgage, grid: &Grid) -> Option<Mortgage> {
 }
 
 pub mod collateral;
+
+#[cfg(test)]
+mod runoff_tests {
+    use super::*;
+
+    #[test]
+    fn contractual_runoff_matches_twelve_actual_servicing_rounds() {
+        let loan = |number, cell, band, balance, rate, payment, months_paid| Mortgage {
+            number,
+            address: Address::new(cell, 10),
+            band,
+            principal: balance,
+            balance,
+            rate,
+            payment,
+            originated_tick: 1,
+            months_paid,
+        };
+        let book = Mortgages {
+            loans: vec![
+                loan(1, 1, Band::Lower, 12_000, 0, 1_000, 0),
+                loan(2, 1, Band::Middle, 20_000, 120_000, 1_000, 359),
+                loan(3, 2, Band::Upper, 50_000, 60_000, 500, 0),
+            ],
+            next_loan: 4,
+            ..Mortgages::default()
+        };
+        let saved = book.saved();
+        let forecast = book.contractual_runoff();
+        assert_eq!(book.saved(), saved);
+        assert_eq!(forecast.total[0].opening, 82_000);
+        assert_eq!(forecast.total[0].principal, 21_250);
+        assert_eq!(forecast.total[0].interest, 450);
+        assert_eq!(forecast.total[0].maturities, 1);
+        assert_eq!(forecast.bands[1][0].closing, 0);
+        assert_eq!(forecast.bands[0][11].maturities, 1);
+
+        let mut actual = book.clone();
+        let mut ledger = Ledger::default();
+        let owned = HashMap::from([(1, 2), (2, 1)]);
+        for (at, scheduled) in forecast.total.iter().enumerate() {
+            let opening = actual.outstanding();
+            let before = actual.saved();
+            let balances = ledger.saved().balances;
+            actual.run_month(&owned, &mut ledger);
+            let after = actual.saved();
+            let after_balances = ledger.saved().balances;
+            assert_eq!(scheduled.opening, i128::from(opening));
+            assert_eq!(scheduled.closing, i128::from(actual.outstanding()));
+            assert_eq!(
+                scheduled.principal,
+                i128::from(after.principal_repaid - before.principal_repaid)
+            );
+            assert_eq!(scheduled.interest, i128::from(after.interest_paid - before.interest_paid));
+            assert_eq!(scheduled.cash(), i128::from(after_balances.lenders - balances.lenders));
+            assert_eq!(
+                scheduled.cash(),
+                i128::from(balances.households - after_balances.households)
+            );
+            assert_eq!(scheduled.maturities, before.loans.len() - after.loans.len());
+            assert_eq!(scheduled.opening, scheduled.principal + scheduled.closing);
+            assert_eq!(
+                scheduled.opening,
+                forecast.bands.iter().map(|band| band[at].opening).sum::<i128>()
+            );
+            assert_eq!(
+                scheduled.principal,
+                forecast.bands.iter().map(|band| band[at].principal).sum::<i128>()
+            );
+            assert_eq!(
+                scheduled.interest,
+                forecast.bands.iter().map(|band| band[at].interest).sum::<i128>()
+            );
+            assert_eq!(
+                scheduled.closing,
+                forecast.bands.iter().map(|band| band[at].closing).sum::<i128>()
+            );
+            assert_eq!(
+                scheduled.maturities,
+                forecast.bands.iter().map(|band| band[at].maturities).sum::<usize>()
+            );
+        }
+        assert_eq!(book.saved(), saved);
+    }
+
+    #[test]
+    fn contractual_runoff_empty_is_exact_zero() {
+        let book = Mortgages::default();
+        let forecast = book.contractual_runoff();
+        for month in forecast.total.iter().chain(forecast.bands.iter().flatten()) {
+            assert_eq!(month.opening, 0);
+            assert_eq!(month.closing, 0);
+            assert_eq!(month.cash(), 0);
+            assert_eq!(month.maturities, 0);
+        }
+    }
+}
