@@ -704,4 +704,115 @@ mod dec26_audit_power {
         assert_eq!(rated.buildings[2].power, 1.0);
         assert!(rated.buildings[0].power < 0.61);
     }
+    #[test]
+    fn primary_feeder_switch_interrupts_only_the_physical_home_and_reconnects() {
+        let width = 64;
+        let grid = Grid { width, height: 5 };
+        let roads = Roads::from_cells(
+            (0..width * 5)
+                .map(|at| matches!(at / width, 1 | 3).then_some(RoadKind::Local))
+                .collect(),
+        );
+        let groups = RoadGroups::build(&roads, grid);
+        let mut utilities = Utilities::load(
+            SavedUtilities {
+                facilities: vec![],
+                next_id: 1,
+                isolated_plants: vec![],
+                stored_water: None,
+                queued_sewage: None,
+                condition: vec![],
+            },
+            &grid,
+            1,
+        )
+        .unwrap();
+        utilities.add(UtilityKind::Power, 2 * width + 2);
+        let user = of_zone(ZoneKind::Residential);
+        let consumers = [2, 4 * width + 2].map(|cell| Consumer {
+            cell,
+            user,
+            power_demand: 20.0,
+            heat_demand: 0.0,
+            water_demand: 0,
+        });
+        let run = |utilities: &Utilities| {
+            rate(
+                utilities,
+                (&roads, &groups),
+                &consumers,
+                10,
+                Skies::at(7, 10),
+            )
+        };
+        let healthy = run(&utilities);
+        assert!(healthy.buildings.iter().all(|it| it.power > 0.99));
+        assert!(healthy.stations[0].backup > 0.0);
+        let station = utilities.power_station_at(2 * width + 2).unwrap();
+        station.is_primary_isolated = true;
+        let cut = run(&utilities);
+        assert_eq!(cut.buildings[0].power, 0.0);
+        assert!(cut.buildings[1].power > 0.99);
+        assert_eq!(cut.stations[0].capacity, healthy.stations[0].capacity);
+        assert_eq!(cut.stations[0].backup, 0.0);
+        assert!(
+            (cut.power.served + cut.lines.lost - cut.stations[0].load * cut.stations[0].capacity)
+                .abs()
+                < 0.01
+        );
+        utilities
+            .power_station_at(2 * width + 2)
+            .unwrap()
+            .is_isolated = true;
+        let isolated = run(&utilities);
+        assert_eq!(isolated.stations[0].status, StationStatus::PrimaryIsolated);
+        assert_eq!(isolated.stations[0].capacity, 0.0);
+        assert_eq!(isolated.power.served, 0.0);
+        utilities
+            .power_station_at(2 * width + 2)
+            .unwrap()
+            .is_primary_isolated = false;
+        let primary_only = run(&utilities);
+        assert!(primary_only.buildings[0].power > 0.99);
+        assert_eq!(primary_only.buildings[1].power, 0.0);
+        utilities
+            .power_station_at(2 * width + 2)
+            .unwrap()
+            .is_isolated = false;
+        let restored = run(&utilities);
+        assert_eq!(restored.buildings, healthy.buildings);
+        assert_eq!(restored.stations, healthy.stations);
+    }
+
+    #[test]
+    fn primary_feeder_choice_persists_reconnects_and_refuses_bad_ids() {
+        let mut city = crate::city::City::living().ok().unwrap();
+        let first = city.utilities().of_kind(UtilityKind::Power)[0];
+        let (id, cell) = (first.id.clone(), first.cell);
+        let save = |city: &crate::city::City| serde_json::to_value(city.saved()).unwrap();
+        assert!(save(&city).get("isolatedPrimaryPowerPlantIds").is_none());
+        assert!(!city.primary_feeder(cell).unwrap().0);
+        city.isolate_primary_station(cell, true).unwrap();
+        assert!(city.primary_feeder(cell).unwrap().0);
+        assert_eq!(
+            save(&city)["isolatedPrimaryPowerPlantIds"],
+            serde_json::json!([id])
+        );
+        let mut loaded = crate::city::City::load(&city.save_file().unwrap()).unwrap();
+        assert!(loaded.primary_feeder(cell).unwrap().0);
+        assert_eq!(save(&loaded), save(&city));
+        for _ in 0..60 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        assert_eq!(save(&loaded), save(&city));
+        let mut wrong = save(&city);
+        wrong["isolatedPrimaryPowerPlantIds"] = serde_json::json!([id, id]);
+        assert!(crate::city::City::load(wrong.to_string().as_bytes()).is_err());
+        wrong["isolatedPrimaryPowerPlantIds"] = serde_json::json!(["not-a-station"]);
+        assert!(crate::city::City::load(wrong.to_string().as_bytes()).is_err());
+        city.isolate_primary_station(cell, false).unwrap();
+        assert!(!city.primary_feeder(cell).unwrap().0);
+        assert!(save(&city).get("isolatedPrimaryPowerPlantIds").is_none());
+    }
 }
