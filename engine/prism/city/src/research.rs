@@ -4,7 +4,7 @@
 use crate::Invalid;
 use prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
 use prism_domain::research::SavedResearch;
-pub use prism_domain::research::{ClinicalStudy, Effort};
+pub use prism_domain::research::{ClinicalStudy, Effort, PrivateContract};
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
@@ -108,6 +108,33 @@ pub enum ClinicalRefusal {
     ChangedQuote,
 }
 
+pub const MAX_PRIVATE_RESEARCH_STAFF: u32 = 16;
+
+pub fn private_research_fee(staff: u32) -> i64 {
+    i64::from(staff) * 50
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrivateResearchQuote {
+    pub firm_id: String,
+    pub staff: u32,
+    pub fee_cents: i64,
+    pub reserve_cents: i64,
+    pub gain: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrivateResearchRefusal {
+    NoCollege,
+    NoManufacturer,
+    CashReserve,
+    AccountingLimit,
+    NotFunded,
+    AlreadyThisMonth,
+    NoGap,
+    ChangedQuote,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Research {
     effort: Effort,
@@ -115,6 +142,7 @@ pub struct Research {
     knowledge: f64,
     patents: [Option<u64>; 3],
     clinical_study: Option<ClinicalStudy>,
+    private_contract: Option<PrivateContract>,
 }
 
 /// What it costs in a month.
@@ -153,6 +181,7 @@ impl Research {
             knowledge,
             patents,
             clinical_study,
+            private_contract,
         }) = saved
         else {
             return Ok(Self::default());
@@ -162,6 +191,7 @@ impl Research {
             knowledge,
             patents,
             clinical_study,
+            private_contract,
         };
         let count = patents.iter().flatten().count();
         let valid_patents = patents[..count].iter().all(Option::is_some)
@@ -173,7 +203,14 @@ impl Research {
                 && record.tick <= tick
                 && (1..=MAX_CLINICAL_CASES).contains(&record.cases)
         });
+        let valid_contract = private_contract.is_none_or(|record| {
+            record.tick > 0
+                && record.tick <= tick
+                && (1..=MAX_PRIVATE_RESEARCH_STAFF).contains(&record.staff)
+                && record.fee_cents == private_research_fee(record.staff)
+        });
         let is_valid = is_known
+            && valid_contract
             && valid_study
             && valid_patents
             && knowledge >= research.published_floor()
@@ -188,12 +225,14 @@ impl Research {
             knowledge,
             patents,
             clinical_study,
+            private_contract,
         } = *self;
         (*self != Self::default()).then_some(SavedResearch {
             effort,
             knowledge,
             patents,
             clinical_study,
+            private_contract,
         })
     }
 
@@ -294,6 +333,43 @@ impl Research {
         self.clinical_study = Some(ClinicalStudy {
             tick,
             cases: quote.cases,
+        });
+    }
+
+    pub fn private_contract(&self) -> Option<PrivateContract> {
+        self.private_contract
+    }
+
+    pub(crate) fn private_gain(
+        &self,
+        tick: u64,
+        staff: u32,
+    ) -> Result<f64, PrivateResearchRefusal> {
+        if self.effort == Effort::None {
+            return Err(PrivateResearchRefusal::NotFunded);
+        }
+        if tick == 0
+            || self.private_contract.is_some_and(|record| {
+                record.tick / MUNICIPAL_MONTH_TICKS >= tick / MUNICIPAL_MONTH_TICKS
+            })
+        {
+            return Err(PrivateResearchRefusal::AlreadyThisMonth);
+        }
+        let gap = in_the_end(self.effort) - self.knowledge;
+        let gain = gap * 0.005 * f64::from(staff) / f64::from(MAX_PRIVATE_RESEARCH_STAFF);
+        if gap <= 0.0 || self.knowledge + gain < LEAST || self.knowledge + gain <= self.knowledge {
+            return Err(PrivateResearchRefusal::NoGap);
+        }
+        Ok(gain)
+    }
+
+    pub(crate) fn complete_private_contract(&mut self, tick: u64, quote: &PrivateResearchQuote) {
+        debug_assert_eq!(self.private_gain(tick, quote.staff), Ok(quote.gain));
+        self.knowledge += quote.gain;
+        self.private_contract = Some(PrivateContract {
+            tick,
+            staff: quote.staff,
+            fee_cents: quote.fee_cents,
         });
     }
 
