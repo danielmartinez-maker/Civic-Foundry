@@ -511,8 +511,36 @@ pub fn road_access(city: &City) -> String {
         access.cut_off + access.without_road,
         access.missing_parcels
     ));
+    let constraints = access.constraints;
+    let constrained = paragraph(format!(
+        "Of the connected parcels, {} have constrained access: {} rely on a single frontage road, {} front only local streets, and {} face a banned left turn at every junction in front of them. Showing {} of them.",
+        constraints.constrained,
+        constraints.single_frontage,
+        constraints.local_only,
+        constraints.turn_limited,
+        access.constrained_alerts.len()
+    ));
+    let constrained_alerts = access.constrained_alerts.iter().map(|alert| {
+        let mut reasons = Vec::new();
+        if alert.constraints.single_frontage {
+            reasons.push("Single frontage road");
+        }
+        if alert.constraints.local_only {
+            reasons.push("Local streets only");
+        }
+        if alert.constraints.turn_limited {
+            reasons.push("Left turns banned at every frontage junction");
+        }
+        let (x, y) = (alert.cell % width, alert.cell / width);
+        let id = escape(&alert.id);
+        let reasons = reasons.join("; ");
+        format!(
+            r#"<li>{reasons}: <button type="button" data-x="{x}" data-y="{y}">Center on {id}</button></li>"#
+        )
+    });
+    let constrained_alerts: String = constrained_alerts.collect();
     format!(
-        "{summary}<p>Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity only; no journey time, turn permissions or accessibility rating.</p>{coverage}<ul>{alerts}</ul>"
+        "{summary}<p>Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity and frontage constraints only; no journey time or accessibility rating.</p>{coverage}<ul>{alerts}</ul>{constrained}<ul>{constrained_alerts}</ul>"
     )
 }
 

@@ -202,6 +202,8 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 
 Whether the city is a good borrower is worked out in the Budget panel from the last settlement. It moves no money and is not saved.
 
+The derived road-access report (`City::road_access` in `engine/prism/city/src/city/insight.rs`, ANA-05) reads cadastral frontage, present roads, road groups, regional gateways and private-car left-turn bans, and counts connected occupied parcels with constrained access: a single live frontage road (route), frontage only on local streets (capacity), or a banned left turn at every doorstep junction (turn). It owns no state, persists nothing, and changes no simulation outcome; the Budget panel only presents it.
+
 ### Politics
 
 | What | Owner | More |

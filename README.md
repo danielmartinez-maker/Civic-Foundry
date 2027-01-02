@@ -285,6 +285,8 @@ New cities are saved in format 2 (`SAVE_FORMAT` in `engine/prism/domain/src/comp
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).
 
+The Budget panel reports whether occupied parcels can reach other cities by road, and flags connected parcels whose access is fragile: a single frontage road, frontage on local streets only, or a banned left turn at every junction in front of them (ANA-05).
+
 Inspect a parcel to estimate a walking and transit journey to another parcel's road frontage. The estimate shows travel time, fare and transfers and states its accessibility limits. See [Parcel journey estimates](docs/TRN07_PARCEL_JOURNEYS.md).
 
 Inspect a transit stop to check street slopes and estimate a journey that avoids known step-free barriers. At a metro station, record stairs-only access, buy a lift, or update its service status. Reduced-mobility travelers use those same limits when planning new trips. See [Station interior access](docs/MOB09_STATION_INTERIOR.md) and [low-gradient approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
