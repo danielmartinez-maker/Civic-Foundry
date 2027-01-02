@@ -22,6 +22,10 @@ const FIELDS: [(&str, &str); 9] = [
 /// What adds something, or is about one place. Doing it twice is two steps.
 const DEEDS: &[(&str, &str)] = &[
     (
+        r#"[data-action="apply-counseling-desk"]"#,
+        "Counseling desk",
+    ),
+    (
         r#"[data-action="apply-toll-point-cap"], [data-action="clear-toll-point-cap"]"#,
         "Toll point maximum",
     ),
@@ -127,6 +131,7 @@ const DEEDS: &[(&str, &str)] = &[
     (r#"[data-testid="park-renew"]"#, "Renewal"),
     (r#"[data-testid="festival-plan"]"#, "Festival"),
     ("[data-turn-id]", "Rule for left turns"),
+    ("[data-through-turn-id]", "Rule for through movements"),
     (r#"[data-testid="college-set-courses"]"#, "Courses"),
     (r#"[data-testid="tuition-set"]"#, "Tuition fee"),
     (r#"[data-testid="research-fund"]"#, "Research"),
@@ -159,6 +164,10 @@ const DEEDS: &[(&str, &str)] = &[
     (
         r#"[data-testid="release-utility-corridor"]"#,
         "Release utility corridor",
+    ),
+    (
+        r#"[data-testid="site-commissioning-toggle"]"#,
+        "Construction commissioning",
     ),
     (r#"[data-testid="treat-soil"]"#, "Municipal soil treatment"),
     (

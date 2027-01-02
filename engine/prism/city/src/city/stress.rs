@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use super::counselors::{CounselingDeskReport, DESK_RADIUS, desk_capacity};
 use crate::community::worries;
 use crate::homes::Home;
 use crate::nightlife::OpeningHours;
@@ -47,6 +48,20 @@ impl City {
         has_counselors: bool,
         hours: OpeningHours,
     ) -> BTreeMap<Home, Stress> {
+        self.stress_with_report(has_counselors, hours).0
+    }
+
+    pub(super) fn stress_with_report(
+        &self,
+        has_counselors: bool,
+        hours: OpeningHours,
+    ) -> (BTreeMap<Home, Stress>, Option<CounselingDeskReport>) {
+        let desk = if has_counselors {
+            self.desk_site()
+        } else {
+            None
+        };
+        let width = self.world.terrain().grid.width;
         let (parks, libraries) = (self.park_access(), self.library_access());
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let (everywhere, usual) = (self.person_accessibility(), self.usual_nearness());
@@ -57,7 +72,7 @@ impl City {
             let quality = self.quality.get(&cell);
             let supplied = self.supply.buildings.get(&cell);
             let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
-            let counseling = if has_counselors {
+            let counseling = if has_counselors && desk.is_none() {
                 self.counseling_at(cell)
             } else {
                 0.0
@@ -81,6 +96,12 @@ impl City {
                     + self.traditions_at(cell),
             };
             let mut homes: Vec<(Home, Stress)> = Vec::new();
+            let mut candidates = Vec::new();
+            let local = desk.is_some_and(|site| {
+                let distance = (cell % width).abs_diff(site.cell % width)
+                    + (cell / width).abs_diff(site.cell / width);
+                distance <= DESK_RADIUS && self.counseling_at(cell) > 0.0
+            });
             let mut last: Option<(Home, f64)> = None;
             for means in self.households.means_at(cell, false, incomes) {
                 let home = means.home;
@@ -111,6 +132,22 @@ impl City {
                     place.noise,
                     place.air,
                 ];
+                if local {
+                    let mut baseline = Stress::default();
+                    baseline.add(1.0, size, strains, place.relief);
+                    if baseline.stressed_households > 0.0 {
+                        candidates.push((
+                            means.household.number,
+                            home,
+                            size,
+                            strains,
+                            place.relief,
+                            baseline.stressed_households,
+                            self.counseling_at(cell),
+                        ));
+                        continue;
+                    }
+                }
                 if homes.last().is_none_or(|(last, _)| *last != home) {
                     homes.push((home, Stress::default()));
                 }
@@ -118,9 +155,51 @@ impl City {
                     stress.add(1.0, size, strains, place.relief);
                 }
             }
-            homes
+            (homes, candidates)
         });
-        homes.into_iter().flatten().collect()
+        if desk.is_none() {
+            return (
+                homes.into_iter().flat_map(|(homes, _)| homes).collect(),
+                None,
+            );
+        }
+        let mut all = BTreeMap::<Home, Stress>::new();
+        let mut candidates = Vec::new();
+        for (homes, local) in homes {
+            for (home, stress) in homes {
+                all.entry(home).or_default().include(&stress);
+            }
+            candidates.extend(local);
+        }
+        candidates.sort_by(|a, b| b.5.total_cmp(&a.5).then(a.0.cmp(&b.0)));
+        let capacity = desk.map_or(0, desk_capacity);
+        let eligible = candidates.len() as u64;
+        let served = eligible.min(capacity);
+        let mut report = CounselingDeskReport {
+            capacity,
+            eligible,
+            served,
+            waiting: eligible - served,
+            served_people: 0.0,
+        };
+        if served == 0 {
+            return (self.stress_with(false, hours), Some(report));
+        }
+        for (index, (_, home, size, strains, relief, _, extra)) in
+            candidates.into_iter().enumerate()
+        {
+            let selected = (index as u64) < served;
+            if selected {
+                report.served_people += size;
+            }
+            all.entry(home).or_default().add(
+                1.0,
+                size,
+                strains,
+                relief + if selected { extra } else { 0.0 },
+            );
+        }
+        (all, Some(report))
     }
 
     /// How many residents clinics have to be ready for. Those under stress and the ill count

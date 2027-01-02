@@ -484,13 +484,21 @@ pub struct LeftTurn {
 impl City {
     /// The left turns at a cell in the order of their names.
     pub fn left_turns(&self, cell: usize) -> Vec<LeftTurn> {
+        self.turns_of_kind(cell, TurnKind::Left)
+    }
+
+    pub fn through_turns(&self, cell: usize) -> Vec<LeftTurn> {
+        self.turns_of_kind(cell, TurnKind::Through)
+    }
+
+    fn turns_of_kind(&self, cell: usize, kind: TurnKind) -> Vec<LeftTurn> {
         let network = &self.network;
         let Some(junction) = network.junction_at(cell) else {
             return Vec::new();
         };
         let turns = network.turns().iter().enumerate();
         let here = turns.filter(|(_, turn)| {
-            turn.kind == TurnKind::Left && network.carriageways()[turn.from].to == junction
+            turn.kind == kind && network.carriageways()[turn.from].to == junction
         });
         let turns = here.map(|(at, turn)| {
             let (x, y) = network.heading(turn.from);

@@ -16,6 +16,9 @@ pub struct SavedAttendance {
     /// Whether the city offers catch-up lessons.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub catch_up: bool,
+    /// Whether actual high-school seat-equivalent preparation is tracked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preparation: bool,
     /// Share of a month of lessons actually recovered per enrolled pupil.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub recovered: f64,

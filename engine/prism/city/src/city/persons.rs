@@ -22,6 +22,7 @@ pub struct Person {
     pub education: Education,
     /// From 0 to 100.
     pub health: u8,
+    pub preparation: Option<crate::people::SchoolPreparation>,
 }
 
 impl City {
@@ -67,6 +68,7 @@ impl City {
                 },
                 education: it.education,
                 health: it.health,
+                preparation: it.preparation,
             }
         })
     }

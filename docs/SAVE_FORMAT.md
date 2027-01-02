@@ -303,7 +303,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="counselors"></a>
 
-**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. See [Counselors](HLT05_COUNSELORS.md).
+**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. Optional current-format `counselingDesk` names an existing clinic/hospital by its numeric service identity suffix; unknown/non-health facilities are refused. No roster is saved. See [Counselors](HLT05_COUNSELORS.md).
 
 <a id="leaving"></a>
 
@@ -394,6 +394,8 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 **Wastewater reuse.** `waterReuse` is an optional boolean. Missing or false means discharge all treated effluent and omit the field on save. True enables advanced treatment at existing plants; non-booleans are rejected. Recovered water is already part of the normal tank level and is never added again on load. Last-pass readings are transient.
 
 **Saving water.** `waterSaving` is `true` if everyone has to save water. Another kind of value makes a save invalid. Without the field nobody has to, as in all cities before, and a city like that leaves it out. Droughts are not saved, as they follow from the seed of the map. See [Droughts](RSK01_DROUGHTS.md).
+
+**Drought source reserve.** `droughtSourceReserve` is an optional boolean in format 2. Missing or false means no restriction and is omitted. True withholds floor(one fifth) of each mapped shared source's drought-adjusted yield while the actual climate is dry. Non-booleans are refused. Wells, stored water and last-pass readings use their existing authorities.
 
 **Storm crews.** `stormCrews` has whether crews are `onCall` in storms, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Fallen trees are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `tree:`. Storms are not saved, as they follow from the seed of the map. See [Storms](RSK01_STORMS.md).
 
@@ -1393,3 +1395,7 @@ mean legacy behavior and no timed-connection count. Invalid caps/modes or a
 counter exceeding the aggregate are refused as damaged transit, not silently
 rounded. No new save version or migration; older builds omit the optional
 fields when resaving. Keep a backup before downgrading.
+
+Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
+
+Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.

@@ -287,6 +287,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("water-saving", "Rules for saving water", City::is_saving_water, City::save_water,
         "none" = false, "Nobody has to save water.";
         "saving" = true, "Everyone has to save water now.";),
+    setting!("drought-source-reserve", "Drought source reserve", City::is_reserving_drought_sources, City::reserve_drought_sources,
+        "off" = false, "Mapped sources use their ordinary drought-adjusted yield.";
+        "reserve" = true, "One fifth of mapped surface source yield will be reserved in droughts.";),
     setting!("storm-crews", "Storm crews", |city| city.storm_crews().is_on_call(), City::put_crews_on_call,
         "none" = false, "No crews stand by in storms.";
         "on-call" = true, "Crews stand by in storms from now on.";),
@@ -383,6 +386,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("catch-up", "Catch-up lessons", |city| city.school_attendance().has_catch_up(), City::offer_catch_up,
         "none" = false, "Schools will stop offering catch-up lessons.";
         "offered" = true, "Schools will offer catch-up lessons.";),
+    setting!("school-preparation", "High-school preparation", |city| city.school_attendance().has_preparation(), City::offer_school_preparation,
+        "none" = false, "Graduation returns to the ordinary school-quality model.";
+        "offered" = true, "Graduation uses observed high-school seat-equivalent preparation.";),
     setting!("school-buses", "School buses", |city| city.school_attendance().has_buses(), City::run_school_buses,
         "none" = false, "The city no longer runs school buses.";
         "offered" = true, "Buses bring all pupils to school.";),

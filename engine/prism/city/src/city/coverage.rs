@@ -430,3 +430,85 @@ fn school_district_without_its_own_school_does_not_borrow_an_outside_seat() {
     let outside_school = city.work_at(secondary).unwrap();
     assert!(outside_school.done > 0.0 && outside_school.done < outside_school.possible);
 }
+
+#[test]
+fn pupil_preparation_credits_actual_high_school_capacity() {
+    let mut city = town();
+    city.do_place_service(ServiceKind::HighSchool, 58.0, 42.0)
+        .unwrap();
+    go_on(&mut city);
+
+    let sites = city.sites();
+    let places = Served::of(&city.cores, &city.streets(), &sites);
+    let enrollment = city.high_schools(&places);
+    assert!(enrollment.report.enrolled > 0.0);
+
+    let mut control = city.clone();
+    city.offer_school_preparation(true);
+    let mut normal = city.clone();
+    let tick = city.tick + 50;
+    let attendance = city.school_attendance().present();
+    city.run_life_cycle(tick, 0.5);
+    control.run_life_cycle(tick, 0.5);
+
+    let preparation = |city: &City| {
+        city.named_people()
+            .filter_map(|(_, person)| person.preparation)
+            .map(|it| f64::from(it.earned) / 1000.0)
+            .sum::<f64>()
+    };
+    let credited = preparation(&city);
+    assert!(credited > 0.0);
+    assert!(credited <= enrollment.report.enrolled * attendance + 1e-9);
+    assert_eq!(preparation(&control), 0.0);
+
+    // The direct lifecycle call above isolates exactly the seat allocation
+    // under test. A save must instead come from a fully stepped city: travel
+    // and all other clocked owners must have advanced along with its people.
+    for _ in 0..50 {
+        normal.step().unwrap();
+    }
+    let observed = preparation(&normal);
+    assert!(observed > 0.0);
+    let bytes = normal.save_file().unwrap();
+    let mut restored = City::load(&bytes).unwrap();
+    assert_eq!(preparation(&restored), observed);
+    for _ in 0..50 {
+        normal.step().unwrap();
+        restored.step().unwrap();
+    }
+    assert_eq!(normal.save_file(), restored.save_file());
+}
+
+#[test]
+fn pupil_preparation_missing_school_has_zero_credit_and_invalid_samples_refused() {
+    let mut city = town();
+    city.offer_school_preparation(true);
+    for _ in 0..50 {
+        city.step().unwrap();
+    }
+    let samples: Vec<_> = city
+        .named_people()
+        .filter_map(|(_, person)| person.preparation)
+        .collect();
+    assert!(!samples.is_empty());
+    assert!(samples.iter().all(|it| it.months == 1 && it.earned == 0));
+
+    let bytes = city.save_file().unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let household = saved["residents"]["households"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|it| {
+            it["preparation"]
+                .as_array()
+                .is_some_and(|it| !it.is_empty())
+        })
+        .unwrap();
+    household["preparation"][0]["earned"] = 1001.into();
+    assert_eq!(
+        City::load(&serde_json::to_vec(&saved).unwrap()).err(),
+        Some(super::CityError::Damaged("school preparation"))
+    );
+}

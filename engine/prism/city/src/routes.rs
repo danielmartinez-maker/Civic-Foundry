@@ -861,6 +861,34 @@ mod tests {
     }
 
     #[test]
+    fn a_banned_through_turn_diverts_cars_only_in_that_direction() {
+        let mut network = block();
+        let route = |network: &Network, from, to, traffic| {
+            cells(
+                network,
+                network.cheapest_route_with_turns(
+                    at(network, from),
+                    at(network, to),
+                    traffic,
+                    |way| network.traversal_ticks(way),
+                ),
+            )
+        };
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 1, 2]);
+        let through = network
+            .turns()
+            .iter()
+            .position(|turn| network.turn_cells(turn) == [0, 1, 2])
+            .unwrap();
+        assert!(network.set_through_ban(through, true));
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 3, 6, 7, 8, 5, 2]);
+        assert_eq!(route(&network, 2, 0, PRIVATE_CAR), [2, 1, 0]);
+        assert_eq!(route(&network, 0, 2, BUS), [0, 1, 2]);
+        assert!(network.set_through_ban(through, false));
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 1, 2]);
+    }
+
+    #[test]
     fn closed_streets_are_not_used() {
         let network = block();
         let [start, end] = [at(&network, 0), at(&network, 2)];

@@ -106,7 +106,7 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 ## Droughts
 
-In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md).
+In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md). City → Water and droughts also offers an optional [drought source reserve](docs/UTL03_DROUGHT_SOURCE_RESERVE.md) leaving one fifth of modeled mapped surface yield unextracted, without reducing wells or stored water.
 
 ## Storms
 
@@ -201,7 +201,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
-- Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
+- Health: **counselors** — the city can pay counselors in clinics, or opt into a finite staffed single-site desk for stressed households. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
@@ -466,3 +466,7 @@ policy](docs/MOB10_INTEGRATED_FARES.md).
 In Transit, choose a receiving metro line and apply a **Timed metro connection**
 limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
+
+Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
+
+Inspect a road to restrict directional straight private-car movements as well as left turns. Restrictions affect new routes only; [turn policy](docs/TRN02_TURN_RESTRICTIONS.md).

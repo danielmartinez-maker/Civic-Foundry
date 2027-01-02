@@ -142,6 +142,7 @@ impl City {
             displacements,
             has_construction_debts: _,
         } = self.property.saved();
+        let through_bans = self.network.through_bans();
         SavedCity {
             seed: self.papers.seed,
             rng_state: self.papers.rng_state,
@@ -180,6 +181,7 @@ impl City {
             },
             roads: self.saved_roads(),
             private_car_left_turn_bans: Some(self.network.bans()),
+            private_car_through_turn_bans: (!through_bans.is_empty()).then_some(through_bans),
             traffic: self.traffic.saved(&self.network),
             intersections: Some(intersections),
             pavement_wear: Some(self.saved_wear()),
@@ -217,6 +219,7 @@ impl City {
             next_difficulty: self.next_difficulty,
             water_reuse: self.water_reuse,
             is_saving_water: self.is_saving_water,
+            drought_source_reserve: self.drought_source_reserve,
             has_factory_filters: self.has_factory_filters,
             minimum_wage: self.minimum_wage,
             storm_crews: self.storm_crews.saved(),
@@ -246,6 +249,7 @@ impl City {
             appeals: self.appeals.saved(),
             leaving: self.leaving.saved(self.tick),
             counselors: self.features.counselors.saved(),
+            counseling_desk: self.features.counselors.desk(),
             hearings: self.features.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),

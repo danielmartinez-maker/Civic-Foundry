@@ -214,6 +214,7 @@ impl City {
                 status: LotBuildingStatus::Construction,
                 construction_started_tick: self.tick,
                 completion_tick,
+                commissioning_required: false,
                 terms: award.terms(),
             },
         );
@@ -231,6 +232,19 @@ impl City {
     pub fn rehome(&mut self, person_accessibility: f64) {
         self.price_homes(person_accessibility);
         self.settle_residents(Moves::Forced);
+    }
+
+    pub(super) fn do_set_site_commissioning(
+        &mut self,
+        cell: usize,
+        identity: u64,
+        required: bool,
+    ) -> Result<(), String> {
+        let expected = crate::kernel::BuildingId::from_packed(identity)
+            .ok_or_else(|| "Invalid construction site identity.".to_owned())?;
+        self.buildings
+            .set_commissioning_required(cell, expected, self.tick, required)
+            .map_err(str::to_owned)
     }
 
     /// Opens finished buildings, and lets developers have their money back.
@@ -525,6 +539,7 @@ mod tests {
             status: LotBuildingStatus::Construction,
             construction_started_tick: city.tick,
             completion_tick: city.tick + 50,
+            commissioning_required: false,
             terms: ProjectTerms::default(),
         };
         city.residents.displace(&mut city.households, cell);

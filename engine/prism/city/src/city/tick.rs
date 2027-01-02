@@ -660,6 +660,38 @@ mod tests {
     }
 
     #[test]
+    fn through_turn_policy_round_trips_and_is_journaled() {
+        use crate::network::TurnKind;
+
+        let mut city = City::living().ok().expect("living city");
+        let through = city
+            .network()
+            .turns()
+            .iter()
+            .position(|turn| turn.kind == TurnKind::Through)
+            .unwrap();
+        let before = city.saved();
+        assert!(before.city.private_car_through_turn_bans.is_none());
+        assert_eq!(city.set_through_turn_ban(through, true), Some(()));
+        let saved = city.saved();
+        let names = saved.city.private_car_through_turn_bans.as_ref().unwrap();
+        assert_eq!(names.len(), 1);
+        assert_eq!(
+            saved.city.private_car_left_turn_bans,
+            before.city.private_car_left_turn_bans
+        );
+        let mut loaded = City::load(&city.save_file().unwrap()).unwrap();
+        assert_eq!(loaded.save_file(), city.save_file());
+        city.step().unwrap();
+        loaded.step().unwrap();
+        assert_eq!(loaded.save_file(), city.save_file());
+        let mut invalid = saved;
+        let list = invalid.city.private_car_through_turn_bans.as_mut().unwrap();
+        list.push(list[0].clone());
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+    }
+
+    #[test]
     fn threads_can_share_a_city() {
         fn shared<T: Send + Sync>() {}
         shared::<City>();

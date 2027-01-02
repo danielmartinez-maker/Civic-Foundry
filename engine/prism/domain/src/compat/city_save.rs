@@ -272,6 +272,8 @@ pub struct SavedCity {
     pub roads: SavedRoads,
     #[serde(default)]
     pub private_car_left_turn_bans: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_car_through_turn_bans: Option<Vec<String>>,
     pub traffic: SavedTraffic,
     /// Since V10, `transportation3R` has all this and more.
     #[serde(default)]
@@ -320,6 +322,9 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Optional municipal drought restriction, absent when disabled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drought_source_reserve: bool,
     /// Whether factories have to filter what they emit. Absent if not.
     #[serde(
         default,
@@ -351,6 +356,8 @@ pub struct SavedCity {
     /// Absent if the city pays no counselors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counselors: Option<SavedCounselors>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counseling_desk: Option<u64>,
     /// Absent if nothing worth telling has happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chronicle: Option<SavedChronicle>,
@@ -1814,6 +1821,7 @@ pub struct ImportedCity {
     pub roads: SavedRoads,
     /// Names of turns, not checked against the roads here.
     pub private_car_left_turn_bans: Vec<String>,
+    pub private_car_through_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
     pub building_identity: Option<SavedBuildingIdentity>,
@@ -1836,6 +1844,7 @@ pub struct ImportedCity {
     pub next_difficulty: Option<Difficulty>,
     pub water_reuse: bool,
     pub is_saving_water: bool,
+    pub drought_source_reserve: bool,
     pub has_factory_filters: bool,
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
@@ -1846,6 +1855,7 @@ pub struct ImportedCity {
     pub appeals: Option<SavedAppeals>,
     pub leaving: Option<SavedLeaving>,
     pub counselors: Option<SavedCounselors>,
+    pub counseling_desk: Option<u64>,
     pub chronicle: Option<SavedChronicle>,
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
@@ -2011,6 +2021,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             message: "appeals.open.continued requires save format 2".into(),
         });
     }
+    if save.counseling_desk.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "counselingDesk requires save format 2".into(),
+        });
+    }
     if save.council_bond_vote.is_some()
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
@@ -2053,6 +2070,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         save.private_car_left_turn_bans,
     )?
     .unwrap_or_default();
+    if save.private_car_through_turn_bans.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "privateCarThroughTurnBans requires save format 2".into(),
+        });
+    }
+    let private_car_through_turn_bans = save.private_car_through_turn_bans.unwrap_or_default();
     let travel = SavedTravel {
         trip_generation: save.trip_generation,
         choices: save.transit.mobility.choices,
@@ -2217,6 +2242,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         treasury: save.treasury,
         roads: save.roads,
         private_car_left_turn_bans,
+        private_car_through_turn_bans,
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
         building_identity: save.building_identity,
@@ -2254,6 +2280,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         next_difficulty: save.next_difficulty,
         water_reuse: save.water_reuse,
         is_saving_water: save.is_saving_water,
+        drought_source_reserve: save.drought_source_reserve,
         has_factory_filters: save.has_factory_filters,
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
@@ -2264,6 +2291,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         appeals: save.appeals,
         leaving: save.leaving,
         counselors: save.counselors,
+        counseling_desk: save.counseling_desk,
         chronicle: save.chronicle,
         hearings: save.hearings,
         research: save.research,

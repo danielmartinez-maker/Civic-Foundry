@@ -18,6 +18,7 @@ from rust_planning_network_history_smoke import check as check_planning_network_
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
 from rust_toll_point_cap_smoke import check as check_toll_point_cap
+from rust_through_turn_smoke import check as check_through_turn
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_history_chronicle_smoke import check as check_history_chronicle
@@ -32,6 +33,7 @@ from rust_stress_relocation_smoke import check as check_stress_relocation
 from rust_service_appeal_independence_smoke import check as check_service_appeal_independence
 from rust_council_bond_vote_smoke import check as check_council_bond_vote
 from rust_area_opinion_smoke import check as check_area_opinion
+from rust_school_preparation_smoke import check as check_school_preparation
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 
@@ -3603,6 +3605,51 @@ def check_counselors() -> None:
         assert "counselors" not in game.save()
 
 
+def check_counseling_desk() -> None:
+    """Dedicated desk choices use actual staffed facilities and survive reload."""
+    for width, height in [(1600, 1000), (1024, 650)]:
+        with open_game(width, height, start="play-living") as game:
+            page = game.page
+            game.call("setSpeed", 0)
+            page.get_by_test_id("tab-city").click()
+            desk = page.get_by_test_id("counseling-desk")
+            apply = page.get_by_test_id("apply-counseling-desk")
+            status = page.get_by_test_id("counselors-status")
+            before = game.save()
+            assert "counselingDesk" not in before
+            first = desk.locator("option:not([disabled])").nth(1)
+            value = first.get_attribute("value")
+            assert value and value.startswith("service:")
+            desk.select_option(value)
+            apply.press("Enter")
+            expect(page.locator("#notification")).to_contain_text("Counseling desk policy updated")
+            configured = game.save()
+            assert configured["counselingDesk"] == int(value.split(":")[1])
+            assert "counselors" not in configured
+            expect(status).to_contain_text("Desk capacity:")
+            expect(status).to_contain_text("left waiting:")
+            expect(desk).to_be_focused()
+            page.get_by_test_id("undo").press("Enter")
+            assert game.save() == before
+            page.get_by_test_id("redo").press("Enter")
+            assert game.save() == configured
+            game.load(configured)
+            expect(desk).to_have_value(value)
+            assert game.save() == configured
+            page.get_by_test_id("counselors").select_option("offered")
+            expect(status).to_contain_text("Assigned:")
+            funded = game.save()
+            assert funded["counselors"]["paid"] is True
+            assert funded["counselingDesk"] == configured["counselingDesk"]
+            game.load(funded)
+            assert game.save() == funded
+            desk.select_option("")
+            apply.press("Enter")
+            assert "counselingDesk" not in game.save()
+            expect(status).to_contain_text("Counselors reach")
+        print(f"HLT05_COUNSELING_DESK_PASS {width}x{height}")
+
+
 def check_leaving() -> None:
     """The Housing panel says who left the city because of stress, also after loading."""
     with open_game(start="play-living") as game:
@@ -3982,6 +4029,7 @@ def main() -> None:
     for size in ((1600, 1000), (1024, 650)):
         check_council_bond_vote(*size)
         check_area_opinion(*size)
+        check_school_preparation(*size)
     check_grants()
     check_petitions()
     check_protests()
@@ -3998,6 +4046,7 @@ def main() -> None:
     for size in ((1600, 1000), (1024, 650)):
         check_stress_relocation(*size)
     check_counselors()
+    check_counseling_desk()
     check_opening_hours()
     check_utility_board()
     check_social_tariff()
@@ -4056,6 +4105,7 @@ def main() -> None:
         check_cluster_history(*size)
         check_business_network(*size)
         check_toll_point_cap(*size)
+        check_through_turn(*size)
         check_planning_network_history(*size)
         check_history_weather(*size)
         check_history_fares_covenant(*size)

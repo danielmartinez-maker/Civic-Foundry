@@ -368,6 +368,14 @@
           </label>
           <p class="legend" data-saving-status data-testid="saving-status"></p>
           <label class="field-row">
+            <span>Drought source reserve</span>
+            <select data-drought-source-reserve data-testid="drought-source-reserve">
+              <option value="off" selected>Use available yield</option>
+              <option value="reserve">Reserve 20% in droughts</option>
+            </select>
+          </label>
+          <p class="legend">Leaves one fifth of modeled mapped source yield unused during droughts, rounded down. Wells and stored water are unaffected.</p>
+          <label class="field-row">
             <span>Wells</span>
             <select data-wells data-testid="wells">
               <option value="none" selected>No deep wells</option>
@@ -531,6 +539,14 @@
             </select>
           </label>
           <p id="catch-up-help" class="legend" data-catch-up-status data-testid="catch-up-status"></p>
+          <label class="field-row">
+            <span>High-school preparation</span>
+            <select data-school-preparation data-testid="school-preparation" aria-describedby="school-preparation-help">
+              <option value="none" selected>Ordinary graduation</option>
+              <option value="offered">Track preparation</option>
+            </select>
+          </label>
+          <p id="school-preparation-help" class="legend">Allocate measured high-school seat-equivalent instruction among eligible pupils at each home. This is modeled preparation, not individual enrollment or grades. Only enabled months enter the preparation score.</p>
         </section>
         <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
           <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>
@@ -647,6 +663,7 @@
             </select>
           </label>
           <p class="legend" data-counselors-status data-testid="counselors-status"></p>
+          <div data-counseling-desk-controls></div>
         </section>
         <section class="economy-summary" aria-label="Groups of neighbors"><h3>Groups of neighbors</h3>
           <p class="legend">Clubs and groups of neighbors help each other, so that money and debts weigh less on people.</p>
