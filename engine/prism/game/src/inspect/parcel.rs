@@ -433,8 +433,9 @@ pub fn utility_corridor(city: &City, cell: usize) -> String {
                 escape(id)
             ),
             format!(
-                r#"<button type="button" class="action-btn" data-testid="release-utility-corridor" data-parcel="{}">Release municipal corridor</button>"#,
-                escape(id)
+                r#"<button type="button" class="action-btn" data-testid="release-utility-corridor" data-parcel="{}">Release municipal corridor</button>{}"#,
+                escape(id),
+                corridor_relocation(city, cell, id)
             ),
         )
     } else {
@@ -460,6 +461,31 @@ pub fn utility_corridor(city: &City, cell: usize) -> String {
     )
 }
 
+/// Show only actual eligible nearby replacement parcels; the city checks the
+/// exact selected identity and geometry again when the order is submitted.
+fn corridor_relocation(city: &City, cell: usize, source: &str) -> String {
+    use prism_city::city::utility_corridors::CORRIDOR_RELOCATION_RADIUS;
+    let candidates = city.corridor_relocation_candidates(cell, source);
+    if candidates.is_empty() {
+        return format!(
+            "<p>No eligible replacement municipal parcel within {CORRIDOR_RELOCATION_RADIUS} cells. The existing corridor stays reserved.</p>"
+        );
+    }
+    let width = city.world.terrain().grid.width;
+    let options = candidates
+        .iter()
+        .map(|candidate| {
+            let value = escape(&format!("{}:{}", candidate.cell, candidate.parcel));
+            let (x, y) = (candidate.cell % width, candidate.cell / width);
+            format!(r#"<option value="{value}">Tile ({x}, {y})</option>"#)
+        })
+        .collect::<String>();
+    format!(
+        r#"<p>Relocate the legal reserve to an eligible surveyed parcel within {CORRIDOR_RELOCATION_RADIUS} cells before releasing this parcel. No physical utility or plant moves.</p><label class="field-row">Replacement parcel<select data-testid="utility-corridor-relocation-target"><option value="">Choose replacement</option>{options}</select></label><button type="button" class="action-btn" data-testid="relocate-utility-corridor" data-parcel="{}">Relocate municipal corridor</button>"#,
+        escape(source)
+    )
+}
+
 pub fn corridor_refusal(reason: prism_city::city::utility_corridors::Refusal) -> &'static str {
     use prism_city::city::utility_corridors::Refusal;
     match reason {
@@ -471,5 +497,6 @@ pub fn corridor_refusal(reason: prism_city::city::utility_corridors::Refusal) ->
         Refusal::NotZoned => "A surveyed parcel with a valid zoning district is required.",
         Refusal::Geometry => "The parcel cannot contain the proposed corridor.",
         Refusal::NoCorridor => "There is no municipal utility corridor to release.",
+        Refusal::SameParcel => "Choose a different replacement parcel.",
     }
 }

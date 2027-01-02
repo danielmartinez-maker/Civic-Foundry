@@ -1,5 +1,5 @@
 //! Whole-parcel municipal utility rights. The survey is the sole persisted authority.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use prism_domain::cadastre::geometry::point_in_ring;
@@ -21,7 +21,18 @@ pub enum Refusal {
     NotZoned,
     Geometry,
     NoCorridor,
+    SameParcel,
 }
+
+/// A player-visible, currently eligible alternative. The edit checks it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelocationCandidate {
+    pub cell: usize,
+    pub parcel: String,
+}
+
+pub const CORRIDOR_RELOCATION_RADIUS: usize = 6;
+const MOST_RELOCATION_CANDIDATES: usize = 8;
 
 fn corridor_geometry(grid: Grid, cell: usize) -> [WorldPoint; 2] {
     let x = (cell % grid.width) as f64 * CELL_METERS;
@@ -147,11 +158,7 @@ impl City {
         Ok(())
     }
 
-    pub(super) fn do_release_utility_corridor(
-        &mut self,
-        cell: usize,
-        expected: &str,
-    ) -> Result<(), Refusal> {
+    fn corridor_to_release(&self, cell: usize, expected: &str) -> Result<&Easement, Refusal> {
         let right = self.utility_corridor_at(cell).ok_or(Refusal::NoCorridor)?;
         if right.parcel_ids.as_slice() != [expected] {
             return Err(Refusal::Changed);
@@ -166,8 +173,101 @@ impl City {
             )
             .ok_or(Refusal::Geometry)?;
         self.corridor_site(anchor_cell, expected)?;
-        let id = right.id.clone();
+        Ok(right)
+    }
+
+    pub(super) fn do_release_utility_corridor(
+        &mut self,
+        cell: usize,
+        expected: &str,
+    ) -> Result<(), Refusal> {
+        let id = self.corridor_to_release(cell, expected)?.id.clone();
+        let grid = self.world.terrain().grid;
         let mut next = (*self.parcels).clone();
+        if !next.remove_easement(&id).committed {
+            return Err(Refusal::NoCorridor);
+        }
+        let plots = Plots::new(&next, &grid).map_err(|_| Refusal::Geometry)?;
+        (self.parcels, self.plots) = (Arc::new(next), Arc::new(plots));
+        Ok(())
+    }
+
+    /// Nearby alternatives only, in Manhattan-distance and stable cell order. Do
+    /// not search the whole city or keep a second list of possible rights.
+    pub fn corridor_relocation_candidates(
+        &self,
+        source_cell: usize,
+        source_parcel: &str,
+    ) -> Vec<RelocationCandidate> {
+        if self
+            .corridor_to_release(source_cell, source_parcel)
+            .is_err()
+        {
+            return Vec::new();
+        }
+        let grid = self.world.terrain().grid;
+        let (sx, sy) = (source_cell % grid.width, source_cell / grid.width);
+        let radius = CORRIDOR_RELOCATION_RADIUS;
+        let mut places = Vec::new();
+        for y in sy.saturating_sub(radius)..=(sy + radius).min(grid.height - 1) {
+            for x in sx.saturating_sub(radius)..=(sx + radius).min(grid.width - 1) {
+                let distance = sx.abs_diff(x) + sy.abs_diff(y);
+                if distance != 0 && distance <= radius {
+                    places.push((distance, y * grid.width + x));
+                }
+            }
+        }
+        places.sort_unstable();
+        let mut shown = BTreeSet::new();
+        let mut candidates = Vec::new();
+        for (_, cell) in places {
+            let Some(&position) = self.plots.at(cell).first() else {
+                continue;
+            };
+            let parcel = &self.parcels.list_parcels()[position].id;
+            if parcel == source_parcel || shown.contains(parcel) {
+                continue;
+            }
+            if self.can_reserve_utility_corridor(cell, parcel).is_ok() {
+                shown.insert(parcel.clone());
+                candidates.push(RelocationCandidate {
+                    cell,
+                    parcel: parcel.clone(),
+                });
+                if candidates.len() == MOST_RELOCATION_CANDIDATES {
+                    break;
+                }
+            }
+        }
+        candidates
+    }
+
+    /// Reserve the replacement first on an isolated graph, then remove the old
+    /// right on that same candidate. No live graph or plot cache is changed until
+    /// both rights and the final geometry have been validated.
+    pub(super) fn do_relocate_utility_corridor(
+        &mut self,
+        source_cell: usize,
+        source_parcel: &str,
+        target_cell: usize,
+        target_parcel: &str,
+    ) -> Result<(), Refusal> {
+        let id = self
+            .corridor_to_release(source_cell, source_parcel)?
+            .id
+            .clone();
+        if source_parcel == target_parcel {
+            return Err(Refusal::SameParcel);
+        }
+        self.can_reserve_utility_corridor(target_cell, target_parcel)?;
+        let grid = self.world.terrain().grid;
+        let mut next = (*self.parcels).clone();
+        if !next
+            .create_municipal_utility_corridor(target_parcel, &corridor_geometry(grid, target_cell))
+            .committed
+        {
+            return Err(Refusal::Geometry);
+        }
         if !next.remove_easement(&id).committed {
             return Err(Refusal::NoCorridor);
         }

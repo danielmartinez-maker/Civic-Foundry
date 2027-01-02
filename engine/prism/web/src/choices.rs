@@ -156,6 +156,11 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-testid="release-utility-corridor"]"#,
         "Release utility corridor",
     ),
+    (r#"[data-testid="treat-soil"]"#, "Municipal soil treatment"),
+    (
+        r#"[data-testid="relocate-utility-corridor"]"#,
+        "Relocate utility corridor",
+    ),
     (
         r#"[data-testid="alternate-feeder-toggle"]"#,
         "Feeder switch",
