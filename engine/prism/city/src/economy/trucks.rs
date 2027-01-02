@@ -525,6 +525,52 @@ mod tests {
     }
 
     #[test]
+    fn remaining_optimistic_road_ticks_use_actual_progress_and_refuse_waits() {
+        let (network, mut trucks) = crossing();
+        let mut junctions = Junctions::default();
+        let effects = vec![crate::obstructions::Effect::NONE; network.carriageways().len()];
+        let first = network.way_through([3, 4]).unwrap();
+        let second = network.way_through([4, 1]).unwrap();
+        let free = |way| network.road_kind(way).free_flow_ticks().ceil() as u64;
+        let expected = free(first) + free(second);
+        let truck = &mut trucks.list[0];
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            Some(expected)
+        );
+        truck.progress = 1;
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            Some(expected - 1)
+        );
+        junctions.enqueue(
+            [3, 4, 1],
+            Queued {
+                vehicle: truck_id(truck.number),
+                weight: truck.shipment.weight,
+                since: 1,
+                is_emergency: false,
+            },
+        );
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &junctions, &effects),
+            None
+        );
+        let mut closed = effects.clone();
+        closed[second].open_share = 0.0;
+        assert_eq!(
+            truck.optimistic_road_ticks(&network, &Junctions::default(), &closed),
+            None
+        );
+        let (_, bay_network, bay) = at_full_loading_bay();
+        let effects = vec![crate::obstructions::Effect::NONE; bay_network.carriageways().len()];
+        assert_eq!(
+            bay.list()[0].optimistic_road_ticks(&bay_network, &Junctions::default(), &effects),
+            None
+        );
+    }
+
+    #[test]
     fn loading_overflow_returns_at_the_existing_patience_boundary() {
         let (grid, network, original) = at_full_loading_bay();
         let mut saved = serde_json::to_value(original.saved(&network)).unwrap();
