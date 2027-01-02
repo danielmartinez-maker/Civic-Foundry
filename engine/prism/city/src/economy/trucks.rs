@@ -277,6 +277,49 @@ impl Truck {
         network.way_through([cells[0], cells[1]])
     }
 
+    /// Optimistic travel time along the current route, assuming free-flow movement.
+    /// A held, blocked or potentially unloading vehicle has no useful road bound.
+    pub(crate) fn optimistic_road_ticks(
+        &self,
+        network: &Network,
+        junctions: &Junctions,
+        effects: &[crate::obstructions::Effect],
+    ) -> Option<u64> {
+        if junctions.holds(&truck_id(self.number)) {
+            return None;
+        }
+        let cells = self.route.get(self.step..)?;
+        if cells.len() < 2 || cells.last() != Some(&self.shipment.ends[1]) {
+            return None;
+        }
+        let mut total = 0_u64;
+        for (index, pair) in cells.windows(2).enumerate() {
+            let way = network.way_through([pair[0], pair[1]])?;
+            let effect = effects.get(way)?;
+            if effect.is_closed() || effect.has_no_lanes || (index > 0 && junctions.is_full(way)) {
+                return None;
+            }
+            // drive increments progress by one and discards it at each new edge.
+            let free = network.road_kind(way).free_flow_ticks();
+            if !free.is_finite() || free <= 0.0 {
+                return None;
+            }
+            let ticks = ((free - 1e-9).ceil() as u64).max(1);
+            let remaining = if index == 0 {
+                // Past free-flow movement, a final bay or other hold cannot be
+                // distinguished from congestion just from the saved progress.
+                if self.progress >= ticks {
+                    return None;
+                }
+                ticks - self.progress
+            } else {
+                ticks
+            };
+            total = total.checked_add(remaining)?;
+        }
+        Some(total)
+    }
+
     /// Drives for a tick. Once it is done, returns how late it is, or `None` if it
     /// is lost.
     fn drive(
