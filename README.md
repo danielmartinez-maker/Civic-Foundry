@@ -88,7 +88,7 @@ Set a price for water in the Budget panel. Residents and businesses pay for what
 
 ## Breakdowns
 
-Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md).
+Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md). The [primary feeder switch](docs/UTL10_PRIMARY_FEEDER_ISOLATION.md) can deliberately isolate a power station's first frontage independently of its existing alternate-export switch.
 
 ## Public opinion
 
