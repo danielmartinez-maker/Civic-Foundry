@@ -263,6 +263,7 @@ edits! {
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
     IsolateStation isolate_station do_isolate_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
+    IsolatePrimaryStation isolate_primary_station do_isolate_primary_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
     IssueBond issue_bond do_issue_bond(amount: f64, months: u32) -> Result<Offer, BondRefusal>;
     JoinClimateAgreement join_climate_agreement do_join_climate_agreement() -> Result<(), AgreementRefusal>;
     KeepDistance keep_distance do_keep_distance(distance: Distance) -> ();
