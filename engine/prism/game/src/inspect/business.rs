@@ -77,7 +77,11 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
 pub fn has_input_arrivals(city: &City, cell: usize) -> bool {
     city.economy().firm_at(cell).is_some_and(|firm| {
         firm.is_open()
-            && firm.stocks.get(firm.trade().consumes.commodity).target_stock > 0.0
+            && firm
+                .stocks
+                .get(firm.trade().consumes.commodity)
+                .target_stock
+                > 0.0
     })
 }
 
