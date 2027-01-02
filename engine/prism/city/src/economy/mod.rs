@@ -3002,6 +3002,99 @@ mod supplier_index_tests {
     }
 
     #[test]
+    fn warehouse_shelf_expansion_releases_real_blocked_order_and_preserves_cargo() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let number = warehouse_fixture(&mut economy, around.network, 5.0);
+            let good = Commodity::ConsumerGoods;
+            let cell = economy.firms[number].cell;
+            assert_eq!(economy.firms[number].trade().consumes.commodity, good);
+            economy.orders.add(good, 1.0, Partner::Firm(number), None, 1);
+            economy.books.close(economy.firms.iter());
+            let total = economy.goods_accounted();
+            economy.send_trucks(12, around);
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.orders.waiting().count(), 1);
+            let quote = economy.warehouse_shelf_quote(cell).unwrap();
+            assert_eq!(quote.before, 5.0);
+            assert_eq!(quote.commodity, good);
+            assert_eq!(quote.cost, 500.0);
+            assert_eq!(
+                quote.after,
+                quote.before + economy.firms[number].trade().storage * 0.25
+            );
+            let prior = economy.firms[number].stocks.get(good);
+            economy
+                .expand_warehouse_shelf(cell, &quote.firm_id, quote.before)
+                .unwrap();
+            let expanded = economy.firms[number].stocks.get(good);
+            assert_eq!(expanded.on_hand, prior.on_hand);
+            assert_eq!(expanded.target_stock, prior.target_stock);
+            assert_eq!(expanded.storage_capacity, quote.after);
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.goods_accounted(), total);
+            economy.send_trucks(13, around);
+            assert_eq!(economy.trucks.list().len(), 1);
+            let mut junctions = Junctions::default();
+            for tick in 14..250 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert_eq!(economy.totals.deliveries, 1);
+            assert_eq!(
+                economy.firms[number].stocks.get(good).on_hand,
+                prior.on_hand + 1.0
+            );
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+        });
+    }
+
+    #[test]
+    fn warehouse_shelf_expansion_real_city_quote_fee_refusal_and_replay() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        let cell = (0..500)
+            .find_map(|_| {
+                city.step().unwrap();
+                city.economy().firms().find_map(|firm| {
+                    (firm.is_open() && firm.kind == FirmKind::WholesaleLogistics)
+                        .then_some(firm.cell)
+                })
+            })
+            .expect("Living City opens a wholesale warehouse");
+        let quote = city.quote_warehouse_expansion(cell).unwrap();
+        let before = city.save_file().unwrap();
+        let initial: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        let mut replay = City::load(&before).unwrap();
+        let result = city
+            .expand_warehouse_capacity(cell, &quote.firm_id, quote.before)
+            .unwrap();
+        assert_eq!(result, quote);
+        let after = city.save_file().unwrap();
+        let updated: serde_json::Value = serde_json::from_slice(&after).unwrap();
+        assert_eq!(
+            initial["treasury"]["balance"].as_f64().unwrap() - 500.0,
+            updated["treasury"]["balance"].as_f64().unwrap()
+        );
+        assert_eq!(
+            initial["economyDomain"]["freightVehicles"],
+            updated["economyDomain"]["freightVehicles"]
+        );
+        assert_eq!(
+            initial["economyDomain"]["orders"],
+            updated["economyDomain"]["orders"]
+        );
+        assert!(
+            city.expand_warehouse_capacity(cell, &quote.firm_id, quote.before)
+                .is_err()
+        );
+        assert_eq!(city.save_file().unwrap(), after);
+        assert_eq!(City::load(&after).unwrap().save_file().unwrap(), after);
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        assert_eq!(replay.save_file().unwrap(), after);
+    }
+
+    #[test]
     fn freight_dispatch_ordering_selects_actual_orders_for_the_last_slot() {
         with_freight_fixture(|mut original, around| {
             original.orders.cancel_if(|_| true);
