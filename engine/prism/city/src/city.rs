@@ -210,6 +210,7 @@ mod flood_insurance;
 mod floods;
 mod flu;
 pub mod founding;
+pub mod freight_expansion;
 mod funerals;
 mod goals;
 mod grants;

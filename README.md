@@ -449,7 +449,7 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 
-**Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
+**Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. Buy five additional concurrent freight slots for $2,500 through the municipal freight contract (purchase ceiling 200). See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
 
 **Domestic freight pricing:** Choose between the live local index at delivery or locking the local index when new firm-to-firm freight leaves. See [Domestic price lock](docs/ECO06_DOMESTIC_PRICE_LOCK.md).
 

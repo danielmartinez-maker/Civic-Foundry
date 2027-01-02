@@ -79,7 +79,7 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capacity, cargo return and saved policy. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` to verify the Economy control and warehouse Inspector at two viewport sizes.
 
-Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload.
+Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload. Paid freight contracts: focused `cargo test -p prism-city paid_freight_slots` and `python tests/smoke/rust_freight_expansion_smoke.py` verify actual capacity, exact one-time fee, refusal, journal and continuation.
 
 Domestic freight price lock: `cargo test -p prism-city --lib domestic_price_lock` exercises real dispatch and delivery at changed indices, identical firm cost/revenue, return/retry, and invalid saved indices. `python tests/smoke/rust_domestic_price_lock_smoke.py` checks actual dispatched cargo, policy edit/undo, save/reload and continuation in both viewports.
 

@@ -441,6 +441,24 @@ impl App {
         self.show_books();
     }
 
+    fn expand_freight_slots(&mut self) {
+        let expected = page::find::<Element>(r#"[data-action="expand-freight-slots"]"#)
+            .and_then(|button| button.get_attribute("data-before"))
+            .and_then(|value| value.parse::<u64>().ok());
+        let Some(expected) = expected else { return };
+        let result = self.city.expand_freight_slots(expected);
+        if result.is_ok() {
+            self.edited();
+            self.show_panel();
+            self.show_books();
+        }
+        self.tell(
+            result
+                .map(|quote| format!("Contract paid: {} concurrent freight slots.", quote.after))
+                .map_err(prism_game::panels::economy::freight_expansion_refusal),
+        );
+    }
+
     fn continue_firm_appeal(&mut self) {
         let result = self.city.continue_appeal();
         if result.is_ok() {
@@ -719,6 +737,7 @@ impl App {
             "promise-appeal" => self.answer_firms(true),
             "decline-appeal" => self.answer_firms(false),
             "continue-appeal" => self.continue_firm_appeal(),
+            "expand-freight-slots" => self.expand_freight_slots(),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
             _ => return false,

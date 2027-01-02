@@ -34,7 +34,7 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) optionally saves `economyDomain.freightVehicles.warehouseAdmission` as `shelfSpace`. A missing field means unrestricted dispatch, and an unknown value is invalid. Holds are recalculated from active freight vehicles rather than saved again.
 
-[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved.
+[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved. A paid capacity contract changes the existing freightVehicles.dispatchCapacity field and Treasury ledger only, and the purchase ceiling does not reject a legacy greater capacity.
 
 [Domestic price lock](ECO06_DOMESTIC_PRICE_LOCK.md) optionally saves format-2 `economyDomain.markets.domesticPriceLock` as true and `economyDomain.freightVehicles.vehicles[].shipment.lockedIndex` for a local firm-to-firm shipment. A missing policy is off; missing index means live price at delivery. Locked indices must be finite and in [0.7, 1.4] and are invalid on gateway loads. Disabling the policy does not remove existing in-flight locks. Nondefault policy or any lock in earlier formats is refused. No format bump.
 

@@ -545,6 +545,20 @@ impl App {
                     "[data-freight-dispatch-status]",
                     &economy::dispatch_status(&self.city),
                 );
+                page::write(
+                    "[data-freight-expansion-status]",
+                    &economy::freight_expansion_status(&self.city),
+                );
+                let offer = self.city.quote_freight_expansion().ok();
+                let buy = r#"[data-action="expand-freight-slots"]"#;
+                page::set_disabled(
+                    buy,
+                    !offer.is_some_and(|quote| self.city.can_pay(quote.cost)),
+                );
+                if let Some(button) = page::find::<web_sys::Element>(buy) {
+                    let expected = offer.map_or_else(String::new, |quote| quote.before.to_string());
+                    page::set_attribute(&button, "data-before", &expected);
+                }
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 let continuance = self.city.appeal_continuance_offer();
                 page::write(
