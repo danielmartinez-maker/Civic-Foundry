@@ -1151,6 +1151,16 @@
             <p role="status" data-testid="housing-comparison-status">Pin a baseline to compare changes in this city.</p>
             <div data-testid="housing-comparison"></div>
           </section>
+          <section class="economy-summary" aria-label="Household type history">
+            <h3>Household type history</h3>
+            <label class="field-row"><span>Record household types</span>
+              <select data-household-kind-history data-testid="household-kind-history" aria-describedby="household-kind-history-help">
+                <option value="off">Citywide totals only (default)</option>
+                <option value="on">Record each household type</option>
+              </select>
+            </label>
+            <p class="legend" id="household-kind-history-help">Starting at the next month end, record real counts, work status, savings and debts by household type. Earlier months are not backfilled; turning off recording keeps previous observations until the ordinary 24-month limit expires.</p>
+          </section>
           <div data-testid="households-people-panel" class="economy-summary"></div>
           <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>

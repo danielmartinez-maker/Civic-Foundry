@@ -364,6 +364,9 @@ impl Households {
             return Err(Invalid("people"));
         }
         loaded.months = Months::load(saved.months.clone(), tick)?;
+        loaded
+            .months
+            .set_record_kinds(saved.record_household_kind_history);
         loaded.books = Books::load(saved.books.as_ref(), loaded.wealth())?;
         for home in loaded.housed().keys() {
             let room = room_at(home.address.cell).ok_or(Invalid("people"))?;
@@ -439,6 +442,7 @@ impl Households {
             last_settled_tick: self.last_settled_tick,
             books: self.books.saved(),
             months: self.months.saved(),
+            record_household_kind_history: self.months.records_kinds(),
         }
     }
 

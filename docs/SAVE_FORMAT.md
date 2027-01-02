@@ -377,6 +377,8 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 **Last months of households.** `residents.months` is a list of at most 24 months, the oldest first, absent before the first month ended. Each has the `tick` at which it ended, a multiple of 50, how many `people` and `households` there were, how many were `employed` and `unemployed`, and in whole cents the `income` and `spending` of the month and the `savings` and `debt` at its end. A save is invalid if a month is in the future or not in order, has more households or workers than people, or has an amount below 0.
 
+In format 2, optional `residents.recordHouseholdKindHistory` (true when enabled) controls future category observations. Optional `residents.months[].byKind` contains exactly seven entries, in the existing household-kind order: young_single, single, couple, family, single_parent, senior_single, senior_couple. Each records kind, people, households, employed, unemployed, savings and debt. No retrofill. Category counts and stocks must sum exactly to that month's aggregate; invalid order, duplicate kinds, negative or excessive stocks, impossible counts and inconsistent sums are rejected. Missing fields preserve old behavior; no format bump.
+
 <a id="mobility"></a>
 
 **Moves to other income groups.** `mobility` has how many households have `risen` and `fallen` in `thisYear` and in `lastYear`, which is absent in the first year. Without the field, as in all cities before, none did yet. The numbers can be fractions; negative or impossibly large ones make a save invalid. Households that fell keep their savings, so the most that a household can have saved is now what one with high incomes can have, whatever its band is.

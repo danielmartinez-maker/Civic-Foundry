@@ -116,6 +116,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
 
+`cargo test -p prism-city --lib household_kind_history` tests exact actual household-type classification, partitioned stocks, jobs, save/replay and malformed category sums. `python tests/smoke/rust_household_kind_history_smoke.py` tests opt-in, actual existing monthly records, undo/redo, missing history and exact continuation at both viewport sizes.
+
 `cargo test -p prism-city --lib demography` compares the [outlook for the population](HOU05_POPULATION_OUTLOOK.md) with a town that lives for five years, and checks that it counts everyone. `check_population_outlook` of the play smoke reads it in the Housing panel.
 
 ## Tolls

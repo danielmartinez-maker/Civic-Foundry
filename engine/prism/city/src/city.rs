@@ -2028,6 +2028,10 @@ impl City {
             .buy_firm_equipment(cell, firm_id, price_cents, reserve_cents)
     }
 
+    pub(super) fn do_set_household_kind_history(&mut self, enabled: bool) {
+        self.households.set_household_kind_history(enabled);
+    }
+
     pub(super) fn do_set_domestic_price_lock(&mut self, enabled: bool) {
         self.economy.set_domestic_price_lock(enabled);
     }

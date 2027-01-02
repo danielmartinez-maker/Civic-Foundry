@@ -12,4 +12,8 @@ The Housing tab shows how all households changed from month to month, below **Ho
 
 **Saves.** `residents.months`, absent before the first month ended. Cities from older saves start with an empty list. See [the save format](SAVE_FORMAT.md#household-months).
 
-**Not there yet.** Months of single kinds of households or districts, and what households want to buy and where they want to work (the rest of HOU-03).
+**Household-type history (HOU-03, PIN 42913).** In Housing, opt into recording each household type. The next ordinary month end records the existing seven actual household types, including households without a home, using their current membership and worker status. Each observation includes counts, employed and looking for work, savings and debt; the categories exactly partition the existing citywide totals. Category flows are not recorded because household books currently aggregate income and spending at city level. No assumption about monthly incomes is made. The panel shows up to six actually observed months, newest first, with expandable descriptions. Earlier unobserved months are not filled in. Turning off recording retains earlier observations until they age out of the same 24-month history.
+
+The existing Months owner collects these optional fields in the existing month-end pass, with no additional per-tick scanning. Each category snapshot is allocated only when the player enables recording, keeping the default history compact. Save format 2 is unchanged: absent setting means off; absent category data means no observation; invalid category order, values and aggregate partitions reject the entire load.
+
+**Not there yet.** Months by districts, category income and spending flows, what households want to buy and where they want to work.

@@ -3,7 +3,7 @@
 use prism_city::city::City;
 use prism_city::household_months::{Month, month_number};
 
-use super::rows::{Row, integer, money, rows_html};
+use super::rows::{Row, household_name, integer, money, rows_html};
 
 const SHOWN_MONTHS: usize = 6;
 /// Comparisons go back so many months at most.
@@ -58,6 +58,37 @@ fn row(it: &Month) -> Row {
     )
 }
 
+fn kind_history(months: &[Month]) -> String {
+    let observations = months
+        .iter()
+        .rev()
+        .filter_map(|month| month.by_kind.as_ref().map(|parts| (month, parts)))
+        .take(SHOWN_MONTHS);
+    let mut content = String::new();
+    for (month, parts) in observations {
+        let rows: Vec<_> = parts.iter().map(|part| Row::new(
+            household_name(part.kind),
+            format!(
+                "{} people in {} households · {} work, {} look for work · {} saved, {} owed",
+                integer(part.people.into()), integer(part.households.into()),
+                integer(part.employed.into()), integer(part.unemployed.into()),
+                dollars(part.savings), dollars(part.debt),
+            )
+        )).collect();
+        content.push_str(&format!(
+            "<details><summary>Observed household types in month {}</summary>{}</details>",
+            month_number(month.tick),
+            rows_html(&rows)
+        ));
+    }
+    if content.is_empty() {
+        return content;
+    }
+    format!(
+        r#"<section data-testid="household-kind-months"><h3 class="dashboard-heading">Observed household types</h3><p class="legend">Actual counts and financial stocks at month end. Income and spending by household type are not recorded.</p>{content}</section>"#
+    )
+}
+
 /// Empty before the first month ended.
 pub fn html(city: &City) -> String {
     let months = city.households().months().all();
@@ -71,8 +102,9 @@ pub fn html(city: &City) -> String {
     }
     rows.extend(months.iter().rev().take(SHOWN_MONTHS).map(row));
     format!(
-        r#"<h3 class="dashboard-heading">Last months of all households</h3>{}"#,
-        rows_html(&rows)
+        r#"<h3 class="dashboard-heading">Last months of all households</h3>{}{}"#,
+        rows_html(&rows),
+        kind_history(months)
     )
 }
 
