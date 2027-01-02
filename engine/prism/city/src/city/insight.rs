@@ -690,3 +690,27 @@ impl City {
         })
     }
 }
+
+#[cfg(test)]
+mod regional_shed_tests {
+    use super::*;
+
+    #[test]
+    fn regional_shed_is_gateway_specific_and_read_only() {
+        let city = City::starter().expect("starter city");
+        let width = city.world.terrain().grid.width;
+        let gate = city
+            .economy
+            .gateways()
+            .next()
+            .expect("starter gateway")
+            .0
+            .cell(width);
+        let before = serde_json::to_vec(&city.saved()).expect("valid save");
+        let report = city.commuting_shed(gate).expect("live gateway");
+        assert_eq!(report.gateway, gate);
+        assert!(city.commuting_shed(usize::MAX).is_none());
+        assert_eq!(report, city.commuting_shed(gate).expect("repeat sample"));
+        assert_eq!(before, serde_json::to_vec(&city.saved()).expect("same save"));
+    }
+}
