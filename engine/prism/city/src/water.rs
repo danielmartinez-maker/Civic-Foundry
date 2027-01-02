@@ -755,10 +755,14 @@ mod tests {
             .find(|&(x, y)| source.best_near(y * grid.width + x).is_none())
             .expect("flat waterless raster has a site without a mapped intake");
         let (x, y) = (site.0 as f64, site.1 as f64);
-        city.build_road(&[(x - 1.0, y - 1.0), (x + 1.0, y - 1.0)], RoadKind::Local)
-            .unwrap();
-        city.place_utility(UtilityKind::Water, x, y).unwrap();
+        city.build_road(
+            &[(x - 1.0, y - 1.0), (x, y - 1.0), (x + 1.0, y - 1.0)],
+            RoadKind::Local,
+        )
+        .unwrap();
         let groups = RoadGroups::build(city.roads(), grid);
+        assert!(!groups.beside(site.1 * grid.width + site.0).is_empty());
+        city.place_utility(UtilityKind::Water, x, y).unwrap();
         let run = |dryness, reserve, wells| {
             let sources = Sources::of(&world, dryness)
                 .with_wells(wells)
