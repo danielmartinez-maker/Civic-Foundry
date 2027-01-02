@@ -17,16 +17,25 @@ impl App {
         for field in [METRIC, TARGET, MONTHS] {
             page::set_disabled(field, challenge.is_some());
         }
-        let status = if let Some(challenge) = challenge {
-            let (id, label) = match challenge.metric {
-                ChallengeMetric::Residents => ("residents", "residents"),
-                ChallengeMetric::RecurringBalance => {
-                    ("recurring-balance", "dollars of monthly recurring balance")
-                }
+        if let Some(challenge) = challenge {
+            let id = match challenge.metric {
+                ChallengeMetric::Residents => "residents",
+                ChallengeMetric::RecurringBalance => "recurring-balance",
             };
             page::set_value(METRIC, id);
             page::set_value(TARGET, &challenge.target.to_string());
             page::set_value(MONTHS, &challenge.months.to_string());
+        }
+        self.refresh_custom_challenge_status();
+    }
+
+    /// Refresh only the live result and measure, without touching authoring controls.
+    pub fn refresh_custom_challenge_status(&self) {
+        let status = if let Some(challenge) = self.city.goals().custom_challenge() {
+            let label = match challenge.metric {
+                ChallengeMetric::Residents => "residents",
+                ChallengeMetric::RecurringBalance => "dollars of monthly recurring balance",
+            };
             let current = self.city.custom_challenge_value().unwrap_or_default();
             let (first, last) = challenge_reviews(&challenge).unwrap_or_default();
             let verdict = match self.city.custom_challenge_status() {

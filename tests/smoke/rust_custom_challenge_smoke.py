@@ -33,6 +33,7 @@ def check(width, height):
         review = (active["clock"]["tick"] // 50 + 1) * 50 + 16
         game.step(review - active["clock"]["tick"] - 1)
         assert "wonAt" not in game.save()["customChallenge"]
+        expect(challenge).to_contain_text("Open")
         game.step(1)
         won = game.save()
         assert won["customChallenge"]["wonAt"] == review
