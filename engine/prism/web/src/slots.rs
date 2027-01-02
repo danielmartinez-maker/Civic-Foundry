@@ -96,22 +96,34 @@ fn begin(
     Ok((work, stores))
 }
 
-/// Read the existing pair inside the same readwrite transaction. Preserving
-/// raw packed bytes and metadata also preserves a damaged, downloadable save.
-async fn pair(
-    cities: &IdbObjectStore,
-    abouts: &IdbObjectStore,
-    slot: &str,
-) -> Result<Option<(JsValue, JsValue)>, JsValue> {
-    let city = answer(&cities.get(&slot.into())?).await?;
-    let about = answer(&abouts.get(&slot.into())?).await?;
-    if city.is_undefined() && about.is_undefined() {
-        return Ok(None);
+/// Both requests are queued before returning to the event loop. IndexedDB
+/// transactions need not stay active through a Rust/JS future continuation.
+struct PairRequests {
+    city: IdbRequest,
+    about: IdbRequest,
+}
+
+impl PairRequests {
+    fn read(cities: &IdbObjectStore, abouts: &IdbObjectStore, slot: &str) -> Result<Self, JsValue> {
+        Ok(Self {
+            city: cities.get(&slot.into())?,
+            about: abouts.get(&slot.into())?,
+        })
     }
-    if !city.is_instance_of::<Uint8Array>() || !about.is_string() {
-        return Err("incomplete previous autosave pair".into());
+
+    /// Called only after the later request completes. Do not decode the city:
+    /// a damaged but complete raw save remains downloadable.
+    fn result(&self) -> Result<Option<(JsValue, JsValue)>, JsValue> {
+        let city = self.city.result()?;
+        let about = self.about.result()?;
+        if city.is_undefined() && about.is_undefined() {
+            return Ok(None);
+        }
+        if !city.is_instance_of::<Uint8Array>() || !about.is_string() {
+            return Err("incomplete previous autosave pair".into());
+        }
+        Ok(Some((city, about)))
     }
-    Ok(Some((city, about)))
 }
 
 fn write_pair(
@@ -126,6 +138,39 @@ fn write_pair(
     Ok(())
 }
 
+/// Requests are processed in queue order. Queue all reads at once and perform
+/// every dependent write in the *synchronous* last-success event callback,
+/// where the transaction is active. A future resumed afterwards may find it
+/// auto-committed. Keep the callback alive until commit/abort.
+fn queue_rotation(
+    work: &IdbTransaction,
+    cities: IdbObjectStore,
+    abouts: IdbObjectStore,
+    new_city: JsValue,
+    new_about: JsValue,
+) -> Result<Closure<dyn Fn()>, JsValue> {
+    let latest = PairRequests::read(&cities, &abouts, AUTOSAVE)?;
+    let previous = PairRequests::read(&cities, &abouts, PREVIOUS[0])?;
+    let last = previous.about.clone();
+    let work = work.clone();
+    let rotate = Closure::<dyn Fn()>::new(move || {
+        let result = (|| {
+            if let Some((prior, meta)) = latest.result()? {
+                if let Some((older, older_meta)) = previous.result()? {
+                    write_pair(&cities, &abouts, PREVIOUS[1], &older, &older_meta)?;
+                }
+                write_pair(&cities, &abouts, PREVIOUS[0], &prior, &meta)?;
+            }
+            write_pair(&cities, &abouts, AUTOSAVE, &new_city, &new_about)
+        })();
+        if result.is_err() {
+            let _ = work.abort();
+        }
+    });
+    last.set_onsuccess(Some(rotate.as_ref().unchecked_ref()));
+    Ok(rotate)
+}
+
 async fn put(slot: &str, city: &[u8], about: &str, history: bool) -> Result<(), JsValue> {
     // Without packing it takes more room, but it works.
     let packed = through(city, "CompressionStream").await.ok();
@@ -133,28 +178,19 @@ async fn put(slot: &str, city: &[u8], about: &str, history: bool) -> Result<(), 
     let database = open().await?;
     let (work, [cities, abouts]) = begin(&database, IdbTransactionMode::Readwrite)?;
     let completed = completion(&work);
-    let result = async {
-        if slot == AUTOSAVE && history {
-            // No new store, database version, or decoding. Rotate existing
-            // complete pairs before the new save within one transaction.
-            if let Some((prior, meta)) = pair(&cities, &abouts, AUTOSAVE).await? {
-                if let Some((older, older_meta)) = pair(&cities, &abouts, PREVIOUS[0]).await? {
-                    write_pair(&cities, &abouts, PREVIOUS[1], &older, &older_meta)?;
-                }
-                write_pair(&cities, &abouts, PREVIOUS[0], &prior, &meta)?;
-            }
-        }
-        write_pair(&cities, &abouts, slot, bytes.as_ref(), &about.into())
-    }
-    .await;
-    // A synchronous request failure (quota, inactive transaction, etc.) must
-    // not commit earlier successful requests. Await rollback before returning.
-    if result.is_err() {
+    let queued = if slot == AUTOSAVE && history {
+        queue_rotation(&work, cities, abouts, bytes.into(), about.into()).map(Some)
+    } else {
+        write_pair(&cities, &abouts, slot, bytes.as_ref(), &about.into()).map(|()| None)
+    };
+    // A synchronous request failure must not commit earlier queued writes.
+    // Await rollback or commit before dropping the callback or reporting.
+    if queued.is_err() {
         let _ = work.abort();
     }
     let committed = completed.await.map(|_| ());
     database.close();
-    result.and(committed)
+    queued.map(|_| ()).and(committed)
 }
 
 async fn remove(slots: &[&str]) -> Result<(), JsValue> {
@@ -200,7 +236,10 @@ async fn get(slot: &str) -> Result<Vec<u8>, JsValue> {
 async fn get_previous(slot: &str, expected: Option<About>) -> Result<Vec<u8>, JsValue> {
     let database = open().await?;
     let (_, [cities, abouts]) = begin(&database, IdbTransactionMode::Readonly)?;
-    let found = pair(&cities, &abouts, slot).await;
+    let requests = PairRequests::read(&cities, &abouts, slot)?;
+    let found = answer(&requests.about)
+        .await
+        .and_then(|_| requests.result());
     database.close();
     let (city, meta) = found?.ok_or("previous autosave missing")?;
     let actual = meta.as_string().and_then(|text| About::read(&text));

@@ -52,22 +52,23 @@ def check(game):
           };
         })""")
 
+    def wait_for_auto(tick):
+        # The transaction is asynchronous. Playwright's wait_for_function can
+        # treat a Promise itself as truthy before its boolean result resolves.
+        # Poll committed metadata, and compare the complete raw snapshot.
+        for _ in range(120):
+            committed = snapshot()
+            if committed["abouts"].get("autosave", "").split(" ")[0] == str(tick):
+                return committed
+            page.wait_for_timeout(100)
+        raise AssertionError(f"Autosave did not commit tick {tick}: {committed['abouts']}; {notice.text_content()}")
+
     def auto(ticks=5):
         game.step(ticks)
         city = game.save()
         tick = game.state()["tick"]
         game.call("hurryAutosave")
-        page.wait_for_function("""tick => new Promise(done => {
-          const open = indexedDB.open("civic-foundry", 1);
-          open.onerror = () => done(false);
-          open.onsuccess = () => {
-            const db = open.result;
-            const req = db.transaction("abouts").objectStore("abouts").get("autosave");
-            req.onsuccess = () => { db.close(); done(String(req.result).split(" ")[0] === String(tick)); };
-            req.onerror = () => { db.close(); done(false); };
-          };
-        })""", arg=tick)
-        return city, snapshot()
+        return city, wait_for_auto(tick)
 
     def check_copy(actual, key, prior, old_key):
         for name in ("cities", "abouts"):
@@ -127,14 +128,7 @@ def check(game):
     assert page.evaluate("window.historyFailed")
     assert snapshot() == newest, "failed rotation changed old autosaves"
     game.call("hurryAutosave")
-    page.wait_for_function("""tick => new Promise(done => {
-      const open = indexedDB.open("civic-foundry", 1);
-      open.onsuccess = () => {
-        const db = open.result, r = db.transaction("abouts").objectStore("abouts").get("autosave");
-        r.onsuccess = () => { db.close(); done(String(r.result).split(" ")[0] === String(tick)); };
-      };
-    })""", arg=game.state()["tick"])
-    latest = snapshot()
+    latest = wait_for_auto(game.state()["tick"])
     check_copy(latest, FIRST, newest, "autosave")
     check_copy(latest, SECOND, old, "autosave")
 
