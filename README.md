@@ -88,7 +88,7 @@ Set a price for water in the Budget panel. Residents and businesses pay for what
 
 ## Breakdowns
 
-Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md).
+Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md). The [primary feeder switch](docs/UTL10_PRIMARY_FEEDER_ISOLATION.md) can deliberately isolate a power station's first frontage independently of its existing alternate-export switch.
 
 ## Public opinion
 
@@ -476,3 +476,5 @@ Inspect a road to restrict directional straight private-car movements as well as
 ### Regional commuting access
 
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
+
+Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).

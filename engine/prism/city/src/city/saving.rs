@@ -329,6 +329,7 @@ impl City {
                 }
             }),
             isolated_alternate_power_plant_ids: Some(utilities.isolated_plants),
+            isolated_primary_power_plant_ids: self.utilities.saved_primary_isolations(),
             services: ServicesProjection {
                 facilities: services.facilities,
                 funding: services.funding,

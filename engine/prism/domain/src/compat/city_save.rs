@@ -589,6 +589,12 @@ pub struct SavedCity {
     pub wastewater: Option<Levels<QueuedSewage>>,
     #[serde(default)]
     pub isolated_alternate_power_plant_ids: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub isolated_primary_power_plant_ids: Option<Vec<String>>,
     pub services: ServicesProjection,
     pub service_cached: ServiceCache,
     #[serde(default)]
@@ -1827,6 +1833,7 @@ pub struct ImportedCity {
     pub building_identity: Option<SavedBuildingIdentity>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
+    pub isolated_primary_power_plant_ids: Vec<String>,
     pub parks: Vec<SavedPark>,
     pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
@@ -2027,6 +2034,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     validate_domestic_price_lock_format(&save.economy_domain, marker)?;
+    if save.isolated_primary_power_plant_ids.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "isolatedPrimaryPowerPlantIds requires save format 2".into(),
+        });
+    }
     if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
@@ -2272,6 +2286,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         building_identity: save.building_identity,
         buildings: save.buildings_v2,
         utilities,
+        isolated_primary_power_plant_ids: save.isolated_primary_power_plant_ids.unwrap_or_default(),
         parks: save.parks.unwrap_or_default(),
         hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),

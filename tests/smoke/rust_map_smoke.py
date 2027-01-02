@@ -5,6 +5,8 @@ from __future__ import annotations
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from rust_primary_feeder_smoke import check as check_primary_feeder
+from rust_bridge_feeder_cross_smoke import check as check_bridge_feeder_cross
 
 
 def zones(game) -> dict[tuple[int, int], str]:
@@ -151,6 +153,9 @@ def main() -> None:
         check_tools(game)
         check_camera(game)
         check_saves(game)
+    for viewport in ((1600, 1000), (1024, 650)):
+        check_primary_feeder(*viewport)
+        check_bridge_feeder_cross(*viewport)
     print("RUST_MAP_SMOKE_PASS")
 
 

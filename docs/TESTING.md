@@ -198,6 +198,8 @@ format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
+**Primary power feeder (UTL-10-PRIMARY).** `cargo test -p prism-city --lib primary_feeder` checks actual dual independent road groups, load and generation conservation, both switch combinations, exact reconnection, stable-ID refusal and save continuation. The portable map smoke includes `rust_primary_feeder_smoke.py` at two viewports with actual fire service power readings, undo/redo and reload.
+
 **Drought source reserve (UTL-03).** `cargo test -p prism-city --lib drought_reserve` checks actual generated shared sources, well output and tank conservation; `cargo test -p prism-city --lib drought_source_reserve` verifies optional save, invalid values and exact continuation. The portable map smoke runs `rust_drought_reserve_smoke.py` at both viewport sizes with actual mapped facilities, dry-season forecasts, undo/redo and actual last-pass reserve readings.
 
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
@@ -248,3 +250,7 @@ TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and 
 ### Gateway commuting shed
 
 `cargo test -p prism-city gateway_sweeps_match_legal_directed_routes_and_limits` and `cargo test -p prism-city regional_shed_is_gateway_specific_and_read_only` exercise the route oracle and city sample. `tests/smoke/rust_regional_shed_smoke.py` checks connected, cut-off and opposite gateways in the actual game at both standard sizes; also invoked by portable play acceptance. The native `gateway_shed_obeys_directional_through_bans_on_a_single_corridor` and `rust_regional_through_cross_smoke.py` exercise actual directional disconnection and restoration without changing road geometry or resident records.
+
+BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.
+
+Bridge upkeep / primary feeder cross-test: actual Mountain Valley bridge and a power station, independent journaled edits, exact cash and save/undo/redo/reload at both standard viewports.

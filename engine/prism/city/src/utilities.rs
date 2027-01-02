@@ -109,6 +109,8 @@ pub struct Utility {
     pub battery: Option<f64>,
     /// Whether a power station keeps its spare power from other groups of roads.
     pub is_isolated: bool,
+    /// Whether the physical first power feeder is manually isolated.
+    pub is_primary_isolated: bool,
     /// Only water plants use the levels.
     pub stored_water: u64,
     pub queued_sewage: u64,
@@ -125,6 +127,7 @@ impl Utility {
             source: Source::Gas,
             battery: None,
             is_isolated: false,
+            is_primary_isolated: false,
             stored_water: WATER_STORAGE,
             queued_sewage: 0,
             health: Health::default(),
@@ -229,6 +232,31 @@ impl Utilities {
             return Err(Invalid("utilities"));
         }
         Ok(utilities)
+    }
+
+    /// Validate and hydrate the optional format-2 primary switch list.
+    pub(crate) fn load_primary_isolations(&mut self, names: Vec<String>) -> Result<(), Invalid> {
+        let requested: BTreeSet<_> = names.iter().collect();
+        let mut found = 0;
+        for plant in self.of_kind_mut(UtilityKind::Power) {
+            plant.is_primary_isolated = requested.contains(&plant.id);
+            found += usize::from(plant.is_primary_isolated);
+        }
+        if found != names.len() {
+            return Err(Invalid("utilities"));
+        }
+        Ok(())
+    }
+
+    /// Stable power station IDs from the same owner; absent when none are isolated.
+    pub(crate) fn saved_primary_isolations(&self) -> Option<Vec<String>> {
+        let names: Vec<_> = self
+            .of_kind(UtilityKind::Power)
+            .into_iter()
+            .filter(|plant| plant.is_primary_isolated)
+            .map(|plant| plant.id.clone())
+            .collect();
+        (!names.is_empty()).then_some(names)
     }
 
     /// Every water plant must have one. Saves from before a level existed have

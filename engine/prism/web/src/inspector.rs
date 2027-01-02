@@ -66,6 +66,7 @@ const SOURCE: &str = "#power-source-heading";
 const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
+const PRIMARY_FEEDER: &str = r#"[data-testid="primary-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
 /// terms first.
@@ -287,6 +288,9 @@ impl App {
             html += &closed("service-districts", "Service district comparison");
         }
         html += &controls::resurfacing(&self.city, at);
+        if self.city.is_bridge(at) {
+            html += &controls::bridge_upkeep(&self.city, at);
+        }
         self.offers.resurfacing = self.city.resurfacing(at).map(|it| it.cost);
         html += &self.works_html(at);
         html += &editors::signals(&self.city, at);
@@ -304,6 +308,7 @@ impl App {
             let care = self.city.utility_care(at);
             self.offers.overhaul = care.and_then(|it| it.overhaul);
             html += &controls::feeder(&self.city, at);
+            html += &controls::primary_feeder(&self.city, at);
         }
         if inspection.kind == "terrain" {
             let draft = self.offers.dig.as_ref().map(|it| &it.1);
@@ -816,10 +821,12 @@ impl App {
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
+            "resurface-bridge-span" => self.resurface_bridge_span(at, button),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
             "treat-soil" => self.treat_soil(at, button),
+            "primary-feeder-toggle" => self.switch_primary_feeder(at),
             _ => return false,
         }
         true
@@ -1177,6 +1184,45 @@ impl App {
         focus_inspector();
     }
 
+    fn resurface_bridge_span(&mut self, at: usize, button: &Element) {
+        use prism_city::pavement::BridgeUpkeepRefusal;
+        let Some(quote) = button.get_attribute("data-quote") else {
+            return;
+        };
+        let result = self
+            .city
+            .resurface_bridge(at, &quote)
+            .map(|cost| {
+                format!(
+                    "Bridge span resurfaced for {}.",
+                    controls::short_dollars(cost.into())
+                )
+            })
+            .map_err(|reason| {
+                match reason {
+                    BridgeUpkeepRefusal::NotBridge => "This is no longer a bridge.",
+                    BridgeUpkeepRefusal::NoLinks => "The bridge has no connected pavement links.",
+                    BridgeUpkeepRefusal::TooLarge => "Bridge span exceeds 32 deck cells.",
+                    BridgeUpkeepRefusal::NotWorn => "The bridge span is already pristine.",
+                    BridgeUpkeepRefusal::QuoteChanged => {
+                        "The bridge span or pavement condition changed. Review the new quote."
+                    }
+                    BridgeUpkeepRefusal::InsufficientFunds => {
+                        "The city cannot pay for bridge resurfacing."
+                    }
+                }
+                .to_owned()
+            });
+        let focus = &["#bridge-upkeep-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     fn resurface(&mut self, at: usize) {
         let cost = self.city.resurfacing(at).map(|it| it.cost);
         if cost != self.offers.resurfacing {
@@ -1203,6 +1249,18 @@ impl App {
         }
         let text = "Feeder setting changed. Supply updates on the next utility pass.";
         self.after_edit(Ok(text.to_owned()), &[FEEDER]);
+    }
+
+    fn switch_primary_feeder(&mut self, at: usize) {
+        let Some((isolated, _)) = self.city.primary_feeder(at) else {
+            return;
+        };
+        if self.city.isolate_primary_station(at, !isolated).is_err() {
+            self.say("Primary feeder switch rejected.", Mood::Bad);
+            return;
+        }
+        let text = "Primary feeder setting changed. Supply updates on the next utility pass.";
+        self.after_edit(Ok(text.to_owned()), &[PRIMARY_FEEDER]);
     }
 
     fn set_curb(&mut self, at: usize, rule: Option<CurbRule>, done: &str) {

@@ -1,7 +1,7 @@
 //! How traffic wears streets down.
 
 use crate::Invalid;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::js_math::round;
 use prism_domain::obstructions::SavedWear;
@@ -26,6 +26,43 @@ pub struct Resurfacing {
     pub linked_segments: usize,
     pub worn_segments: usize,
     pub cost: u32,
+}
+
+/// A connected bridge deck comprises at most this many water road cells.
+const BRIDGE_DECK_LIMIT: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeUpkeepRefusal {
+    NotBridge,
+    NoLinks,
+    TooLarge,
+    NotWorn,
+    QuoteChanged,
+    InsufficientFunds,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BridgeSpanQuote {
+    pub deck_cells: usize,
+    pub linked_segments: usize,
+    pub worn_segments: usize,
+    pub condition: f64,
+    pub cost: u32,
+    deck: Vec<usize>,
+    links: Vec<([usize; 2], u32)>,
+}
+
+impl BridgeSpanQuote {
+    /// Exact ordered physical links and their basis-point wear, not a lossy hash.
+    pub fn fingerprint(&self) -> String {
+        let deck: String = self.deck.iter().map(|cell| format!("{cell};")).collect();
+        let links: String = self
+            .links
+            .iter()
+            .map(|(ends, wear)| format!("{}:{}:{wear};", ends[0], ends[1]))
+            .collect();
+        format!("D{deck}L{links}")
+    }
 }
 
 /// The wear of streets by the cells at their ends, the lower one first. The others are
@@ -101,6 +138,64 @@ impl Pavement {
         })
     }
 
+    /// Collect the bounded connected deck and its directly attached bank links.
+    /// Land never enters the traversal. Opposite carriageways share one physical link.
+    pub fn bridge_span(
+        &self,
+        network: &Network,
+        cell: usize,
+        is_water: impl Fn(usize) -> bool,
+    ) -> Result<BridgeSpanQuote, BridgeUpkeepRefusal> {
+        if !is_water(cell) {
+            return Err(BridgeUpkeepRefusal::NotBridge);
+        }
+        let mut deck = BTreeSet::from([cell]);
+        let mut pending = vec![cell];
+        let mut links = BTreeSet::new();
+        while let Some(at) = pending.pop() {
+            let junction = network
+                .junction_at(at)
+                .ok_or(BridgeUpkeepRefusal::NoLinks)?;
+            for &way in network.leaving(junction) {
+                let ends = street(network, way);
+                links.insert(ends);
+                let other = if ends[0] == at { ends[1] } else { ends[0] };
+                if is_water(other) && deck.insert(other) {
+                    if deck.len() > BRIDGE_DECK_LIMIT {
+                        return Err(BridgeUpkeepRefusal::TooLarge);
+                    }
+                    pending.push(other);
+                }
+            }
+        }
+        if links.is_empty() {
+            return Err(BridgeUpkeepRefusal::NoLinks);
+        }
+        let links: Vec<_> = links
+            .into_iter()
+            .map(|ends| {
+                let wear = self.0.get(&ends).copied().unwrap_or(0);
+                (ends, wear)
+            })
+            .collect();
+        let worst = links.iter().map(|(_, wear)| *wear).max().unwrap_or(0);
+        Ok(BridgeSpanQuote {
+            deck_cells: deck.len(),
+            linked_segments: links.len(),
+            worn_segments: links.iter().filter(|(_, wear)| *wear > 0).count(),
+            condition: condition(worst),
+            cost: links.iter().map(|(_, wear)| wear.div_ceil(10)).sum(),
+            deck: deck.into_iter().collect(),
+            links,
+        })
+    }
+
+    pub(crate) fn resurface_bridge_span(&mut self, quote: &BridgeSpanQuote) {
+        for (ends, _) in &quote.links {
+            self.0.remove(ends);
+        }
+    }
+
     /// Makes the streets at a cell as new.
     pub(crate) fn resurface(&mut self, cell: usize) {
         self.0.retain(|ends, _| !ends.contains(&cell));
@@ -121,4 +216,43 @@ fn street(network: &Network, way: usize) -> [usize; 2] {
 
 fn condition(wear: u32) -> f64 {
     (WHOLE - f64::from(wear)) / WHOLE
+}
+
+#[cfg(test)]
+mod bridge_upkeep_tests {
+    use super::*;
+    use crate::roads::{RoadKind, Roads};
+
+    #[test]
+    fn bridge_span_repairs_unique_deck_and_ramps_only() {
+        // Four connected links: 0--1--2--3--4. Cells 1 and 2 are bridge deck.
+        let roads = Roads::from_cells(vec![Some(RoadKind::Local); 5]);
+        let network = Network::build(&roads, 5);
+        let mut pavement = Pavement(BTreeMap::from([
+            ([0, 1], 101),
+            ([1, 2], 200),
+            ([2, 3], 349),
+            ([3, 4], 700),
+        ]));
+        let water = |at| matches!(at, 1 | 2);
+        let quote = pavement.bridge_span(&network, 1, water).unwrap();
+        assert_eq!(quote.deck_cells, 2);
+        assert_eq!(quote.linked_segments, 3);
+        assert_eq!(quote.worn_segments, 3);
+        assert_eq!(quote.cost, 66);
+        assert_eq!(quote.condition, condition(349));
+        assert_eq!(pavement.bridge_span(&network, 2, water), Ok(quote.clone()));
+        assert!(pavement.bridge_span(&network, 3, water).is_err());
+        pavement.resurface_bridge_span(&quote);
+        assert_eq!(pavement.0, BTreeMap::from([([3, 4], 700)]));
+        assert_eq!(pavement.bridge_span(&network, 1, water).unwrap().cost, 0);
+    }
+
+    #[test]
+    fn bridge_span_is_bounded() {
+        let roads = Roads::from_cells(vec![Some(RoadKind::Local); 33]);
+        let network = Network::build(&roads, 33);
+        let pavement = Pavement::default();
+        assert!(pavement.bridge_span(&network, 0, |_| true).is_err());
+    }
 }
