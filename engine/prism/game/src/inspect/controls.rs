@@ -573,9 +573,16 @@ pub fn feeder(city: &City, cell: usize) -> String {
     let Some((is_isolated, others)) = city.feeder(cell) else {
         return String::new();
     };
+    let primary_isolated = city
+        .primary_feeder(cell)
+        .is_some_and(|(isolated, _)| isolated);
     let (status, action) = if is_isolated {
         (
-            "Alternate export isolated. Primary generation is unchanged.",
+            if primary_isolated {
+                "Alternate export isolated. The primary feeder is also isolated; this station has no usable feeder."
+            } else {
+                "Alternate export isolated. Primary generation is unchanged."
+            },
             Some("Reconnect"),
         )
     } else if others > 0 {
@@ -593,6 +600,35 @@ pub fn feeder(city: &City, cell: usize) -> String {
     });
     format!(
         r#"<section aria-label="Alternate power feeder"><p>{status}</p>{}</section>"#,
+        button.unwrap_or_default()
+    )
+}
+
+/// Independent physical primary power feeder switch.
+pub fn primary_feeder(city: &City, cell: usize) -> String {
+    let Some((isolated, groups)) = city.primary_feeder(cell) else {
+        return String::new();
+    };
+    let (status, action) = if isolated {
+        (
+            "Primary feeder isolated. Only enabled alternate frontage can receive this station's output; the next utility pass measures service.",
+            Some("Reconnect"),
+        )
+    } else if groups > 0 {
+        (
+            "Primary feeder connected. Isolating its own frontage may interrupt service; enabled alternate frontage remains available.",
+            Some("Isolate"),
+        )
+    } else {
+        ("No primary feeder frontage.", None)
+    };
+    let button = action.map(|action| {
+        format!(
+            r#"<button type="button" class="action-btn" data-testid="primary-feeder-toggle">{action} primary feeder</button>"#
+        )
+    });
+    format!(
+        r#"<section aria-label="Primary power feeder"><p>{status}</p>{}</section>"#,
         button.unwrap_or_default()
     )
 }
