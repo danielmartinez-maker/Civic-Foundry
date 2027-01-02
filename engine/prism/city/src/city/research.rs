@@ -135,7 +135,7 @@ mod tests {
         assert!(firm.filled_jobs > 0);
         assert!(quote.staff <= firm.filled_jobs);
         let ledger = *city.economy().ledger();
-        let spent = city.economy().open_books()[&account.sector].spent;
+        let spent = city.economy().open_books()[&account.sector].flows.spent;
         let treasury = city.treasury.balance();
         let knowledge = city.research().knowledge();
         let before = save(&city);
@@ -156,7 +156,7 @@ mod tests {
             ledger.flows.research + quote.fee_cents
         );
         assert_eq!(
-            city.economy().open_books()[&account.sector].spent,
+            city.economy().open_books()[&account.sector].flows.spent,
             spent + quote.fee_cents
         );
         assert!((city.research().knowledge() - knowledge - quote.gain).abs() < 1e-12);
