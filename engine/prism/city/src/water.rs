@@ -40,6 +40,9 @@ pub struct Intake {
     pub cell: usize,
     pub lift_meters: f64,
     pub source_yield_units: u64,
+    /// Modeled yield withheld in this pass, not a saved water stock.
+    #[serde(skip)]
+    pub reserved_units: u64,
     pub pump_limit_units: u64,
 }
 
@@ -48,6 +51,7 @@ pub struct Sources<'a> {
     world: &'a World,
     /// From 0 for a usual year to 1 for the worst drought.
     dryness: f64,
+    drought_reserve: bool,
     /// What deep wells add to each plant, in units.
     wells: u64,
     /// Where sewage soaked into the ground. `None` if that does not count.
@@ -60,6 +64,7 @@ impl<'a> Sources<'a> {
         Self {
             world,
             dryness,
+            drought_reserve: false,
             wells: 0,
             soil: None,
             has_channel: channel_cells(world.hydrology()),
@@ -70,6 +75,15 @@ impl<'a> Sources<'a> {
     #[must_use]
     pub fn with_wells(self, wells: u64) -> Self {
         Self { wells, ..self }
+    }
+
+    /// Leave one fifth (rounded down) of mapped surface yield unused during droughts.
+    #[must_use]
+    pub fn with_drought_reserve(self, reserve: bool) -> Self {
+        Self {
+            drought_reserve: reserve,
+            ..self
+        }
     }
 
     /// The same, where dirty ground and water take longer to clean.
@@ -112,7 +126,15 @@ impl<'a> Sources<'a> {
                 }
             }
         }
-        best.map(|(intake, _)| intake)
+        best.map(|(mut intake, _)| {
+            // Preserve the existing source ranking and lift. Reduce the common source
+            // budget before it enters the allocator, not each individual pump's share.
+            if self.drought_reserve && self.dryness > 0.0 {
+                intake.reserved_units = intake.source_yield_units / 5;
+                intake.source_yield_units -= intake.reserved_units;
+            }
+            intake
+        })
     }
 
     fn intake(&self, plant: usize, source: usize) -> Option<Intake> {
@@ -140,6 +162,7 @@ impl<'a> Sources<'a> {
             source_yield_units: round(
                 yielded.min(rated) * yield_left(Some(kind), self.dryness) * self.clean(source),
             ) as u64,
+            reserved_units: 0,
             pump_limit_units: (rated * strength.clamp(0.0, 1.0)).floor() as u64,
         })
     }
@@ -629,5 +652,140 @@ mod tests {
             .production_units
         };
         assert!(made(&soil) < made(&Soil::default()) / 2);
+    }
+    #[test]
+    fn drought_reserve_conserves_each_shared_surface_source() {
+        use prism_world::terrain_generator::Preset;
+        let mut shared = false;
+        for seed in 0..4 {
+            let world = World::generate(seed, 48, 36, 30.0, Preset::RiverValley).unwrap();
+            let mut city = crate::city::City::found(&world, 5e7).unwrap();
+            for y in (3..33).step_by(3) {
+                for x in 3..44 {
+                    let ends = [
+                        (f64::from(x), f64::from(y)),
+                        (f64::from(x + 1), f64::from(y)),
+                    ];
+                    let _ = city.build_road(&ends, RoadKind::Local);
+                    let _ = city.place_utility(UtilityKind::Water, f64::from(x), f64::from(y + 1));
+                }
+            }
+            let grid = city.world.terrain().grid;
+            let groups = RoadGroups::build(city.roads(), grid);
+            let run = |dryness, reserve| {
+                let sources = Sources::of(&city.world, dryness)
+                    .with_wells(60)
+                    .with_drought_reserve(reserve);
+                plan(
+                    city.utilities(),
+                    (city.roads(), &groups),
+                    &sources,
+                    &[],
+                    &mut LastFlow::default(),
+                )
+            };
+            assert_eq!(run(0.0, false), run(0.0, true));
+            let normal = run(1.0, false);
+            let reserved = run(1.0, true);
+            let mut budgets = BTreeMap::<usize, (u64, u64, usize)>::new();
+            for (before, after) in normal.facilities.iter().zip(&reserved.facilities) {
+                assert_eq!(before.facility_id, after.facility_id);
+                assert_eq!(before.well_units, after.well_units);
+                let Some(a) = before.intake else {
+                    assert_eq!(before, after);
+                    continue;
+                };
+                let b = after.intake.unwrap();
+                assert_eq!(a.cell, b.cell);
+                assert_eq!(a.pump_limit_units, b.pump_limit_units);
+                assert_eq!(
+                    b.source_yield_units,
+                    a.source_yield_units - a.source_yield_units / 5
+                );
+                assert_eq!(b.reserved_units, a.source_yield_units / 5);
+                let budget = budgets
+                    .entry(a.cell)
+                    .or_insert((b.source_yield_units, 0, 0));
+                budget.1 += after.intake_units();
+                budget.2 += usize::from(after.connected);
+            }
+            for (limit, used, pumps) in budgets.values() {
+                assert!(used <= limit);
+                shared |= *pumps > 1 && *limit > 0;
+            }
+            assert!(reserved.production_units <= normal.production_units);
+            let retained = reserved
+                .facilities
+                .iter()
+                .map(|p| p.storage_units)
+                .sum::<u64>();
+            let initial = city
+                .utilities()
+                .of_kind(UtilityKind::Water)
+                .iter()
+                .map(|p| p.stored_water)
+                .sum::<u64>();
+            assert_eq!(
+                retained + reserved.delivered_units + reserved.spilled_units,
+                initial + reserved.production_units
+            );
+        }
+        assert!(
+            shared,
+            "fixture must have a genuinely shared nonempty source"
+        );
+    }
+    #[test]
+    fn drought_source_reserve_leaves_ordinary_and_deep_wells_unchanged() {
+        use prism_domain::world::{raster::TerrainRaster, types::SurfaceWaterClass};
+        let terrain = TerrainRaster {
+            seed: 42,
+            width: 24,
+            height: 16,
+            meters_per_cell: 30.0,
+            elevation: vec![100.0; 24 * 16],
+            water: vec![SurfaceWaterClass::None; 24 * 16],
+        };
+        let world = World::import(&terrain).unwrap();
+        let mut city = crate::city::City::found_on_import(&terrain).unwrap();
+        let grid = world.terrain().grid;
+        let source = Sources::of(&world, 1.0);
+        let site = (3..13)
+            .flat_map(|y| (3..21).map(move |x| (x, y)))
+            .find(|&(x, y)| source.best_near(y * grid.width + x).is_none())
+            .expect("flat waterless raster has a site without a mapped intake");
+        let (x, y) = (site.0 as f64, site.1 as f64);
+        city.build_road(
+            &[(x - 1.0, y - 1.0), (x, y - 1.0), (x + 1.0, y - 1.0)],
+            RoadKind::Local,
+        )
+        .unwrap();
+        let groups = RoadGroups::build(city.roads(), grid);
+        assert!(!groups.beside(site.1 * grid.width + site.0).is_empty());
+        city.place_utility(UtilityKind::Water, x, y).unwrap();
+        let run = |dryness, reserve, wells| {
+            let sources = Sources::of(&world, dryness)
+                .with_wells(wells)
+                .with_drought_reserve(reserve);
+            plan(
+                city.utilities(),
+                (city.roads(), &groups),
+                &sources,
+                &[],
+                &mut LastFlow::default(),
+            )
+        };
+        for dryness in [0.0, 1.0] {
+            for wells in [0, 60] {
+                let ordinary = run(dryness, false, wells);
+                let protected = run(dryness, true, wells);
+                assert_eq!(ordinary.facilities.len(), 1);
+                let plant = &ordinary.facilities[0];
+                assert!(plant.connected && plant.intake.is_none());
+                assert!(plant.intake_units() > 0);
+                assert_eq!(plant.well_units, wells);
+                assert_eq!(ordinary, protected);
+            }
+        }
     }
 }

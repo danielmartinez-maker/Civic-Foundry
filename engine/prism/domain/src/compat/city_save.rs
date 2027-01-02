@@ -320,6 +320,9 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Optional municipal drought restriction, absent when disabled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drought_source_reserve: bool,
     /// Whether factories have to filter what they emit. Absent if not.
     #[serde(
         default,
@@ -1836,6 +1839,7 @@ pub struct ImportedCity {
     pub next_difficulty: Option<Difficulty>,
     pub water_reuse: bool,
     pub is_saving_water: bool,
+    pub drought_source_reserve: bool,
     pub has_factory_filters: bool,
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
@@ -2254,6 +2258,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         next_difficulty: save.next_difficulty,
         water_reuse: save.water_reuse,
         is_saving_water: save.is_saving_water,
+        drought_source_reserve: save.drought_source_reserve,
         has_factory_filters: save.has_factory_filters,
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,

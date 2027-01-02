@@ -287,6 +287,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("water-saving", "Rules for saving water", City::is_saving_water, City::save_water,
         "none" = false, "Nobody has to save water.";
         "saving" = true, "Everyone has to save water now.";),
+    setting!("drought-source-reserve", "Drought source reserve", City::is_reserving_drought_sources, City::reserve_drought_sources,
+        "off" = false, "Mapped sources use their ordinary drought-adjusted yield.";
+        "reserve" = true, "One fifth of mapped surface source yield will be reserved in droughts.";),
     setting!("storm-crews", "Storm crews", |city| city.storm_crews().is_on_call(), City::put_crews_on_call,
         "none" = false, "No crews stand by in storms.";
         "on-call" = true, "Crews stand by in storms from now on.";),

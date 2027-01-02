@@ -194,6 +194,8 @@ format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
+**Drought source reserve (UTL-03).** `cargo test -p prism-city --lib drought_reserve` checks actual generated shared sources, well output and tank conservation; `cargo test -p prism-city --lib drought_source_reserve` verifies optional save, invalid values and exact continuation. The portable map smoke runs `rust_drought_reserve_smoke.py` at both viewport sizes with actual mapped facilities, dry-season forecasts, undo/redo and actual last-pass reserve readings.
+
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
 
 ### Municipal rental covenants (REA-05)
@@ -232,6 +234,8 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 **Municipal soil treatment (ENV-04).** From `engine/prism`, run `cargo test -p prism-city --lib municipal_soil_treatment`. The portable housing smoke runs `rust_soil_treatment_smoke.py` at both viewport sizes with actual Inspector quote, treatment, protected land, keyboard undo/redo, save reload and contrast checks.
 
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
+
+BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.
 
 ### Gateway commuting shed
 
