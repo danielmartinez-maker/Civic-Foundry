@@ -112,6 +112,70 @@ mod tests {
     }
 
     #[test]
+    fn private_research_contract_is_paid_by_the_actual_staffed_firm() {
+        let mut city = with_college();
+        city.fund_research(Effort::Leading).unwrap();
+        let mut selected = None;
+        // Let existing firms trade, hire, settle and build cash. Never write a
+        // synthetic firm balance or invent a staffed firm.
+        for _ in 0..20 {
+            pass(&mut city, 50);
+            selected = city.economy().firms().find_map(|firm| {
+                city.private_research_quote(firm.cell)
+                    .ok()
+                    .map(|quote| (firm.cell, quote))
+            });
+            if selected.is_some() {
+                break;
+            }
+        }
+        let (cell, quote) = selected.expect("a staffed manufacturer can afford a contract");
+        let firm = city.economy().firm_at(cell).unwrap();
+        let account = firm.account.unwrap();
+        assert!(firm.filled_jobs > 0);
+        assert!(quote.staff <= firm.filled_jobs);
+        let ledger = *city.economy().ledger();
+        let spent = city.economy().open_books()[&account.sector].flows.spent;
+        let treasury = city.treasury.balance();
+        let knowledge = city.research().knowledge();
+        let before = save(&city);
+
+        city.commission_private_research(cell, &quote.firm_id, quote.staff, quote.fee_cents)
+            .unwrap();
+        let after = city.economy().firm_at(cell).unwrap().account.unwrap();
+        assert_eq!(after.cash, account.cash - quote.fee_cents);
+        assert_eq!(after.debt, account.debt);
+        assert_eq!(after.last, account.last);
+        assert_eq!(city.treasury.balance(), treasury);
+        assert_eq!(
+            city.economy().ledger().balances.region,
+            ledger.balances.region + quote.fee_cents
+        );
+        assert_eq!(
+            city.economy().ledger().flows.research,
+            ledger.flows.research + quote.fee_cents
+        );
+        assert_eq!(
+            city.economy().open_books()[&account.sector].flows.spent,
+            spent + quote.fee_cents
+        );
+        assert!((city.research().knowledge() - knowledge - quote.gain).abs() < 1e-12);
+        assert!(quote.gain > 0.0 && city.research().knowledge() <= 1.0);
+
+        let completed = save(&city);
+        assert_ne!(completed, before);
+        assert!(
+            city.commission_private_research(cell, &quote.firm_id, quote.staff, quote.fee_cents)
+                .is_err()
+        );
+        assert_eq!(save(&city), completed);
+        let mut restored = City::load(&completed).unwrap();
+        pass(&mut city, 50);
+        pass(&mut restored, 50);
+        assert_eq!(save(&city), save(&restored));
+    }
+
+    #[test]
     fn research_needs_a_college_and_ends_with_it() {
         let mut without = City::living().ok().unwrap();
         assert_eq!(without.fund_research(Effort::Small), Err(NoCollege));
