@@ -519,7 +519,7 @@ mod tests {
         loaded.remove_area(one).unwrap();
         assert!(loaded.public_opinion_with_areas().1.is_empty());
 
-        let mut empty = City::starter().unwrap();
+        let mut empty = City::starter().ok().expect("starter city");
         let area = empty.draw_area(None, &[0]).unwrap();
         assert_eq!(empty.public_opinion_with_areas().1, vec![(area, None)]);
     }
