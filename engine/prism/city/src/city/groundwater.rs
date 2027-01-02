@@ -9,6 +9,11 @@ impl InCity for Groundwater {
     fn read(&self, city: &City) -> Plants {
         Plants {
             count: city.water_plants(),
+            site_units: if self.site_rated() {
+                city.site_well_outlook()
+            } else {
+                0
+            },
             dryness: city.dryness(),
         }
     }
@@ -22,6 +27,37 @@ impl City {
     /// Pumps ground water at all water plants from now on, or no longer.
     pub(super) fn do_drill_wells(&mut self, has_wells: bool) {
         self.features.groundwater.drill(has_wells);
+        if self.groundwater().site_rated() {
+            self.water_plan = None;
+        }
+    }
+
+    /// Use the optional local depth-based well rating; no change to ordinary wells.
+    pub(super) fn do_rate_well_sites(&mut self, enabled: bool) {
+        if self.groundwater().site_rated() != enabled {
+            self.features.groundwater.rate_sites(enabled);
+            self.water_plan = None;
+        }
+    }
+
+    /// Eligible clean deep-well output for the current regional level and terrain.
+    /// Also a quote before drilling; only actual installed, connected, working plants count.
+    pub fn site_well_outlook(&self) -> u64 {
+        let base = self.groundwater().units();
+        self.utilities
+            .of_kind(UtilityKind::Water)
+            .into_iter()
+            .filter(|plant| {
+                !plant.health.is_broken() && !self.road_groups.beside(plant.cell).is_empty()
+            })
+            .map(|plant| {
+                crate::groundwater::rated_site_units(
+                    base,
+                    self.world.terrain().groundwater_depth[plant.cell],
+                    self.soil.clean(plant.cell),
+                )
+            })
+            .sum()
     }
 
     pub fn water_plants(&self) -> usize {
@@ -63,6 +99,7 @@ mod tests {
         for _ in 0..200 {
             city.features.groundwater.pass_month(Plants {
                 count: 5,
+                site_units: 0,
                 dryness: 0.5,
             });
         }
@@ -78,6 +115,7 @@ mod tests {
         for _ in 0..30 {
             city.features.groundwater.pass_month(Plants {
                 count: 4,
+                site_units: 0,
                 dryness: 0.0,
             });
         }
