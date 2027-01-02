@@ -3374,6 +3374,59 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_district_association() -> None:
+    """An actual occupied policy area supports only its own modeled membership."""
+    for width, height in [(1600, 1000), (1024, 650)]:
+        with open_game(width, height, start="play-living") as game:
+            page = game.page
+            game.call("setSpeed", 0)
+            saved = game.save()
+            households = saved["residents"]["households"]
+            home = next(it["buildingId"] for it in households if "buildingId" in it)
+            building = next(it for it in saved["buildings"]["items"] if it["id"] == home)
+            point = (int(building["x"]), int(building["y"]))
+            residents = sum(len(it["people"]) for it in households if it.get("buildingId") == home)
+            assert residents > 0
+            game.use("policy-area", point, point)
+            page.get_by_test_id("tab-city").click()
+            area = page.get_by_test_id("community-area")
+            apply = page.get_by_test_id("apply-community-area")
+            groups = page.get_by_test_id("community")
+            status = page.get_by_test_id("community-status")
+            before = game.save()
+            area.select_option("1")
+            apply.press("Enter")
+            expect(page.locator("#notification")).to_contain_text("Neighborhood association scope updated")
+            configured = game.save()
+            assert configured["communityArea"] == 1
+            assert "community" not in configured
+            expect(status).to_contain_text(f"Policy area 1: {residents} current residents")
+            page.get_by_test_id("undo").press("Enter")
+            assert game.save() == before
+            page.get_by_test_id("redo").press("Enter")
+            assert game.save() == configured
+            groups.select_option("staff")
+            game.step(100)
+            funded = game.save()
+            assert funded["community"]["members"] > 0
+            assert funded["communityArea"] == 1
+            area.select_option("")
+            apply.press("Enter")
+            expect(page.locator("#notification")).to_contain_text("wait for existing modeled membership")
+            assert game.save() == funded
+            expect(area).to_have_value("1")
+            game.load(funded)
+            expect(area).to_have_value("1")
+            assert game.save() == funded
+            game.call("inspect", *point)
+            page.get_by_test_id("area-remove").click()
+            cleared = game.save()
+            assert "communityArea" not in cleared and "community" not in cleared
+            game.use("policy-area", point, point)
+            assert "community" not in game.save()
+        print(f"SOC06_DISTRICT_ASSOCIATION_PASS {width}x{height}")
+
+
 def check_family_doctors() -> None:
     """The city pays family doctors, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4066,6 +4119,7 @@ def main() -> None:
     check_specialist_referrals()
     check_unmatched()
     check_community()
+    check_district_association()
     check_step_free()
     check_service_reach()
     for size in ((1600, 1000), (1024, 650)):
