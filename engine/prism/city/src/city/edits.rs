@@ -277,6 +277,7 @@ edits! {
     OfferVaccinations offer_vaccinations do_offer_vaccinations(offered: bool) -> ();
     OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
+    ExpandFreightSlots expand_freight_slots do_expand_freight_slots(expected: u64) -> Result<super::freight_expansion::Quote, super::freight_expansion::Refusal>;
     TreatSoil treat_soil do_treat_soil(cell: usize, expected: f64) -> Result<super::soil_treatment::Quote, super::soil_treatment::Refusal>;
     ReserveUtilityCorridor reserve_utility_corridor do_reserve_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     ReleaseUtilityCorridor release_utility_corridor do_release_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
@@ -372,6 +373,7 @@ edits! {
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     StartConstructionClosure start_construction_closure do_start_construction_closure(cells: [usize; 2], duration: f64) -> Result<(), WorksRefusal>;
     BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
+    SetHouseholdKindHistory set_household_kind_history do_set_household_kind_history(enabled: bool) -> ();
     SetDomesticPriceLock set_domestic_price_lock do_set_domestic_price_lock(enabled: bool) -> ();
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetWarehouseAdmission set_warehouse_admission do_set_warehouse_admission(admission: WarehouseAdmission) -> ();

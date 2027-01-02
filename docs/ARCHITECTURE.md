@@ -93,6 +93,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+
+The optional household-kind history partitions the same month-end observed stocks and labor counts by each household's existing type. Missing historical observations stay missing; only Months owns those read-only records. No flow accounting is inferred or allocated.
 | How the population would age | `Demography` reads `Households`. Nothing reads it but panels | [How the city would age](HOU05_POPULATION_OUTLOOK.md) |
 | What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
@@ -120,7 +122,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
 
-[Freight dispatch priority](LOG02_FREIGHT_DISPATCH.md) orders the existing Economy request queue before routing; the fleet, cargo and ledger remain authoritative. The report reads only current trucks and waiting orders.
+[Freight dispatch priority](LOG02_FREIGHT_DISPATCH.md) orders the existing Economy request queue before routing; the fleet, cargo and ledger remain authoritative. The report reads only current trucks and waiting orders. A municipal capacity contract pays through Treasury and increases only the existing carrier fleet dispatch capacity; dispatch never invents a vehicle or cargo until a genuine order is allocated.
 
 ### Streets and journeys
 

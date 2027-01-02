@@ -69,6 +69,7 @@ pub struct App {
     pub sound: Sound,
     pub reading: Reading,
     pub bindings: prism_game::keys::bindings::Bindings,
+    pub gamepad: crate::gamepad::Navigation,
     pub binding_language: crate::tutorial_language::Language,
     /// How often the map was drawn.
     pub frames: u64,
@@ -174,6 +175,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         ),
         reading: Reading::kept(),
         bindings: storage::bindings(),
+        gamepad: crate::gamepad::Navigation::new(storage::gamepad_navigation()),
         binding_language: storage::binding_language(),
         frames: 0,
         read_at: None,
@@ -377,6 +379,7 @@ impl App {
         if self.is_broken {
             return;
         }
+        self.poll_gamepad();
         let is_running = self.is_running();
         if is_running {
             let passed = last_frame_ms.clamp(0.0, LONGEST_FRAME_MS);
@@ -545,6 +548,20 @@ impl App {
                     "[data-freight-dispatch-status]",
                     &economy::dispatch_status(&self.city),
                 );
+                page::write(
+                    "[data-freight-expansion-status]",
+                    &economy::freight_expansion_status(&self.city),
+                );
+                let offer = self.city.quote_freight_expansion().ok();
+                let buy = r#"[data-action="expand-freight-slots"]"#;
+                page::set_disabled(
+                    buy,
+                    !offer.is_some_and(|quote| self.city.can_pay(quote.cost)),
+                );
+                if let Some(button) = page::find::<web_sys::Element>(buy) {
+                    let expected = offer.map_or_else(String::new, |quote| quote.before.to_string());
+                    page::set_attribute(&button, "data-before", &expected);
+                }
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 let continuance = self.city.appeal_continuance_offer();
                 page::write(

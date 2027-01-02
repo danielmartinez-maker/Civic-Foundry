@@ -190,6 +190,7 @@ impl App {
     pub fn open_menu(&mut self, visit: Visit) {
         self.reset_slots();
         self.show_binding_language();
+        self.show_gamepad_navigation();
         let has_city = self.storage.has_city();
         let load = r#"#city-menu [data-do="load-saved"]"#;
         page::set_disabled(load, !has_city);

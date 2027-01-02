@@ -592,6 +592,14 @@ impl Economy {
         self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
     }
 
+    pub(crate) fn freight_dispatch_capacity(&self) -> u64 {
+        self.trucks.dispatch_capacity()
+    }
+
+    pub(crate) fn expand_dispatch_capacity(&mut self, capacity: u64) {
+        self.trucks.expand_dispatch_capacity(capacity);
+    }
+
     pub fn dispatch_ordering(&self) -> DispatchOrdering {
         self.trucks.dispatch_ordering
     }
@@ -3205,6 +3213,70 @@ mod supplier_index_tests {
                 assert!(economy.are_shipments_right());
             }
         });
+    }
+
+    #[test]
+    fn paid_freight_slots_expand_real_dispatch_and_preserve_cargo() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let buyer = Partner::Firm(FirmNumber::new(2));
+            for _ in 0..6 {
+                economy
+                    .orders
+                    .add(Commodity::ConsumerGoods, 1.0, buyer, None, 1);
+            }
+            let mut saved = economy.trucks.saved(around.network);
+            saved.dispatch_capacity = 1;
+            economy.trucks = Trucks::load(saved, &economy.grid, around.network).unwrap();
+            let total = economy.goods_accounted();
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 1);
+            economy.expand_dispatch_capacity(6);
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 6);
+            assert_eq!(economy.orders.waiting().count(), 0);
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+            let mut junctions = Junctions::default();
+            for tick in 13..250 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.totals.deliveries, 6);
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+        });
+    }
+
+    #[test]
+    fn paid_freight_slots_quote_is_checked_and_journaled() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        let before = city.save_file().unwrap();
+        let mut replay = City::load(&before).unwrap();
+        let previous = city.economy().freight_pressure(city.tick).fleet_capacity;
+        let quote = city.quote_freight_expansion().unwrap();
+        assert_eq!(quote.before, previous);
+        assert_eq!(quote.after, previous + 5);
+        assert_eq!(quote.cost, 2_500.0);
+        let initial: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        let saved = city.expand_freight_slots(previous).unwrap();
+        assert_eq!(saved, quote);
+        let after = city.save_file().unwrap();
+        let expanded: serde_json::Value = serde_json::from_slice(&after).unwrap();
+        assert_eq!(
+            initial["treasury"]["balance"].as_f64().unwrap() - 2_500.0,
+            expanded["treasury"]["balance"].as_f64().unwrap()
+        );
+        assert_eq!(
+            city.economy().freight_pressure(city.tick).fleet_capacity,
+            previous + 5
+        );
+        assert!(city.expand_freight_slots(previous).is_err());
+        assert_eq!(city.save_file().unwrap(), after);
+        assert_eq!(City::load(&after).unwrap().save_file().unwrap(), after);
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        assert_eq!(replay.save_file().unwrap(), after);
     }
 
     #[test]
