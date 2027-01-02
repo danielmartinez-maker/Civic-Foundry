@@ -1019,6 +1019,11 @@
         </label>
         <p data-stay-grants-status data-testid="stay-grants-status" role="status"></p></section>
         <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
+        <section class="economy-summary" aria-label="Business network"><h3>Business network</h3>
+          <p class="legend">See connections among businesses and outside suppliers on actual freight trucks. Sampling changes nothing in the city.</p>
+          <button type="button" class="action-btn" data-action="sample-business-network" data-testid="sample-business-network" aria-controls="business-network-result">Sample business network</button>
+          <div id="business-network-result" data-business-network-result data-testid="business-network-result" aria-live="polite">No snapshot sampled yet.</div>
+        </section>
         <section class="economy-summary" aria-label="Banks"><h3>Banks</h3><div data-banks data-testid="banks"></div></section>
         <section class="economy-summary" aria-label="Sectors"><h3>Sectors</h3><div data-sectors data-testid="sectors"></div></section>
       </section>

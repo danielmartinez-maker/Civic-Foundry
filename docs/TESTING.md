@@ -145,6 +145,8 @@ The contracts of the TypeScript game, version by version, are in
 
 The keyboard preference checks in `prism-game` cover conflicts, restoring shortcuts and damaged profiles. `check_key_preferences` in `tests/smoke/rust_play_smoke.py` uses the real shortcut editor, verifies persistence after reloading, and checks that a paused city is unchanged.
 
+The planning-ruler rule tests verify actual map spacing (including a nonstandard raster scale), diagonal and reversed endpoints, same-cell and corner footprints, and invalid coordinates or scale. Run `python tests/smoke/rust_planning_ruler_smoke.py` against a built package at 1600×1000 and 1024×650 for keyboard and pointer selection, focus, cancellation, reload reset and exact unchanged city save/undo state.
+
 The action-history tests cover the twelve-month selection bound, exact states and recording journals, failure without consuming a checkpoint, and discard accounting across alternate redo timelines. Run `python tests/smoke/rust_action_history_smoke.py` on a built package for keyboard opening, cancel, deep undo/redo, camera and speed preservation, large text, and reset on reload at 1600×1000 and 1024×650. The same smoke checks keyboard-accessible history and clear navigation with Services selected at 1100×700, strong contrast, and each reading size.
 
 [Market Street, 1954](MOD02_MARKET_STREET.md): `cargo test -p prism-city --test market_street_1954` plays a real restored bus, reloads mid-trip, checks deadline and corruption cases. `python3 tests/smoke/rust_market_charter_smoke.py` checks the optional opening menu, service control, result and reload on the built game.
@@ -222,3 +224,7 @@ Stress relocation: `cargo test -p prism-city soc04_stress` covers real market pr
 The BLD-02/UTL-07 native municipal_corridors integration additionally closes a real loop link next to a protected parcel, refuses conflicting road and zone edits with exact save equality, and verifies that reload, release and clear preserve the independent authorities. Run `python tests/smoke/rust_closure_corridor_smoke.py` on the package to exercise the same controls at both viewport sizes.
 
 **Atomic legal corridor relocation (BLD-03).** From `engine/prism`, run `cargo test --locked -p prism-city --test municipal_corridors`. The native relocation tests build two actual surveyed municipal parcels, verify read-only eligible alternatives and one journal edit, reject stale and occupied targets unchanged, and compare exact saves and replay. Run `python tests/smoke/rust_corridor_relocation_smoke.py` on the actual package at both viewport sizes; the housing acceptance also exercises the control, accessibility, undo, redo, reload and continuing construction protection.
+
+**Municipal soil treatment (ENV-04).** From `engine/prism`, run `cargo test -p prism-city --lib municipal_soil_treatment`. The portable housing smoke runs `rust_soil_treatment_smoke.py` at both viewport sizes with actual Inspector quote, treatment, protected land, keyboard undo/redo, save reload and contrast checks.
+
+The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.

@@ -66,6 +66,10 @@ Terrain inspection reports the actual upper soil material, in-place volume, grou
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
 
+## Municipal soil remediation
+
+Inspect a dirty vacant public tile to commission one $100 cleanup. It removes up to 25 percentage points of actual sewage dirt, not terrain chemistry; occupied, surveyed, zoned or wet land remains protected. See [soil treatment](docs/ENV04_SOIL_TREATMENT.md).
+
 ## Municipal utility corridors
 
 Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md). For a construction conflict on a reserved site, use the nearby replacement list to [relocate the legal reserve atomically](docs/BLD03_CORRIDOR_RELOCATION.md); no physical utility is moved.
@@ -177,7 +181,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
 - Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather, and add batteries for calm and dark times. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
-- Controls: **playing with the keyboard** — every tool works without a mouse. Press `?` to see or change shortcuts; your choices stay with this browser. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
+- Controls: **playing with the keyboard** — every tool works without a mouse. Press `?` to see or change shortcuts; your choices stay with this browser. See [Playing with the keyboard](docs/UX03_KEYBOARD.md). The Inspector planning ruler measures horizontal distance and an inclusive grid footprint between any two inspected cells using the actual world scale.
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
 - Environment: **air pollution** — factories, gas stations, traffic and waste make the air dirty, the wind carries it, and trees clean it. Dirty air makes people ill and land cheaper, and factories can be made to use filters. See [Air pollution](docs/ENV02_AIR.md).
 - Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).

@@ -276,6 +276,7 @@ edits! {
     OfferVaccinations offer_vaccinations do_offer_vaccinations(offered: bool) -> ();
     OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
+    TreatSoil treat_soil do_treat_soil(cell: usize, expected: f64) -> Result<super::soil_treatment::Quote, super::soil_treatment::Refusal>;
     ReserveUtilityCorridor reserve_utility_corridor do_reserve_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     ReleaseUtilityCorridor release_utility_corridor do_release_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     RelocateUtilityCorridor relocate_utility_corridor do_relocate_utility_corridor(source_cell: usize, source_parcel: &str => String, target_cell: usize, target_parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;

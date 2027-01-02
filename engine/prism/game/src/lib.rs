@@ -11,6 +11,7 @@ pub mod numbers;
 pub mod overlays;
 pub mod pace;
 pub mod panels;
+pub mod planning;
 pub mod preview;
 pub mod reading;
 pub mod save_files;

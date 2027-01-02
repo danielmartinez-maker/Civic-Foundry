@@ -31,6 +31,7 @@ pub mod public_homes;
 pub mod rental_covenant;
 mod service;
 pub mod shelter;
+pub mod soil_treatment;
 pub mod source;
 pub mod stadium;
 pub mod transit;
