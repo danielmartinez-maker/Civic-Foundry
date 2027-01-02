@@ -29,6 +29,15 @@ pub struct ClinicalStudy {
     pub cases: u64,
 }
 
+/// Historical private research payment; no live firm reference is retained.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrivateContract {
+    pub tick: u64,
+    pub staff: u32,
+    pub fee_cents: i64,
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +55,12 @@ pub struct SavedResearch {
         deserialize_with = "crate::compat::city_save::not_null"
     )]
     pub clinical_study: Option<ClinicalStudy>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::compat::city_save::not_null"
+    )]
+    pub private_contract: Option<PrivateContract>,
 }
 
 fn no_patents(patents: &[Option<u64>; 3]) -> bool {
