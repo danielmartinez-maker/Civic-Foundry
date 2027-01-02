@@ -121,6 +121,18 @@ pub struct SavedHousehold {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub debt: i64,
     pub people: Vec<SavedPerson>,
+    /// Optional measured school preparation by resident person number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preparation: Vec<SavedPreparation>,
+}
+
+/// The observed monthly sample and its earned milli-seat-months.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPreparation {
+    pub person: u32,
+    pub months: u8,
+    pub earned: u16,
 }
 
 /// The home that a household lost.

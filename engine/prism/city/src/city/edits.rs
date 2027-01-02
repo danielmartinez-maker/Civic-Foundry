@@ -283,6 +283,7 @@ edits! {
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    SetCounselingDesk set_counseling_desk do_set_counseling_desk(site: Option<u64>) -> Result<(), String>;
     ChooseStressRelocation choose_stress_relocation do_choose_stress_relocation(enabled: bool) -> ();
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
@@ -333,6 +334,7 @@ edits! {
     RemoveArea remove_area do_remove_area(area: u32) -> Result<(), AreaRefusal>;
     RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();
     OfferCatchUp offer_catch_up do_offer_catch_up(offered: bool) -> ();
+    OfferSchoolPreparation offer_school_preparation do_offer_school_preparation(offered: bool) -> ();
     RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
     RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
     SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();
@@ -384,6 +386,7 @@ edits! {
     SetTollPointCap set_toll_point_cap do_set_toll_point_cap(cell: usize, max_cents: Option<u32>) -> Result<(), TollCapRefusal>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
+    SetThroughTurnBan set_through_turn_ban do_set_through_turn_ban(turn: usize, banned: bool) -> Option<()>;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
     SetWaterFee set_water_fee do_set_water_fee(fee: f64) -> Result<(), FeeRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;

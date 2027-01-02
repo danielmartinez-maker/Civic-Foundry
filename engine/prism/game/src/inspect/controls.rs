@@ -568,6 +568,29 @@ pub fn left_turns(city: &City, cell: usize) -> String {
     )
 }
 
+/// Where new private-car routes may continue straight.
+pub fn through_turns(city: &City, cell: usize) -> String {
+    let rows: String = city.through_turns(cell).into_iter().map(|turn| {
+        let [from, to] = [turn.from, turn.to].map(|(x, y)| match (x, y) {
+            (..0, _) => "west",
+            (1.., _) => "east",
+            (0, ..0) => "north",
+            (0, 0..) => "south",
+        });
+        let checked = if turn.is_banned { r#" checked="""# } else { "" };
+        format!(
+            r#"<label class="field-row"><input type="checkbox"{checked} data-through-turn-id="{}"> Ban through from {from} to {to}</label>"#,
+            escape(&turn.name)
+        )
+    }).collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    format!(
+        r#"<section aria-label="Private-car through movements" data-testid="private-car-through-turn-controls"><h4>Private-car through movements</h4><p>Restrictions apply to newly planned car trips. Vehicles already en route and other modes are unchanged.</p>{rows}</section>"#
+    )
+}
+
 /// Whether a power station helps out the other groups of roads beside it.
 pub fn feeder(city: &City, cell: usize) -> String {
     let Some((is_isolated, others)) = city.feeder(cell) else {

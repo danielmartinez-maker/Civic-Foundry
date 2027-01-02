@@ -198,8 +198,15 @@ fn people(people: &[Person]) -> Vec<String> {
             Occupation::AtHome => "at home",
             Occupation::Retired => "retired",
         };
+        let preparation = person.preparation.map_or_else(String::new, |it| {
+            format!(
+                " · modeled preparation {:.1}% across {} months",
+                it.share() * 100.0,
+                it.months
+            )
+        });
         format!(
-            "{} {} · {} · {age} · {occupation} · health {}",
+            "{} {} · {} · {age} · {occupation} · health {}{preparation}",
             person.first_name, person.last_name, person.years, person.health
         )
     }));

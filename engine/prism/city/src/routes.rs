@@ -714,6 +714,71 @@ impl PartialOrd for Candidate {
     }
 }
 
+impl Network {
+    /// A bounded legal private-car cost to or from each junction, with the
+    /// same directed carriageway and turn penalties as ordinary static routes.
+    /// A reverse sweep follows the original directed turn, not its opposite.
+    pub(crate) fn gateway_reach(
+        &self,
+        gate: usize,
+        costs: &[f64],
+        limit: f64,
+        reverse: bool,
+    ) -> Vec<f64> {
+        let mut at_junction = vec![f64::INFINITY; self.junctions().len()];
+        at_junction[gate] = 0.0;
+        let mut at_way = vec![f64::INFINITY; self.carriageways().len()];
+        let mut queue = BinaryHeap::new();
+        let starts = if reverse {
+            self.arriving(gate)
+        } else {
+            self.leaving(gate)
+        };
+        let mut offer = |way: usize, cost: f64| {
+            if is_open(cost) && cost <= limit && cost < at_way[way] {
+                at_way[way] = cost;
+                queue.push(Candidate::new(way, cost, cost));
+            }
+        };
+        for &way in starts {
+            offer(way, costs[way]);
+        }
+        while let Some(candidate) = queue.pop() {
+            let way = candidate.place;
+            let cost = candidate.cost();
+            if cost != at_way[way] {
+                continue;
+            }
+            let edge = self.carriageways()[way];
+            let junction = if reverse { edge.from } else { edge.to };
+            at_junction[junction] = at_junction[junction].min(cost);
+            let mut step = |next: usize, turn: &crate::network::Turn| {
+                let edge_cost = costs[next];
+                if turn.permissions() & crate::network::PRIVATE_CAR == 0 || !is_open(edge_cost) {
+                    return;
+                }
+                let next_cost = cost + turn.kind.penalty_ticks() + edge_cost;
+                if next_cost <= limit && next_cost < at_way[next] {
+                    at_way[next] = next_cost;
+                    queue.push(Candidate::new(next, next_cost, next_cost));
+                }
+            };
+            if reverse {
+                for &previous in self.arriving(junction) {
+                    if let Some(number) = self.turn_between(previous, way) {
+                        step(previous, &self.turns()[number]);
+                    }
+                }
+            } else {
+                for turn in self.turns_after(way) {
+                    step(turn.to, turn);
+                }
+            }
+        }
+        at_junction
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use prism_world::random::SeededRandom;
@@ -834,6 +899,91 @@ mod tests {
     }
 
     #[test]
+    fn gateway_sweeps_match_legal_directed_routes_and_limits() {
+        let mut network = block();
+        let gate = at(&network, 0);
+        let corner = at(&network, 6);
+        let end = at(&network, 7);
+        let left = network
+            .turns()
+            .iter()
+            .position(|turn| {
+                let [from, to] = [turn.from, turn.to].map(|way| network.carriageways()[way]);
+                from.to == corner && to.to == end
+            })
+            .expect("left turn");
+        assert!(network.set_ban(left, true));
+        let mut costs = (0..network.carriageways().len())
+            .map(|way| network.traversal_ticks(way))
+            .collect::<Vec<_>>();
+        let closed = network.leaving(gate)[0];
+        costs[closed] = f64::INFINITY;
+        for limit in [0.0, 12.0, 1000.0] {
+            for reverse in [false, true] {
+                let shed = network.gateway_reach(gate, &costs, limit, reverse);
+                for (junction, &sample) in shed.iter().enumerate() {
+                    let (from, to) = if reverse {
+                        (junction, gate)
+                    } else {
+                        (gate, junction)
+                    };
+                    let route =
+                        network.cheapest_route_with_turns(from, to, PRIVATE_CAR, |way| costs[way]);
+                    match route.filter(|route| route.cost <= limit) {
+                        Some(route) => assert_eq!(round(sample), round(route.cost)),
+                        None => assert!(sample.is_infinite()),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gateway_shed_obeys_directional_through_bans_on_a_single_corridor() {
+        // A single road row has no alternative path, so banning one directed
+        // straight movement disconnects only that direction for new cars.
+        let mut network = Network::build(&Roads::from_cells(vec![Some(RoadKind::Local); 7]), 7);
+        let [gate, home, opposite] = [0, 4, 6].map(|cell| at(&network, cell));
+        let costs: Vec<_> = (0..network.carriageways().len())
+            .map(|way| network.traversal_ticks(way))
+            .collect();
+        let reach = |network: &Network, gateway, reverse| {
+            network.gateway_reach(gateway, &costs, 1000.0, reverse)[home]
+        };
+        let before = [reach(&network, gate, false), reach(&network, gate, true)];
+        let other = [
+            reach(&network, opposite, false),
+            reach(&network, opposite, true),
+        ];
+        assert!(before.iter().chain(&other).all(|cost| cost.is_finite()));
+        let turn = network
+            .turns()
+            .iter()
+            .position(|turn| network.turn_cells(turn) == [0, 1, 2])
+            .expect("eastbound straight corridor movement");
+        assert!(network.set_through_ban(turn, true));
+        assert!(reach(&network, gate, false).is_infinite());
+        assert_eq!(reach(&network, gate, true), before[1]);
+        assert_eq!(reach(&network, opposite, false), other[0]);
+        assert_eq!(reach(&network, opposite, true), other[1]);
+        assert!(
+            network
+                .cheapest_route_with_turns(gate, home, PRIVATE_CAR, |way| costs[way])
+                .is_none()
+        );
+        assert!(
+            network
+                .cheapest_route_with_turns(gate, home, BUS, |way| costs[way])
+                .is_some()
+        );
+        assert!(network.set_through_ban(turn, false));
+        assert_eq!(
+            [reach(&network, gate, false), reach(&network, gate, true)],
+            before
+        );
+    }
+
+    #[test]
     fn a_banned_left_sends_cars_but_not_buses_around() {
         let mut network = block();
         let [start, end] = [at(&network, 0), at(&network, 7)];
@@ -858,6 +1008,34 @@ mod tests {
         assert_eq!(drive(&network, PRIVATE_CAR), [0, 1, 2, 5, 8, 7]);
         assert_eq!(drive(&network, BUS), direct);
         assert!(drive(&network, 0).is_empty());
+    }
+
+    #[test]
+    fn a_banned_through_turn_diverts_cars_only_in_that_direction() {
+        let mut network = block();
+        let route = |network: &Network, from, to, traffic| {
+            cells(
+                network,
+                network.cheapest_route_with_turns(
+                    at(network, from),
+                    at(network, to),
+                    traffic,
+                    |way| network.traversal_ticks(way),
+                ),
+            )
+        };
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 1, 2]);
+        let through = network
+            .turns()
+            .iter()
+            .position(|turn| network.turn_cells(turn) == [0, 1, 2])
+            .unwrap();
+        assert!(network.set_through_ban(through, true));
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 3, 6, 7, 8, 5, 2]);
+        assert_eq!(route(&network, 2, 0, PRIVATE_CAR), [2, 1, 0]);
+        assert_eq!(route(&network, 0, 2, BUS), [0, 1, 2]);
+        assert!(network.set_through_ban(through, false));
+        assert_eq!(route(&network, 0, 2, PRIVATE_CAR), [0, 1, 2]);
     }
 
     #[test]

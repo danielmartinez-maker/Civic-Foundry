@@ -53,6 +53,10 @@ impl City {
         self.school_attendance.offer_catch_up(offered);
     }
 
+    pub(super) fn do_offer_school_preparation(&mut self, offered: bool) {
+        self.school_attendance.offer_preparation(offered);
+    }
+
     /// The end of a month.
     pub(super) fn follow_attendance(&mut self, stress: &BTreeMap<usize, Stress>) {
         let homes = self.homes_of_pupils(stress);

@@ -305,7 +305,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="counselors"></a>
 
-**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. See [Counselors](HLT05_COUNSELORS.md).
+**Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. Optional current-format `counselingDesk` names an existing clinic/hospital by its numeric service identity suffix; unknown/non-health facilities are refused. No roster is saved. See [Counselors](HLT05_COUNSELORS.md).
 
 <a id="leaving"></a>
 
@@ -1399,3 +1399,5 @@ rounded. No new save version or migration; older builds omit the optional
 fields when resaving. Keep a backup before downgrading.
 
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
+
+Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.

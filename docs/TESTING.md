@@ -13,6 +13,8 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_college_cluster` for range, staffed jobs, deduplication and the monthly specialties learning comparison. `python tests/smoke/rust_college_clusters_smoke.py` exercises the actual college Inspector and Economy promotion, same-save continuation and withdrawal at two viewport sizes.
 
+For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, explicit sampling, reload reset and removal at both viewport sizes.
+
 ## Where tests go
 
 | What changed | Test |
@@ -238,3 +240,11 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
 
 BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.
+
+HLT-05: `cargo test -p prism-city --lib counseling_desk` covers bounded actual capacity, invalid identities, unstaffed suspension and exact save continuation. The portable play smoke checks both desktop viewport sizes.
+
+TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and `rust_through_turn_smoke.py` (both viewports) exercise directionality, unchanged in-flight plans, invalid saves, demolition, undo and reload.
+
+### Gateway commuting shed
+
+`cargo test -p prism-city gateway_sweeps_match_legal_directed_routes_and_limits` and `cargo test -p prism-city regional_shed_is_gateway_specific_and_read_only` exercise the route oracle and city sample. `tests/smoke/rust_regional_shed_smoke.py` checks connected, cut-off and opposite gateways in the actual game at both standard sizes; also invoked by portable play acceptance. The native `gateway_shed_obeys_directional_through_bans_on_a_single_corridor` and `rust_regional_through_cross_smoke.py` exercise actual directional disconnection and restoration without changing road geometry or resident records.
