@@ -54,6 +54,7 @@ pub struct Sources<'a> {
     drought_reserve: bool,
     /// What deep wells add to each plant, in units.
     wells: u64,
+    site_rated_wells: bool,
     /// Where sewage soaked into the ground. `None` if that does not count.
     soil: Option<&'a Soil>,
     has_channel: Vec<bool>,
@@ -66,6 +67,7 @@ impl<'a> Sources<'a> {
             dryness,
             drought_reserve: false,
             wells: 0,
+            site_rated_wells: false,
             soil: None,
             has_channel: channel_cells(world.hydrology()),
         }
@@ -75,6 +77,15 @@ impl<'a> Sources<'a> {
     #[must_use]
     pub fn with_wells(self, wells: u64) -> Self {
         Self { wells, ..self }
+    }
+
+    /// Use the local depth rating for additional deep wells only.
+    #[must_use]
+    pub fn with_site_rated_wells(self, enabled: bool) -> Self {
+        Self {
+            site_rated_wells: enabled,
+            ..self
+        }
     }
 
     /// Leave one fifth (rounded down) of mapped surface yield unused during droughts.
@@ -274,7 +285,15 @@ pub fn plan(
         let clean = sources.clean(plant.cell);
         if let Some(group) = group {
             if !plant.health.is_broken() {
-                wells = round(sources.wells as f64 * clean) as u64;
+                wells = if sources.site_rated_wells {
+                    crate::groundwater::rated_site_units(
+                        sources.wells,
+                        sources.world.terrain().groundwater_depth[plant.cell],
+                        clean,
+                    )
+                } else {
+                    round(sources.wells as f64 * clean) as u64
+                };
                 made = wells
                     + intake.map_or(round(well * clean) as u64, |intake| {
                         let left = left_at_source
