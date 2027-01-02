@@ -3006,9 +3006,23 @@ mod supplier_index_tests {
         with_freight_fixture(|mut economy, around| {
             economy.orders.cancel_if(|_| true);
             let number = warehouse_fixture(&mut economy, around.network, 5.0);
-            let good = Commodity::ConsumerGoods;
+            let good = Commodity::ManufacturedGoods;
             let cell = economy.firms[number].cell;
             assert_eq!(economy.firms[number].trade().consumes.commodity, good);
+            let source = FirmNumber::new(1);
+            let mut producer =
+                Firm::forming(source, economy.firms[source].cell, FirmKind::LightManufacturing, 0);
+            producer.status = FirmStatus::Operating;
+            producer.account = Some(Account::open(producer.sector(), producer.job_capacity));
+            producer.stocks.prepare(producer.trade());
+            producer.stocks.put(good, 100.0);
+            *economy.firms.get_mut(source).unwrap() = producer;
+            let shelf = economy.firms.get_mut(number).unwrap();
+            shelf.stocks.put(good, 5.0);
+            shelf.stocks.0[good as usize]
+                .as_mut()
+                .unwrap()
+                .storage_capacity = 5.0;
             economy
                 .orders
                 .add(good, 1.0, Partner::Firm(number), None, 1);
