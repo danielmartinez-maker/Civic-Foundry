@@ -37,30 +37,42 @@ fn bounds(ring: &[WorldPoint]) -> Bounds {
     [x[0], x[1], y[0], y[1]]
 }
 
+/// Conservative footprint check shared by ground work requiring public open land.
+pub(super) fn overlaps_cell(
+    cell: usize,
+    width: usize,
+    &[min_x, max_x, min_y, max_y]: &Bounds,
+) -> bool {
+    let [left, top] = [cell % width, cell / width].map(|at| at as f64 * CELL_METERS);
+    left < max_x && left + CELL_METERS > min_x && top < max_y && top + CELL_METERS > min_y
+}
+
 impl City {
+    pub(super) fn land_footprint_bounds(&self) -> impl Iterator<Item = Bounds> + '_ {
+        let parcels = self.parcels.list_parcels().iter();
+        let rings = parcels.filter_map(|parcel| self.parcels.parcel_polygon(&parcel.id).ok());
+        rings.map(|ring| bounds(&ring)).chain(
+            self.buildings
+                .standing()
+                .iter()
+                .map(|building| bounds(&building.footprint)),
+        )
+    }
+
     /// What a job would cost. The city may not have the money.
     pub fn quote_earthworks(&self, work: Earthworks) -> Result<Quote, EarthworksRefusal> {
         let quote = self.world.quote_earthworks(work)?;
-        let parcels = self.parcels.list_parcels().iter();
-        let rings = parcels.filter_map(|parcel| self.parcels.parcel_polygon(&parcel.id).ok());
-        let mut taken: Vec<_> = rings.map(|ring| bounds(&ring)).collect();
-        let buildings = self.buildings.standing().iter();
-        taken.extend(buildings.map(|building| bounds(&building.footprint)));
+        let taken: Vec<_> = self.land_footprint_bounds().collect();
 
         let width = self.world.terrain().grid.width;
         for impact in &quote.impacts {
             if self.roads.cells()[impact.cell].is_some() || self.is_occupied(impact.cell) {
                 return Err(EarthworksRefusal::InTheWay);
             }
-            let [left, top] = [impact.cell % width, impact.cell / width];
-            let [left, top] = [left, top].map(|at| at as f64 * CELL_METERS);
-            let overlaps = |&[min_x, max_x, min_y, max_y]: &Bounds| {
-                left < max_x
-                    && left + CELL_METERS > min_x
-                    && top < max_y
-                    && top + CELL_METERS > min_y
-            };
-            if taken.iter().any(overlaps) {
+            if taken
+                .iter()
+                .any(|bounds| overlaps_cell(impact.cell, width, bounds))
+            {
                 return Err(EarthworksRefusal::PrivateLand);
             }
         }

@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
+from rust_autosave_history_smoke import check_autosave_history, check_autosave_toll_cross
 from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
@@ -4077,6 +4078,8 @@ def main() -> None:
     check_difficulty()
     check_new_city()
     check_slots()
+    check_autosave_history()
+    check_autosave_toll_cross()
     check_save_files()
     check_recording()
     check_flu()

@@ -272,6 +272,9 @@ mod shortages;
 pub mod sights;
 mod slumps;
 mod social_tariff;
+pub mod soil_treatment;
+#[cfg(test)]
+mod soil_treatment_tests;
 mod specialties;
 mod stadium;
 mod step_free;

@@ -130,3 +130,101 @@ fn road_closure_and_utility_corridor_have_independent_authorities_and_reload() {
     loaded.set_road_works(link, None).unwrap();
     assert!(loaded.saved_obstructions().incidents.is_empty());
 }
+
+fn relocation_fixture() -> (City, usize, String, usize, String) {
+    let (mut city, source, source_parcel) = fresh();
+    city.paint_zone(&[(8., 7.), (9., 7.)], Zoning::Residential)
+        .unwrap();
+    let target = 7 * 24 + 8;
+    let target_parcel = city.parcel_at(target).unwrap().id.clone();
+    assert_ne!(source_parcel, target_parcel);
+    city.reserve_utility_corridor(source, &source_parcel)
+        .unwrap();
+    assert!(
+        city.can_reserve_utility_corridor(target, &target_parcel)
+            .is_ok()
+    );
+    (city, source, source_parcel, target, target_parcel)
+}
+
+fn relocate(
+    source: usize,
+    source_parcel: &str,
+    target: usize,
+    target_parcel: &str,
+) -> prism_city::city::edits::Edit {
+    serde_json::from_value(serde_json::json!({
+        "do": "relocateUtilityCorridor",
+        "sourceCell": source,
+        "sourceParcel": source_parcel,
+        "targetCell": target,
+        "targetParcel": target_parcel,
+    }))
+    .expect("journal knows the atomic utility corridor relocation")
+}
+
+#[test]
+fn atomic_corridor_relocation_moves_one_exclusive_right_and_round_trips() {
+    let (mut city, source, from, target, to) = relocation_fixture();
+    let before = city.save_file().unwrap();
+    let cash = city.treasury.balance();
+    let old_id = city.utility_corridor_at(source).unwrap().id.clone();
+    let journal_count = city.journal().entries().len();
+    let candidates = city.corridor_relocation_candidates(source, &from);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].cell, target);
+    assert_eq!(candidates[0].parcel, to);
+    assert_eq!(city.save_file().unwrap(), before);
+    let edit = relocate(source, &from, target, &to);
+    assert!(city.redo(&edit));
+    assert_eq!(city.journal().entries().len(), journal_count + 1);
+    assert_eq!(city.treasury.balance(), cash);
+    assert!(city.utility_corridor_at(source).is_none());
+    let right = city
+        .utility_corridor_at(target)
+        .expect("replacement protected");
+    assert_eq!(right.parcel_ids.as_slice(), std::slice::from_ref(&to));
+    assert_ne!(right.id, old_id);
+    assert_eq!(city.parcels().list_easements().len(), 1);
+    assert!(city.public_home_plans(source).is_ok());
+    assert!(city.public_home_plans(target).is_err());
+    let relocated = city.save_file().unwrap();
+    assert!(city.build_road(&[(8., 7.)], RoadKind::Local).is_err());
+    assert_eq!(city.save_file().unwrap(), relocated);
+
+    let loaded = City::load(&relocated).unwrap();
+    assert_eq!(loaded.save_file().unwrap(), relocated);
+    assert!(loaded.utility_corridor_at(target).is_some());
+    let mut replay = City::load(&before).unwrap();
+    assert!(replay.redo(&edit));
+    assert_eq!(replay.save_file().unwrap(), relocated);
+}
+
+#[test]
+fn atomic_corridor_relocation_refuses_stale_same_and_occupied_targets_without_releasing_source() {
+    let (mut city, source, from, target, to) = relocation_fixture();
+    let before = city.save_file().unwrap();
+    let journal_count = city.journal().entries().len();
+    for command in [
+        relocate(source, &from, target, "old-target"),
+        relocate(source, "old-source", target, &to),
+        relocate(source, &from, source, &from),
+        relocate(source, &from, usize::MAX, &to),
+    ] {
+        assert!(!city.redo(&command));
+        assert_eq!(city.save_file().unwrap(), before);
+        assert_eq!(city.journal().entries().len(), journal_count);
+    }
+    let plan = city.public_home_plans(target).unwrap();
+    city.build_public_homes(target, plan[0].definition.id)
+        .unwrap();
+    let occupied = city.save_file().unwrap();
+    assert!(
+        city.corridor_relocation_candidates(source, &from)
+            .is_empty()
+    );
+    assert!(!city.redo(&relocate(source, &from, target, &to)));
+    assert_eq!(city.save_file().unwrap(), occupied);
+    assert!(city.utility_corridor_at(source).is_some());
+    assert!(city.utility_corridor_at(target).is_none());
+}

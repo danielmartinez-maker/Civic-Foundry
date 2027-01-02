@@ -66,9 +66,13 @@ Terrain inspection reports the actual upper soil material, in-place volume, grou
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
 
+## Municipal soil remediation
+
+Inspect a dirty vacant public tile to commission one $100 cleanup. It removes up to 25 percentage points of actual sewage dirt, not terrain chemistry; occupied, surveyed, zoned or wet land remains protected. See [soil treatment](docs/ENV04_SOIL_TREATMENT.md).
+
 ## Municipal utility corridors
 
-Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md).
+Inspect a vacant, unowned zoned parcel to reserve its whole surveyed area for future utilities. The Inspector identifies the right and its restraints; private and public construction, conflicting roads and zone changes remain blocked until you release it. No pipes are laid or titles transferred. See [Utility corridors](docs/UTL07_MUNICIPAL_CORRIDORS.md). For a construction conflict on a reserved site, use the nearby replacement list to [relocate the legal reserve atomically](docs/BLD03_CORRIDOR_RELOCATION.md); no physical utility is moved.
 
 ## Road tolls
 
@@ -314,7 +318,7 @@ Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or 
 
 The menu of a running city can also start a new one. See [A new city from the menu](docs/UX07_NEW_CITY.md).
 
-The menu keeps up to five cities and an autosave that is made every five minutes of play. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
+The menu keeps up to five cities and an autosave that is made every five minutes of play. An opt-in history keeps the two previous automatic snapshots for recovery or download. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Clear map colors
 

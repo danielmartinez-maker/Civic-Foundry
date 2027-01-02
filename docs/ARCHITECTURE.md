@@ -9,7 +9,7 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
-Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md). Automatic backup rotation belongs to `web/src/slots.rs`: two fixed history keys in the same IndexedDB city/metadata transaction, off by default. It copies actual stored bytes and never changes city state or the save schema; see [Save slots](GAM01_SAVE_SLOTS.md).
 
 `City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
 
@@ -68,7 +68,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md), [detention preview](UTL01_STORMWATER_DETENTION.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md), [municipal utility corridors](UTL07_MUNICIPAL_CORRIDORS.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
+| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md), [municipal utility corridors](UTL07_MUNICIPAL_CORRIDORS.md), [atomic reserve relocation](BLD03_CORRIDOR_RELOCATION.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md), [school districts](EDU01_SCHOOL_DISTRICTS.md) |
@@ -165,7 +165,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
-| Dirty ground, ground water | `Soil`, `Groundwater` | [Dirty ground](UTL11_PIPES.md), [ground water](ENV03_GROUNDWATER.md) |
+| Dirty ground, ground water | `Soil`, `Groundwater` | [Dirty ground](UTL11_PIPES.md), [municipal soil treatment](ENV04_SOIL_TREATMENT.md), [ground water](ENV03_GROUNDWATER.md) |
 | Air | `Air` in `city/src/air.rs`; `EmissionTax` has the tax | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md) |
 | Footprint, clean power, climate agreement | `Carbon` in `city/src/carbon.rs` | [Carbon](ENV06_CARBON_POLICIES.md), [emissions](#emissions) |
 
