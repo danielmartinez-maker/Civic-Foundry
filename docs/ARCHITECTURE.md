@@ -277,12 +277,13 @@ Planned times decide which streets people take. Whether and how they travel depe
 
 ## Road tolls
 
-`Tolls` owns the toll points, one rate for all of them, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
+`Tolls` owns the toll points, one base rate, optional per-point maximums, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
 
 - **Who pays:** every traveler in a private car, each time the car leaves a cell with a point. Trucks, transit and service vehicles pass free.
 - **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind.
 - **With traffic:** players can let points ask half on quiet streets and twice as much on busy ones. See [Tolls that follow traffic](TRN05_BUSY_TOLLS.md).
 - **Where the money goes:** `budget::settle` credits it as "Road toll revenue" with the next month.
+- Individual maximums apply after the directional traffic multiplier to both route-price evaluation and actual private-car collection. The Inspector edits the existing point; zero makes that point free and no maximum preserves ordinary pricing. [Point maximums](TRN05_POINT_CAPS.md).
 - A point goes with its road. Saves have tolls as [an optional field](SAVE_FORMAT.md#road-tolls).
 
 ## Emissions

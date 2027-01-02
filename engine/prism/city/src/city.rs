@@ -145,7 +145,7 @@ use crate::stress::Stress;
 use crate::subsidies::Subsidies;
 use crate::tariffs::SocialTariff;
 use crate::taxes::{Comparison, TaxRefusal, Taxes};
-use crate::tolls::{InvalidTollRate, TOLL_POINT_COST, TollRefusal, Tolls};
+use crate::tolls::{InvalidTollRate, TOLL_POINT_COST, TollCapRefusal, TollRefusal, Tolls};
 use crate::traffic::{Surroundings, Traffic};
 use crate::transit::Transit;
 use crate::transit::saves::{Land, lines_with_ledgers};
@@ -3062,6 +3062,15 @@ impl City {
     /// Sets what each traveler in a car pays at a toll point.
     fn do_set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
         self.tolls.set_rate(rate)
+    }
+
+    /// Caps only one existing point's actual directional toll, or restores ordinary pricing.
+    fn do_set_toll_point_cap(
+        &mut self,
+        cell: usize,
+        max_cents: Option<u32>,
+    ) -> Result<(), TollCapRefusal> {
+        self.tolls.set_point_cap(cell, max_cents)
     }
 
     /// Builds a toll point on a road, or removes the one that is there. Returns whether
