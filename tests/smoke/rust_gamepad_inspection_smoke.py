@@ -7,7 +7,7 @@ from rust_game import open_game
 
 
 def device(page):
-    page.add_init_script("""() => {
+    page.add_init_script("""(() => {
       window.pad = {present: true, mapping: "standard", held: [], polls: 0};
       Object.defineProperty(navigator, "getGamepads", {value: () => {
         pad.polls++;
@@ -15,7 +15,7 @@ def device(page):
           mapping: pad.mapping, buttons: Array.from({length: 17}, (_, i) =>
             ({pressed: pad.held.includes(i), value: pad.held.includes(i) ? 1 : 0}))}] : [];
       }});
-    }""")
+    })()""")
 
 
 def check(width, height):
