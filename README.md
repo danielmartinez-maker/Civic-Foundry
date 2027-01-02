@@ -236,7 +236,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **graduates who leave** — where no jobs need what they know, graduates move to other cities. The city can pay them to stay. See [Graduates who leave](docs/EDU04_GRADUATES_LEAVE.md).
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
-- Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
+- Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md). An optional local depth rating changes deep-well output and regional draw without adding separate aquifers.
 - Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
 - Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
