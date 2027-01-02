@@ -54,6 +54,45 @@ const MARCH_DELAY: f64 = 20.0;
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
 
+/// Read-only snapshot of actual active network obstructions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IncidentReport {
+    pub active_records: usize,
+    /// Crash, breakdown, closure, hazard, respectively.
+    pub by_kind: [usize; 4],
+    pub affected_links: usize,
+    pub capacity_closed_directions: usize,
+    pub lane_only_directions: usize,
+    pub next_end_tick: Option<u64>,
+    /// Up to eight affected links, ranked by capacity, lane loss and delay.
+    pub worst: Vec<IncidentLink>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct IncidentLink {
+    pub segment_id: String,
+    pub ends: [usize; 2],
+    /// In ends[0] -> ends[1] order, followed by the reverse.
+    pub effects: [Effect; 2],
+}
+
+impl IncidentLink {
+    fn capacity(&self) -> f64 {
+        self.effects[0].open_share.min(self.effects[1].open_share)
+    }
+
+    fn lane_loss(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| effect.has_no_lanes)
+            .count()
+    }
+
+    fn delay(&self) -> f64 {
+        self.effects[0].delay.max(self.effects[1].delay)
+    }
+}
+
 /// What obstructions do to a carriageway.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effect {
@@ -310,6 +349,59 @@ impl Obstructions {
             effects[way].has_no_lanes = all.all(|lane| lanes.contains(lane.as_str()));
         }
         effects
+    }
+
+    /// On demand only: report existing obstruction effects, never a second policy or history.
+    pub fn network_report(&self, network: &Network, tick: u64) -> IncidentReport {
+        let mut report = IncidentReport::default();
+        let mut segments = BTreeMap::new();
+        for incident in self.active(tick) {
+            report.active_records += 1;
+            let kind = match incident.kind {
+                ObstructionKind::Crash => 0,
+                ObstructionKind::Breakdown => 1,
+                ObstructionKind::Closure => 2,
+                ObstructionKind::Hazard => 3,
+            };
+            report.by_kind[kind] += 1;
+            report.next_end_tick = Some(
+                report
+                    .next_end_tick
+                    .map_or(incident.end_tick, |end| end.min(incident.end_tick)),
+            );
+            if let Some(way) = network.segment_way(&incident.segment_id) {
+                segments.insert(incident.segment_id.clone(), way);
+            }
+        }
+        report.affected_links = segments.len();
+        if segments.is_empty() {
+            return report;
+        }
+        let effects = self.effects(network, tick);
+        for (segment_id, way) in segments {
+            let directions = [effects[way], effects[network.opposite(way)]];
+            for effect in directions {
+                if effect.is_closed() {
+                    report.capacity_closed_directions += 1;
+                } else if effect.has_no_lanes {
+                    report.lane_only_directions += 1;
+                }
+            }
+            report.worst.push(IncidentLink {
+                segment_id,
+                ends: network.ends_of(way),
+                effects: directions,
+            });
+        }
+        report.worst.sort_by(|a, b| {
+            a.capacity()
+                .total_cmp(&b.capacity())
+                .then_with(|| b.lane_loss().cmp(&a.lane_loss()))
+                .then_with(|| b.delay().total_cmp(&a.delay()))
+                .then_with(|| compare_ids(&a.segment_id, &b.segment_id))
+        });
+        report.worst.truncate(8);
+        report
     }
 
     /// Lets crashes happen by chance at a tick, and forgets old ones.
