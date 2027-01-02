@@ -81,7 +81,7 @@ Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and t
 
 Domestic freight price lock: `cargo test -p prism-city --lib domestic_price_lock` exercises real dispatch and delivery at changed indices, identical firm cost/revenue, return/retry, and invalid saved indices. `python tests/smoke/rust_domestic_price_lock_smoke.py` checks actual dispatched cargo, policy edit/undo, save/reload and continuation in both viewports.
 
-For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
+For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery and read-only arrival forecast/reload in the browser at desktop and compact sizes. The native `remaining_optimistic_road_ticks_use_actual_progress_and_refuse_waits` test exercises actual truck progress and queued, closed and dock-wait routes. See [input stock outlook](LOG05_INPUT_STOCK.md). The combined `rust_locked_input_forecast_smoke.py` checks an actual locked domestic cargo in the dispatched-input forecast, snapshot nonmutation and exact reload.
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
@@ -196,6 +196,8 @@ format-2 save continuation. From the repository root, run npm run build and
 python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
+**Drought source reserve (UTL-03).** `cargo test -p prism-city --lib drought_reserve` checks actual generated shared sources, well output and tank conservation; `cargo test -p prism-city --lib drought_source_reserve` verifies optional save, invalid values and exact continuation. The portable map smoke runs `rust_drought_reserve_smoke.py` at both viewport sizes with actual mapped facilities, dry-season forecasts, undo/redo and actual last-pass reserve readings.
+
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
 
 ### Municipal rental covenants (REA-05)
@@ -234,3 +236,5 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 **Municipal soil treatment (ENV-04).** From `engine/prism`, run `cargo test -p prism-city --lib municipal_soil_treatment`. The portable housing smoke runs `rust_soil_treatment_smoke.py` at both viewport sizes with actual Inspector quote, treatment, protected land, keyboard undo/redo, save reload and contrast checks.
 
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
+
+BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.

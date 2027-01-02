@@ -217,6 +217,7 @@ impl City {
             next_difficulty: self.next_difficulty,
             water_reuse: self.water_reuse,
             is_saving_water: self.is_saving_water,
+            drought_source_reserve: self.drought_source_reserve,
             has_factory_filters: self.has_factory_filters,
             minimum_wage: self.minimum_wage,
             storm_crews: self.storm_crews.saved(),

@@ -43,6 +43,7 @@ const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const EQUIPMENT: &str = "[data-firm-equipment]";
 const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
+const INPUT_ARRIVAL: &str = r#"[data-testid="input-arrival-forecast"]"#;
 const CREW_FIT: &str = r#"[data-testid="candidate-crew-fit"]"#;
 const CARE: &str = "#utility-care-heading";
 const PARK_CARE: &str = "#park-care-heading";
@@ -211,7 +212,11 @@ impl App {
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        if inspect::has_input_arrivals(&self.city, at) {
+            html += &closed("input-arrival-forecast", "Input arrival forecast");
+        }
         html += &self.planning_ruler();
+        html += &prism_game::panels::commissioning::site_controls(&self.city, at);
         html += &soil_treatment::controls(&self.city, at);
         self.offers.site_order = self.city.site_order_at(at);
         if let Some(order) = self.offers.site_order {
@@ -773,8 +778,43 @@ impl App {
         }
     }
 
+    fn set_site_commissioning(&mut self, at: usize, button: &Element) {
+        let Some(identity) = button
+            .get_attribute("data-identity")
+            .and_then(|v| v.parse().ok())
+        else {
+            return;
+        };
+        let Some(required) = button
+            .get_attribute("data-required")
+            .and_then(|v| v.parse::<bool>().ok())
+        else {
+            return;
+        };
+        let result = self
+            .city
+            .set_site_commissioning(at, identity, required)
+            .map(|()| {
+                if required {
+                    "Commissioning hold required."
+                } else {
+                    "Commissioning cleared; site may open on the next tick."
+                }
+                .to_owned()
+            });
+        let focus = &["#site-commissioning-heading"];
+        if result.is_ok() {
+            self.after_edit(result, focus);
+        } else {
+            self.tell(result);
+            self.show_inspector();
+            focus_first(focus);
+        }
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
+            "site-commissioning-toggle" => self.set_site_commissioning(at, button),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
@@ -1223,6 +1263,8 @@ impl App {
         if details.matches(AUCTION) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(INPUT_ARRIVAL) == Ok(true) {
+            refill(details, &inspect::input_arrival_html(&self.city, at));
         } else if details.matches(CREW_FIT) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::crew_fit(&self.city, at, own));

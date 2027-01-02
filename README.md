@@ -44,7 +44,7 @@ From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate 
 
 Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
 
-Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use.
+Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use. Open Input arrival forecast for a current optimistic road-travel bound on dispatched inputs, with unknown shipments identified separately.
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
@@ -106,7 +106,7 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 ## Droughts
 
-In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md).
+In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md). City → Water and droughts also offers an optional [drought source reserve](docs/UTL03_DROUGHT_SOURCE_RESERVE.md) leaving one fifth of modeled mapped surface yield unextracted, without reducing wells or stored water.
 
 ## Storms
 
@@ -468,3 +468,5 @@ policy](docs/MOB10_INTEGRATED_FARES.md).
 In Transit, choose a receiving metro line and apply a **Timed metro connection**
 limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
+
+Commissioning: an explicit per-site hold and due-date clearance are available through the construction Inspector. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).

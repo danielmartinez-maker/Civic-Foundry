@@ -568,6 +568,7 @@ pub struct City {
     difficulty: Difficulty,
     next_difficulty: Option<Difficulty>,
     is_saving_water: bool,
+    drought_source_reserve: bool,
     water_reuse: bool,
     /// Whether factories have to filter what they emit.
     has_factory_filters: bool,
@@ -1110,6 +1111,7 @@ impl City {
             difficulty: saved.difficulty,
             next_difficulty: crate::difficulty::next(saved.difficulty, saved.next_difficulty)?,
             is_saving_water: saved.is_saving_water,
+            drought_source_reserve: saved.drought_source_reserve,
             water_reuse: saved.water_reuse,
             has_factory_filters: saved.has_factory_filters,
             minimum_wage: saved.minimum_wage,

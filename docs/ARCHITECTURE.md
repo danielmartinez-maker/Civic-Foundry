@@ -99,7 +99,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
-| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
+| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook and arrival bound](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
 | Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
 | What everyone has in the bank and owes it, and what loans cost firms | nobody: `City::banks` adds it up from the accounts of others, and `city/src/economy/banks.rs` follows from `SectorBooks` | [Banks](FIN01_BANKS.md) |
 | What the city spends on renewals by itself each month | `RenewalBudget`; prices and conditions stay with `Services`, and `Treasury` pays | [Budget for renewals](CIV02_RENEWAL_BUDGET.md) |
@@ -163,7 +163,7 @@ The landfill inspector and the close command share the assessment in `city/src/s
 | What | Owner | More |
 | --- | --- | --- |
 | Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs` | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
-| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md) |
+| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md), [drought source reserve](UTL03_DROUGHT_SOURCE_RESERVE.md) |
 | What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
 | Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
 | Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them. `City` has the `SocialTariff` for low incomes | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md), [low incomes](UTL09_SOCIAL_TARIFF.md) |
@@ -355,3 +355,5 @@ route estimates. A disabled/failing feeder is not a qualifying approach;
 a cancelled receiver uses the existing failure/refund path. A policy change
 affects future arrivals only. When all lines are off, the original movement
 and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).
+
+Commissioning holds belong to Buildings, never Property financing; the existing physical opening cache excludes held lots.

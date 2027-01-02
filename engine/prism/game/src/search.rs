@@ -176,6 +176,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
     ("Water and droughts", "city", Some("drought"), "rain dry"),
     ("Water saving", "city", Some("water-saving"), "drought"),
     (
+        "Drought source reserve",
+        "city",
+        Some("drought-source-reserve"),
+        "surface intake water drought",
+    ),
+    (
         "Storms",
         "city",
         Some("storms"),

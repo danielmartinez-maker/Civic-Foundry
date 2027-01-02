@@ -397,6 +397,8 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 
 **Saving water.** `waterSaving` is `true` if everyone has to save water. Another kind of value makes a save invalid. Without the field nobody has to, as in all cities before, and a city like that leaves it out. Droughts are not saved, as they follow from the seed of the map. See [Droughts](RSK01_DROUGHTS.md).
 
+**Drought source reserve.** `droughtSourceReserve` is an optional boolean in format 2. Missing or false means no restriction and is omitted. True withholds floor(one fifth) of each mapped shared source's drought-adjusted yield while the actual climate is dry. Non-booleans are refused. Wells, stored water and last-pass readings use their existing authorities.
+
 **Storm crews.** `stormCrews` has whether crews are `onCall` in storms, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Fallen trees are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `tree:`. Storms are not saved, as they follow from the seed of the map. See [Storms](RSK01_STORMS.md).
 
 **Flood barriers.** `floodBarriers` has whether barriers are put up in floods, as `onCall`, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Flooded streets are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `flood:`. Floods and the water on land are not saved, as they follow from the seed of the map and its ground. See [Floods](RSK01_FLOODS.md).
@@ -519,7 +521,7 @@ Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, resid
 
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
-The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. It persists nothing and makes no reservations.
+The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. The optional Inspector arrival disclosure also reads the current freight route, progress, receiving window and obstruction/junction state on demand. It persists nothing and makes no reservations.
 
 Freight requires a bijection between dispatched orders and vehicles carrying shipments: the order assignment, destination, commodity and quantity must agree; exports must use their named exporter. Each live shipment must have exactly one matching cargo token. Historical delivered or cancelled orders need no truck. A contradictory import is refused instead of silently reconstructing or orphaning cargo. No new fields or save format are required.
 
@@ -1395,3 +1397,5 @@ mean legacy behavior and no timed-connection count. Invalid caps/modes or a
 counter exceeding the aggregate are refused as damaged transit, not silently
 rounded. No new save version or migration; older builds omit the optional
 fields when resaving. Keep a backup before downgrading.
+
+Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
