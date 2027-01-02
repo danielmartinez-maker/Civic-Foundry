@@ -30,7 +30,9 @@ impl City {
 
     /// Where plants get water if it is as dry as that.
     pub(super) fn sources(&self, dryness: f64) -> Sources<'_> {
-        let sources = Sources::of(&self.world, dryness).with_soil(&self.soil);
+        let sources = Sources::of(&self.world, dryness)
+            .with_soil(&self.soil)
+            .with_drought_reserve(self.drought_source_reserve);
         if self.groundwater().has_wells() {
             sources.with_wells(self.groundwater().units())
         } else {
@@ -45,6 +47,15 @@ impl City {
 
     pub(super) fn do_save_water(&mut self, saves: bool) {
         self.is_saving_water = saves;
+    }
+
+    /// Whether mapped surface sources retain a reserve in droughts.
+    pub fn is_reserving_drought_sources(&self) -> bool {
+        self.drought_source_reserve
+    }
+
+    pub(super) fn do_reserve_drought_sources(&mut self, reserve: bool) {
+        self.drought_source_reserve = reserve;
     }
 
     /// The water of now, or how it would be if it were as dry as that.
