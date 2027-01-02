@@ -663,7 +663,7 @@ mod tests {
     fn through_turn_policy_round_trips_and_is_journaled() {
         use crate::network::TurnKind;
 
-        let mut city = City::living().unwrap();
+        let mut city = City::living().ok().expect("living city");
         let through = city
             .network()
             .turns()
