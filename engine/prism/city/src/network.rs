@@ -386,6 +386,48 @@ impl Network {
         }
     }
 
+    /// Restore the separate format-2 through-turn list. Validate every name before applying.
+    pub fn restore_through_bans(&mut self, names: &[String]) -> Result<(), Invalid> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let through: HashMap<String, usize> = self
+            .turns
+            .iter()
+            .enumerate()
+            .filter(|(_, turn)| turn.kind == TurnKind::Through)
+            .map(|(index, turn)| (self.turn_name(turn), index))
+            .collect();
+        let mut chosen = HashSet::new();
+        let mut indices = Vec::with_capacity(names.len());
+        for name in names {
+            let index = *through.get(name).ok_or(Invalid("through turn bans"))?;
+            if self.turns[index].closed_to_private_cars || !chosen.insert(index) {
+                return Err(Invalid("through turn bans"));
+            }
+            indices.push(index);
+        }
+        for index in indices {
+            self.turns[index].closed_to_private_cars = true;
+        }
+        Ok(())
+    }
+
+    /// Only through movements are handled here; left-turn policy remains separate.
+    pub fn set_through_ban(&mut self, turn: usize, banned: bool) -> bool {
+        match self.turns.get_mut(turn) {
+            Some(turn) if turn.kind == TurnKind::Through => {
+                turn.closed_to_private_cars = banned;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn through_bans(&self) -> Vec<String> {
+        self.bans_of_kind(TurnKind::Through)
+    }
+
     /// The game's name for a turn, which saves use.
     pub fn turn_name(&self, turn: &Turn) -> String {
         let junction = self.junction_name(self.carriageways[turn.from].to);
@@ -409,7 +451,14 @@ impl Network {
 
     /// The names of left turns that private cars must not make, in their order.
     pub(crate) fn bans(&self) -> Vec<String> {
-        let banned = self.turns.iter().filter(|turn| turn.closed_to_private_cars);
+        self.bans_of_kind(TurnKind::Left)
+    }
+
+    fn bans_of_kind(&self, kind: TurnKind) -> Vec<String> {
+        let banned = self
+            .turns
+            .iter()
+            .filter(|turn| turn.kind == kind && turn.closed_to_private_cars);
         let mut names: Vec<_> = banned.map(|turn| self.turn_name(turn)).collect();
         names.sort();
         names

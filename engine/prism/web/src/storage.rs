@@ -128,6 +128,24 @@ pub fn keep_bindings(bindings: &prism_game::keys::bindings::Bindings) -> bool {
         .is_some_and(|text| storage.set_item(BINDINGS, &text).is_ok())
 }
 
+/// Autosave history is opt-in and belongs to the browser, not a city.
+const AUTOSAVE_HISTORY: &str = "civic-foundry-autosave-history";
+
+pub fn autosave_history() -> bool {
+    kept(AUTOSAVE_HISTORY).as_deref() == Some("on")
+}
+
+pub fn keep_autosave_history(enabled: bool) -> bool {
+    let Some(storage) = browser() else {
+        return false;
+    };
+    if enabled {
+        storage.set_item(AUTOSAVE_HISTORY, "on").is_ok()
+    } else {
+        storage.remove_item(AUTOSAVE_HISTORY).is_ok()
+    }
+}
+
 /// Reads at most three persistent keys, stopping at the first present value. A read
 /// error must not make a lower priority copy look like the requested quicksave.
 pub fn quicksave_for_backup(choice: &str) -> Result<Option<(&'static str, String)>, JsValue> {

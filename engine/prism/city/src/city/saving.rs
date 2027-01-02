@@ -142,6 +142,7 @@ impl City {
             displacements,
             has_construction_debts: _,
         } = self.property.saved();
+        let through_bans = self.network.through_bans();
         SavedCity {
             seed: self.papers.seed,
             rng_state: self.papers.rng_state,
@@ -180,6 +181,7 @@ impl City {
             },
             roads: self.saved_roads(),
             private_car_left_turn_bans: Some(self.network.bans()),
+            private_car_through_turn_bans: (!through_bans.is_empty()).then_some(through_bans),
             traffic: self.traffic.saved(&self.network),
             intersections: Some(intersections),
             pavement_wear: Some(self.saved_wear()),

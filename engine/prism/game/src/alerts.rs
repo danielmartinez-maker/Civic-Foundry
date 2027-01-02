@@ -384,6 +384,15 @@ pub fn tolls(city: &City) -> String {
             toll(rate * factor(BUSY))
         );
     }
+    let capped = tolls.capped_points();
+    if capped > 0 {
+        let label = if capped == 1 {
+            "1 toll point has".to_owned()
+        } else {
+            format!("{capped} toll points have")
+        };
+        text += &format!(" {label} an individual maximum; ordinary prices are limited there.");
+    }
     text
 }
 

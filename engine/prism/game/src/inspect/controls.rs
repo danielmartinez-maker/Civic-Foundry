@@ -521,6 +521,29 @@ pub fn closure(city: &City, cells: [usize; 2]) -> String {
     )
 }
 
+/// Optional maximum on an existing toll point, independent of the citywide rate.
+pub fn toll_point_cap(city: &City, cell: usize) -> String {
+    if !city.tolls().is_at(cell) {
+        return String::new();
+    }
+    let cap = city.tolls().point_cap(cell);
+    let status = cap.map_or_else(
+        || "Uncapped: ordinary citywide pricing.".to_owned(),
+        |cents| {
+            format!(
+                "Maximum {} per traveler in a car.",
+                crate::alerts::toll(f64::from(cents) / 100.0)
+            )
+        },
+    );
+    let value = cap.map_or_else(String::new, |cents| cents.to_string());
+    let disabled = off(cap.is_none());
+    format!(
+        r#"<section data-testid="toll-point-cap" aria-label="Toll point maximum"><h4>Toll point maximum</h4><p data-testid="toll-point-cap-status" role="status">{status}</p><label for="toll-point-max-cents">Maximum price (cents, 0 = free)</label><input id="toll-point-max-cents" data-testid="toll-point-max-cents" type="number" min="0" max="{}" step="1" value="{value}" placeholder="0–4000"><button type="button" class="action-btn" data-action="apply-toll-point-cap" data-testid="apply-toll-point-cap">Apply maximum</button> <button type="button" class="action-btn" data-action="clear-toll-point-cap" data-testid="clear-toll-point-cap"{disabled}>Remove maximum</button><p>Applied after traffic-adjusted pricing to this point only. No setup fee. Trucks, transit and service vehicles still pass free.</p></section>"#,
+        prism_city::tolls::MAX_POINT_CAP_CENTS
+    )
+}
+
 /// Where private cars can turn left.
 pub fn left_turns(city: &City, cell: usize) -> String {
     let rows = city.left_turns(cell).into_iter().map(|turn| {
@@ -542,6 +565,29 @@ pub fn left_turns(city: &City, cell: usize) -> String {
     }
     format!(
         r#"<section aria-label="Private-car left turns" data-testid="private-car-left-turn-controls"><h4>Private-car left turns</h4><p>Restrictions apply to newly planned car trips. Vehicles already en route and other modes are unchanged.</p>{rows}</section>"#
+    )
+}
+
+/// Where new private-car routes may continue straight.
+pub fn through_turns(city: &City, cell: usize) -> String {
+    let rows: String = city.through_turns(cell).into_iter().map(|turn| {
+        let [from, to] = [turn.from, turn.to].map(|(x, y)| match (x, y) {
+            (..0, _) => "west",
+            (1.., _) => "east",
+            (0, ..0) => "north",
+            (0, 0..) => "south",
+        });
+        let checked = if turn.is_banned { r#" checked="""# } else { "" };
+        format!(
+            r#"<label class="field-row"><input type="checkbox"{checked} data-through-turn-id="{}"> Ban through from {from} to {to}</label>"#,
+            escape(&turn.name)
+        )
+    }).collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    format!(
+        r#"<section aria-label="Private-car through movements" data-testid="private-car-through-turn-controls"><h4>Private-car through movements</h4><p>Restrictions apply to newly planned car trips. Vehicles already en route and other modes are unchanged.</p>{rows}</section>"#
     )
 }
 

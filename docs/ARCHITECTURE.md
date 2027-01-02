@@ -9,7 +9,7 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
-Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md). Automatic backup rotation belongs to `web/src/slots.rs`: two fixed history keys in the same IndexedDB city/metadata transaction, off by default. It copies actual stored bytes and never changes city state or the save schema; see [Save slots](GAM01_SAVE_SLOTS.md).
 
 `City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
 
@@ -125,7 +125,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Road cells, also bridges | `Roads` in `city/src/roads.rs` | [Bridges](BLD06_ROAD_BRIDGES.md) |
-| Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Turn bans](TRN02_TURN_RESTRICTIONS.md) |
+| Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Left and through turn bans](TRN02_TURN_RESTRICTIONS.md) |
 | Stops, signals, roundabouts, and who waits there | `Junctions` in `city/src/junctions.rs` | [Roundabouts](TRN03_ROUNDABOUTS.md), [full streets](TRN08_STREETS.md) |
 | Cars on their way | `Traffic` in `city/src/traffic.rs` | [Route planning](#route-planning) |
 | How exactly traffic is worked out on each street, and why. It follows from people, areas and streets, and is not saved | `Levels` in `city/src/levels.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
@@ -277,12 +277,13 @@ Planned times decide which streets people take. Whether and how they travel depe
 
 ## Road tolls
 
-`Tolls` owns the toll points, one rate for all of them, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
+`Tolls` owns the toll points, one base rate, optional per-point maximums, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
 
 - **Who pays:** every traveler in a private car, each time the car leaves a cell with a point. Trucks, transit and service vehicles pass free.
 - **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind.
 - **With traffic:** players can let points ask half on quiet streets and twice as much on busy ones. See [Tolls that follow traffic](TRN05_BUSY_TOLLS.md).
 - **Where the money goes:** `budget::settle` credits it as "Road toll revenue" with the next month.
+- Individual maximums apply after the directional traffic multiplier to both route-price evaluation and actual private-car collection. The Inspector edits the existing point; zero makes that point free and no maximum preserves ordinary pricing. [Point maximums](TRN05_POINT_CAPS.md).
 - A point goes with its road. Saves have tolls as [an optional field](SAVE_FORMAT.md#road-tolls).
 
 ## Emissions

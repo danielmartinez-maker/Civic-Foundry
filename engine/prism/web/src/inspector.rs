@@ -287,6 +287,8 @@ impl App {
         html += &editors::signals(&self.city, at);
         html += &editors::curb(&self.city, at);
         html += &controls::left_turns(&self.city, at);
+        html += &controls::through_turns(&self.city, at);
+        html += &controls::toll_point_cap(&self.city, at);
         if inspection.kind == "park" {
             html += &park::renewal(&self.city, at);
             let worn = self.city.parks().worn_at(at);
@@ -726,6 +728,63 @@ impl App {
         }
     }
 
+    fn set_toll_point_maximum(&mut self, at: usize, clear: bool) {
+        let cap = if clear {
+            None
+        } else {
+            let Ok(cents) = page::value("#toll-point-max-cents").parse::<u32>() else {
+                self.tell(Err("Enter a whole number of cents from 0 to 4000."));
+                return;
+            };
+            Some(cents)
+        };
+        // No journal entry or undo step for an identical value.
+        if self.city.tolls().is_at(at) && self.city.tolls().point_cap(at) == cap {
+            return;
+        }
+        let result = self
+            .city
+            .set_toll_point_cap(at, cap)
+            .map(|()| {
+                cap.map_or_else(
+                    || "Toll point maximum removed.".to_owned(),
+                    |cents| {
+                        format!(
+                            "Maximum toll {} applied.",
+                            prism_game::alerts::toll(f64::from(cents) / 100.0)
+                        )
+                    },
+                )
+            })
+            .map_err(|reason| {
+                match reason {
+                    prism_city::tolls::TollCapRefusal::NoPoint => {
+                        "There is no toll point here anymore."
+                    }
+                    prism_city::tolls::TollCapRefusal::AboveMaximum => {
+                        "Enter a whole number of cents from 0 to 4000."
+                    }
+                }
+                .to_owned()
+            });
+        if result.is_ok() {
+            self.after_edit(result, &["#toll-point-max-cents"]);
+        } else {
+            self.tell(result);
+        }
+    }
+
+    fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
+        match name {
+            "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
+            "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
+            "relocate-utility-corridor" => self.relocate_corridor(at, button),
+            "treat-soil" => self.treat_soil(at, button),
+            _ => return false,
+        }
+        true
+    }
+
     /// Whether a click in the Inspector was for something that is done here.
     pub fn inspector_click(&mut self, button: &Element) {
         let Some(at) = self.selected_index() else {
@@ -733,11 +792,10 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name == "relocate-utility-corridor" {
-            self.relocate_corridor(at, button);
-        } else if name == "treat-soil" {
-            self.treat_soil(at, button);
-        } else if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
+        if self.infrastructure_inspector_click(at, &name, button) {
+            return;
+        }
+        if name == "reserve-utility-corridor" || name == "release-utility-corridor" {
             let Some(expected) = button.get_attribute("data-parcel") else {
                 return;
             };
@@ -1284,7 +1342,9 @@ impl App {
             let key = page::value_of(control);
             self.follow(&key);
         } else if let Some(name) = control.get_attribute("data-turn-id") {
-            self.set_turn(at, &name, control);
+            self.set_turn(at, &name, control, false);
+        } else if let Some(name) = control.get_attribute("data-through-turn-id") {
+            self.set_turn(at, &name, control, true);
         } else if let Some(districts) = page::closest::<Element>(control, DISTRICTS) {
             self.show_districts(&districts);
         } else if let Some(form) = page::closest::<Element>(control, "form")
@@ -1298,19 +1358,38 @@ impl App {
         }
     }
 
-    fn set_turn(&mut self, at: usize, name: &str, control: &Element) {
-        let turns = self.city.left_turns(at);
+    fn set_turn(&mut self, at: usize, name: &str, control: &Element, through: bool) {
+        let (turns, description, attribute) = if through {
+            (
+                self.city.through_turns(at),
+                "Through movement",
+                "data-through-turn-id",
+            )
+        } else {
+            (self.city.left_turns(at), "Left turn", "data-turn-id")
+        };
         let turn = turns.iter().find(|it| it.name == name);
         let is_banned = page::is_checked(control);
-        let is_done = turn.is_some_and(|it| self.city.set_turn_ban(it.turn, is_banned));
+        let is_done = turn.is_some_and(|it| {
+            if through {
+                self.city.set_through_turn_ban(it.turn, is_banned).is_some()
+            } else {
+                self.city.set_turn_ban(it.turn, is_banned)
+            }
+        });
         let result = match (is_done, is_banned) {
-            (false, _) => Err("Choose an existing left turn at this junction.".to_owned()),
-            (true, true) => Ok("Left turn restricted.".to_owned()),
-            (true, false) => Ok("Left turn restored.".to_owned()),
+            (false, _) => Err(if through {
+                "Choose an existing through movement at this junction."
+            } else {
+                "Choose an existing left turn at this junction."
+            }
+            .to_owned()),
+            (true, true) => Ok(format!("{description} restricted.")),
+            (true, false) => Ok(format!("{description} restored.")),
         };
         self.after_edit(result, &[]);
-        for input in page::all::<HtmlElement>("input[data-turn-id]") {
-            if input.get_attribute("data-turn-id").as_deref() == Some(name) {
+        for input in page::all::<HtmlElement>(&format!("input[{attribute}]")) {
+            if input.get_attribute(attribute).as_deref() == Some(name) {
                 page::focus_on(&input);
             }
         }

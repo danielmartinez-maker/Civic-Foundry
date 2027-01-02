@@ -318,7 +318,7 @@ Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or 
 
 The menu of a running city can also start a new one. See [A new city from the menu](docs/UX07_NEW_CITY.md).
 
-The menu keeps up to five cities and an autosave that is made every five minutes of play. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
+The menu keeps up to five cities and an autosave that is made every five minutes of play. An opt-in history keeps the two previous automatic snapshots for recovery or download. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Clear map colors
 
@@ -466,3 +466,5 @@ policy](docs/MOB10_INTEGRATED_FARES.md).
 In Transit, choose a receiving metro line and apply a **Timed metro connection**
 limit to keep its doors open for a real in-flight transfer when spare seats and
 the limited extra wait allow. See [Timed metro connections](docs/MOB06_TIMED_METRO_CONNECTIONS.md).
+
+Inspect a road to restrict directional straight private-car movements as well as left turns. Restrictions affect new routes only; [turn policy](docs/TRN02_TURN_RESTRICTIONS.md).
