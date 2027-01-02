@@ -57,6 +57,8 @@ pub struct SavedLotBuilding {
     pub status: LotBuildingStatus,
     pub construction_started_tick: u64,
     pub completion_tick: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub commissioning_required: bool,
     #[serde(flatten)]
     pub terms: ProjectTerms,
 }
@@ -269,4 +271,8 @@ pub enum RenovationScope {
     Light,
     Major,
     Gut,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

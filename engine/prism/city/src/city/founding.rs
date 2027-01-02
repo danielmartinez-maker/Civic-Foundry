@@ -270,6 +270,7 @@ impl City {
                 status: LotBuildingStatus::Occupied,
                 construction_started_tick: 0,
                 completion_tick: 0,
+                commissioning_required: false,
                 terms: ProjectTerms::default(),
             };
             self.buildings.put(lot.cell, building);

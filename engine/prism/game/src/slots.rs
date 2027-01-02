@@ -9,6 +9,9 @@ use crate::panels::rows::money;
 pub const SLOTS: [&str; 5] = ["1", "2", "3", "4", "5"];
 /// The game itself saves here.
 pub const AUTOSAVE: &str = "autosave";
+/// Fixed keys: newest previous autosave first, then the oldest retained one.
+pub const PREVIOUS: [&str; 2] = ["autosave-previous-1", "autosave-previous-2"];
+pub const HISTORY: &str = "autosave-history";
 
 /// What a slot tells about its city without opening it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +79,8 @@ pub struct Kept {
 pub enum Question {
     Replace,
     Empty,
+    Restore,
+    ClearHistory,
 }
 
 /// What a button of a slot does.
@@ -86,6 +91,8 @@ pub enum Deed {
     /// Makes a file of it.
     Download,
     Empty,
+    ToggleHistory,
+    ClearHistory,
     /// Shows the question first.
     Ask(Question),
     /// Takes the question away.
@@ -97,7 +104,34 @@ fn find<'a>(kept: &'a [Kept], slot: &str) -> Option<&'a Kept> {
 }
 
 /// What a click on a button does. `None` for buttons and slots that do not exist.
-pub fn deed(kept: &[Kept], slot: &str, button: &str) -> Option<Deed> {
+pub fn deed(
+    kept: &[Kept],
+    slot: &str,
+    button: &str,
+    asked: Option<(&str, Question)>,
+) -> Option<Deed> {
+    if slot == HISTORY {
+        let has_history = PREVIOUS.iter().any(|it| find(kept, it).is_some());
+        return match button {
+            "toggle" => Some(Deed::ToggleHistory),
+            "clear" if has_history => Some(Deed::Ask(Question::ClearHistory)),
+            "confirm-clear" if has_history && asked == Some((slot, Question::ClearHistory)) => {
+                Some(Deed::ClearHistory)
+            }
+            "keep" if asked == Some((slot, Question::ClearHistory)) => Some(Deed::Keep),
+            _ => None,
+        };
+    }
+    if PREVIOUS.contains(&slot) {
+        let is_full = find(kept, slot).is_some();
+        return match button {
+            "load" if is_full => Some(Deed::Ask(Question::Restore)),
+            "restore" if is_full && asked == Some((slot, Question::Restore)) => Some(Deed::Load),
+            "download" if is_full => Some(Deed::Download),
+            "keep" if asked == Some((slot, Question::Restore)) => Some(Deed::Keep),
+            _ => None,
+        };
+    }
     let is_own = SLOTS.contains(&slot);
     if !is_own && slot != AUTOSAVE {
         return None;
@@ -116,19 +150,44 @@ pub fn deed(kept: &[Kept], slot: &str, button: &str) -> Option<Deed> {
 }
 
 /// All slots, and the question for one of them.
-pub fn html(kept: &[Kept], asked: Option<(&str, Question)>) -> String {
+pub fn html(kept: &[Kept], asked: Option<(&str, Question)>, history: bool) -> String {
     let slots = SLOTS.iter().chain([&AUTOSAVE]);
     let rows = slots.map(|&slot| {
         let question = asked.filter(|it| it.0 == slot).map(|it| it.1);
         row(slot, find(kept, slot), question)
     });
-    rows.collect()
+    let mut html: String = rows.collect();
+    let pressed = if history { "true" } else { "false" };
+    let count = PREVIOUS
+        .iter()
+        .filter(|it| find(kept, it).is_some())
+        .count();
+    let controls = if asked == Some((HISTORY, Question::ClearHistory)) {
+        format!(
+            r#"<em>Delete both previous autosaves? The current autosave stays.</em><button type="button" data-slot="{HISTORY}" data-slot-do="confirm-clear">Delete previous autosaves</button><button type="button" data-slot="{HISTORY}" data-slot-do="keep">Keep previous autosaves</button>"#
+        )
+    } else {
+        let disabled = if count == 0 { " disabled" } else { "" };
+        format!(
+            r#"<button type="button" data-slot="{HISTORY}" data-slot-do="toggle" aria-pressed="{pressed}">Keep two previous autosaves</button><button type="button" data-slot="{HISTORY}" data-slot-do="clear"{disabled}>Clear previous autosaves</button>"#
+        )
+    };
+    html.push_str(&format!(r#"<li><strong>Previous autosaves ({count}/2)</strong><span>Optional. Uses extra browser storage and keeps the last two overwritten autosaves, even from other cities. Turning it off stops rotation; existing copies stay.</span><div>{controls}</div></li>"#));
+    for &slot in &PREVIOUS {
+        if let Some(saved) = find(kept, slot) {
+            let question = asked.filter(|it| it.0 == slot).map(|it| it.1);
+            html.push_str(&row(slot, Some(saved), question));
+        }
+    }
+    html
 }
 
 /// How messages call a slot.
 pub fn name(slot: &str) -> String {
     if slot == AUTOSAVE {
         "Autosave".to_owned()
+    } else if let Some(index) = PREVIOUS.iter().position(|it| *it == slot) {
+        format!("Previous autosave {}", index + 1)
     } else {
         format!("Slot {slot}")
     }
@@ -136,7 +195,7 @@ pub fn name(slot: &str) -> String {
 
 fn row(slot: &str, kept: Option<&Kept>, question: Option<Question>) -> String {
     let name = name(slot);
-    let is_own = slot != AUTOSAVE;
+    let is_own = SLOTS.contains(&slot);
     let (what, when) = match kept {
         None if is_own => ("Empty".to_owned(), ""),
         None => ("No autosave yet".to_owned(), ""),
@@ -161,6 +220,12 @@ fn row(slot: &str, kept: Option<&Kept>, question: Option<Question>) -> String {
                 + &button("remove", "Delete")
                 + &button("keep", "Keep it")
         }
+        (Some(Question::Restore), _) => {
+            "<em>Open this previous autosave? Unsaved progress will be lost.</em>".to_owned()
+                + &button("restore", "Open it")
+                + &button("keep", "Keep playing")
+        }
+        (Some(Question::ClearHistory), _) => String::new(),
         (None, None) if is_own => button("save", "Save here"),
         (None, None) => String::new(),
         (None, Some(_)) if is_own => {
@@ -238,7 +303,7 @@ mod tests {
     #[test]
     fn a_city_is_only_lost_after_a_question() {
         let list = [kept("2"), kept(AUTOSAVE)];
-        let click = |slot, button| deed(&list, slot, button);
+        let click = |slot, button| deed(&list, slot, button, None);
         assert_eq!(click("1", "save"), Some(Deed::Save));
         assert_eq!(click("2", "save"), Some(Deed::Ask(Question::Replace)));
         assert_eq!(click("2", "replace"), Some(Deed::Save));
@@ -261,11 +326,90 @@ mod tests {
     }
 
     #[test]
+    fn previous_autosaves_cannot_be_overwritten_or_opened_without_confirmation() {
+        let list = [kept(AUTOSAVE), kept(PREVIOUS[0]), kept("1")];
+        let previous = PREVIOUS[0];
+        assert_eq!(
+            deed(&list, previous, "load", None),
+            Some(Deed::Ask(Question::Restore))
+        );
+        assert_eq!(deed(&list, previous, "restore", None), None);
+        assert_eq!(
+            deed(
+                &list,
+                previous,
+                "restore",
+                Some((previous, Question::Restore))
+            ),
+            Some(Deed::Load)
+        );
+        assert_eq!(
+            deed(
+                &list,
+                previous,
+                "restore",
+                Some((PREVIOUS[1], Question::Restore))
+            ),
+            None
+        );
+        assert_eq!(
+            deed(&list, previous, "download", None),
+            Some(Deed::Download)
+        );
+        for action in ["save", "replace", "remove", "empty"] {
+            assert_eq!(deed(&list, previous, action, None), None);
+        }
+        assert_eq!(deed(&list, PREVIOUS[1], "load", None), None);
+        assert_eq!(deed(&list, "autosave-previous-3", "load", None), None);
+        assert_eq!(
+            deed(&list, HISTORY, "clear", None),
+            Some(Deed::Ask(Question::ClearHistory))
+        );
+        assert_eq!(deed(&list, HISTORY, "confirm-clear", None), None);
+        assert_eq!(
+            deed(
+                &list,
+                HISTORY,
+                "confirm-clear",
+                Some((HISTORY, Question::ClearHistory))
+            ),
+            Some(Deed::ClearHistory)
+        );
+        assert_eq!(deed(&[], HISTORY, "clear", None), None);
+        assert_eq!(
+            deed(&list, HISTORY, "toggle", None),
+            Some(Deed::ToggleHistory)
+        );
+    }
+
+    #[test]
+    fn history_display_keeps_existing_slots_and_reports_its_bounded_count() {
+        let list = [
+            kept(AUTOSAVE),
+            kept(PREVIOUS[0]),
+            kept(PREVIOUS[1]),
+            kept("1"),
+        ];
+        let view = html(&list, None, true);
+        assert!(view.contains("Previous autosaves (2/2)"));
+        assert!(view.contains("Previous autosave 1"));
+        assert!(view.contains("Previous autosave 2"));
+        assert!(view.contains(r#"aria-pressed="true">Keep two previous autosaves"#));
+        assert_eq!(view.matches("data-slot-row").count(), 8);
+        let confirm = html(&list, Some((PREVIOUS[1], Question::Restore)), true);
+        assert!(confirm.contains("Open this previous autosave?"));
+        assert!(confirm.contains(r#"data-slot="autosave-previous-2" data-slot-do="restore""#));
+        let clear = html(&list, Some((HISTORY, Question::ClearHistory)), false);
+        assert!(clear.contains("Delete both previous autosaves?"));
+        assert!(clear.contains("The current autosave stays."));
+    }
+
+    #[test]
     fn the_menu_shows_what_is_in_each_slot() {
         let mut damaged = kept("3");
         damaged.about = None;
         let list = [kept("2"), damaged];
-        let page = html(&list, None);
+        let page = html(&list, None, false);
         assert_eq!(page.matches("data-slot-row").count(), 6);
         assert!(
             page.contains("1,200 citizens · -$243,164 · tick 2,692"),
@@ -278,7 +422,7 @@ mod tests {
         assert_eq!(page.matches(">Download<").count(), 2);
         assert!(!page.contains("Replace"));
 
-        let page = html(&list, Some(("2", Question::Replace)));
+        let page = html(&list, Some(("2", Question::Replace)), false);
         assert!(page.contains("Replace this city?"));
         assert!(page.contains(r#"data-slot="2" data-slot-do="replace""#));
         assert_eq!(page.matches(">Load<").count(), 1);

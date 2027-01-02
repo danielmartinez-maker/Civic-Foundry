@@ -97,7 +97,7 @@ use crate::stadium::NoSuchPrice;
 use crate::subsidies::{MovingHelp, Support as Subsidy};
 use crate::tariffs::{NoSuchShare, SocialTariff};
 use crate::taxes::TaxRefusal;
-use crate::tolls::{InvalidTollRate, TollRefusal};
+use crate::tolls::{InvalidTollRate, TollCapRefusal, TollRefusal};
 use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
 use crate::utilities::UtilityKind;
@@ -305,6 +305,7 @@ edits! {
     HelpWithRepairs help_with_repairs do_help_with_repairs(helps: bool) -> ();
     PlanCultureMonth plan_culture_month do_plan_culture_month(month: Option<CultureMonth>) -> Result<(), MonthHasBegun>;
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
+    SetSiteCommissioning set_site_commissioning do_set_site_commissioning(cell: usize, identity: u64, required: bool) -> Result<(), String>;
     SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
     PlantStreetTrees plant_street_trees do_plant_street_trees(are_planted: bool) -> ();
@@ -379,6 +380,7 @@ edits! {
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
     LetTollsFollowTraffic let_tolls_follow_traffic do_let_tolls_follow_traffic(follows: bool) -> ();
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
+    SetTollPointCap set_toll_point_cap do_set_toll_point_cap(cell: usize, max_cents: Option<u32>) -> Result<(), TollCapRefusal>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;

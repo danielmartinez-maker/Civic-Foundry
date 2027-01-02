@@ -52,6 +52,10 @@ when anything changes that those cities reach. If that was not the intention, it
 was, record them again and explain it in the pull request. [Prism in Rust](PRISM_RUST.md#tests)
 says how to record them and how to see what differs.
 
+A replay failure names the first differing checkpoint and tick in each city, followed by the changed outputs in file order: save, panels, cells (Inspector), overlays and picture. It also reports missing or extra checkpoints. The raw recorded and actual rows remain below the explanation. A change confined to cells directs investigation to Inspector text, while a changed save calls for checking city state. These categories locate the evidence, and do not establish the cause.
+
+Run `cargo test -p prism-game --test played replay_diagnostics` from `engine/prism` to check these reports. To investigate a full replay failure, set `PRISM_TEXTS=<folder>` when running `cargo test -p prism-game --test played cities_have_the_futures`. Compare the named output in that city's tick folder with a run from the recorded revision.
+
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.
 
@@ -230,3 +234,5 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 **Municipal soil treatment (ENV-04).** From `engine/prism`, run `cargo test -p prism-city --lib municipal_soil_treatment`. The portable housing smoke runs `rust_soil_treatment_smoke.py` at both viewport sizes with actual Inspector quote, treatment, protected land, keyboard undo/redo, save reload and contrast checks.
 
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
+
+BLD-05 commissioning: run the city commissioning tests and `tests/smoke/rust_construction_openings_smoke.py` at the two standard viewports.
