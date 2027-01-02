@@ -711,6 +711,9 @@ mod regional_shed_tests {
         assert_eq!(report.gateway, gate);
         assert!(city.commuting_shed(usize::MAX).is_none());
         assert_eq!(report, city.commuting_shed(gate).expect("repeat sample"));
-        assert_eq!(before, serde_json::to_vec(&city.saved()).expect("same save"));
+        assert_eq!(
+            before,
+            serde_json::to_vec(&city.saved()).expect("same save")
+        );
     }
 }
