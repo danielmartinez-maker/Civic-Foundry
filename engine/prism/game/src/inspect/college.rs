@@ -160,6 +160,14 @@ pub fn research(city: &City, cell: usize) -> String {
         return String::new();
     }
     let research = city.research();
+    let private = research.private_contract().map_or_else(String::new, |record| {
+        format!(
+            "<p>Last private research contract: {} staffed workers, {} paid by the firm (tick {}).</p>",
+            record.staff,
+            short_dollars(record.fee_cents as f64 / 100.0),
+            record.tick
+        )
+    });
     let efforts = EFFORTS.map(|effort| {
         let label = match effort {
             Effort::None => "None".to_owned(),
@@ -173,7 +181,7 @@ pub fn research(city: &City, cell: usize) -> String {
         option(name(effort), &label, effort == research.effort())
     });
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="research" aria-labelledby="research-heading"><h4 id="research-heading" tabindex="-1">Research</h4><p id="research-detail">Factories make {} more now, thanks to research. It takes years until all of an effort shows, and years until it is forgotten.</p><label class="field-row"><span>Effort</span><select data-testid="research-effort">{}</select></label><button type="button" class="plate-btn" data-testid="research-fund" aria-describedby="research-detail">Set research</button></section>"#,
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="research" aria-labelledby="research-heading"><h4 id="research-heading" tabindex="-1">Research</h4><p id="research-detail">Factories make {} more now, thanks to research. It takes years until all of an effort shows, and years until it is forgotten.</p>{private}<label class="field-row"><span>Effort</span><select data-testid="research-effort">{}</select></label><button type="button" class="plate-btn" data-testid="research-fund" aria-describedby="research-detail">Set research</button></section>"#,
         gain(research.knowledge()),
         efforts.concat()
     )
