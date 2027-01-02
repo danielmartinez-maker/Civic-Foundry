@@ -107,6 +107,7 @@ fn kept(name: &str) -> Option<String> {
 
 /// Keyboard preferences belong to this browser profile, never a saved city.
 const BINDINGS: &str = "civic-foundry-keybindings-v1";
+const BINDING_LANGUAGE: &str = "civic-foundry-binding-language";
 
 pub fn bindings() -> prism_game::keys::bindings::Bindings {
     kept(BINDINGS)
@@ -126,6 +127,24 @@ pub fn keep_bindings(bindings: &prism_game::keys::bindings::Bindings) -> bool {
     serde_json::to_string(bindings.choices())
         .ok()
         .is_some_and(|text| storage.set_item(BINDINGS, &text).is_ok())
+}
+
+/// Autosave history is opt-in and belongs to the browser, not a city.
+const AUTOSAVE_HISTORY: &str = "civic-foundry-autosave-history";
+
+pub fn autosave_history() -> bool {
+    kept(AUTOSAVE_HISTORY).as_deref() == Some("on")
+}
+
+pub fn keep_autosave_history(enabled: bool) -> bool {
+    let Some(storage) = browser() else {
+        return false;
+    };
+    if enabled {
+        storage.set_item(AUTOSAVE_HISTORY, "on").is_ok()
+    } else {
+        storage.remove_item(AUTOSAVE_HISTORY).is_ok()
+    }
 }
 
 /// Reads at most three persistent keys, stopping at the first present value. A read
@@ -176,6 +195,14 @@ pub fn keep_colors(colors: Colors) {
             Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
     }
+}
+
+pub fn binding_language() -> crate::tutorial_language::Language {
+    crate::tutorial_language::Language::from_id(kept(BINDING_LANGUAGE).as_deref().unwrap_or(""))
+}
+
+pub fn keep_binding_language(language: crate::tutorial_language::Language) {
+    keep_choice(BINDING_LANGUAGE, language.id());
 }
 
 pub fn tutorial_language() -> crate::tutorial_language::Language {
