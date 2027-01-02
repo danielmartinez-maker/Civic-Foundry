@@ -364,7 +364,7 @@ mod tests {
         let load = |months: &[Month]| Months::load(months.to_vec(), 200);
         assert_eq!(
             load(std::slice::from_ref(&month)).unwrap().all(),
-            [month.clone()]
+            std::slice::from_ref(&month)
         );
         let next = Month {
             tick: 150,
