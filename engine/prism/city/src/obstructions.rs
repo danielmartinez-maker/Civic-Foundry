@@ -1193,6 +1193,40 @@ mod tests {
     }
 
     #[test]
+    fn network_incident_report_counts_all_links_but_bounds_ranked_rows() {
+        let network = Network::build(&Roads::from_cells(vec![Some(RoadKind::Local); 25]), 5);
+        let mut incidents = Obstructions::default();
+        for (index, way) in (0..network.carriageways().len())
+            .step_by(2)
+            .take(12)
+            .enumerate()
+        {
+            incidents.insert(Obstruction {
+                id: format!("test:{index}"),
+                kind: ObstructionKind::Breakdown,
+                segment_id: network.segment_name(way),
+                lane_ids: Vec::new(),
+                start_tick: 0,
+                end_tick: 10,
+                capacity_multiplier: 0.5,
+                traversal_penalty_ticks: index as f64,
+                required_response: NeededHelp::None,
+            });
+        }
+        let report = incidents.network_report(&network, 1);
+        assert_eq!(report.active_records, 12);
+        assert_eq!(report.by_kind, [0, 12, 0, 0]);
+        assert_eq!(report.affected_links, 12);
+        assert_eq!(report.worst.len(), 8);
+        assert_eq!(report.worst[0].delay(), 11.0);
+        let actual = incidents.effects(&network, 1);
+        for row in report.worst {
+            let way = network.segment_way(&row.segment_id).unwrap();
+            assert_eq!(row.effects, [actual[way], actual[network.opposite(way)]]);
+        }
+    }
+
+    #[test]
     fn sparse_closure_preview_agrees_with_dense_effects() {
         let network = block();
         let mut obstructions = Obstructions::default();
