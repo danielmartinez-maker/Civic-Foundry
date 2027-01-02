@@ -264,6 +264,7 @@ impl City {
             promise: self.promise,
             family_doctors: self.features.family_doctors.saved(),
             community: self.features.community.saved(),
+            community_area: self.features.community.area(),
             step_free: self.features.step_free.saved(),
             groundwater: self.features.groundwater.saved(),
             deadlines: self.features.deadlines.saved(),
