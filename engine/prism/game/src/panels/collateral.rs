@@ -4,7 +4,7 @@ use prism_city::property::mortgages::collateral::{Exposure, Portfolio};
 use super::rows::{Row, rows_html};
 
 /// Exact cents; no conversion through floating point for portfolio totals.
-fn cash(cents: i128) -> String {
+pub(super) fn cash(cents: i128) -> String {
     let dollars = (cents / 100).to_string();
     let mut amount = String::from("$");
     for (i, digit) in dollars.bytes().enumerate() {

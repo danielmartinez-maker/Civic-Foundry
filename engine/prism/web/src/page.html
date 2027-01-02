@@ -1195,6 +1195,12 @@
             <p class="legend">Compare what borrowers owe with what their homes would be worth. Exploring a price change does not change the city.</p>
             <div data-testid="mortgage-stress-results"></div>
           </section>
+          <section class="economy-summary" aria-labelledby="mortgage-runoff-heading">
+            <h3 id="mortgage-runoff-heading">Contractual mortgage runoff</h3>
+            <p class="legend">Sample the next twelve contractual monthly installments from today's outstanding loans. No changes to the city.</p>
+            <button type="button" class="action-btn" data-action="sample-mortgage-runoff" data-testid="sample-mortgage-runoff" aria-controls="mortgage-runoff-result">Sample mortgage runoff</button>
+            <div id="mortgage-runoff-result" data-mortgage-runoff-result data-testid="mortgage-runoff-result" aria-live="polite">No snapshot sampled yet.</div>
+          </section>
           <div data-policy-host></div>
         </div>
       </section>

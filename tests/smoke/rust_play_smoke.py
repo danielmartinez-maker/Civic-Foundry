@@ -17,6 +17,7 @@ from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
+from rust_mortgage_runoff_smoke import check as check_mortgage_runoff
 from rust_household_kind_history_smoke import check as check_household_kind_history
 from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_through_turn_smoke import check as check_through_turn
@@ -4118,6 +4119,7 @@ def main() -> None:
         check_planning_ruler(*size)
         check_cluster_history(*size)
         check_business_network(*size)
+        check_mortgage_runoff(*size)
         check_household_kind_history(*size)
         check_freight_expansion(*size)
         check_freight_household_gamepad(*size)
