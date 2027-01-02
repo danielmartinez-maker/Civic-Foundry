@@ -282,6 +282,7 @@ impl City {
             justice: self.justice.saved(),
             long_illness: (self.long_illness).saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
+            custom_challenge: self.goals.custom_challenge(),
             grants: self.grants.saved(),
             petitions: self.petitions.saved(),
             protests: self.protests.saved(),

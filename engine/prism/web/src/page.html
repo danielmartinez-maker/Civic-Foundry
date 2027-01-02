@@ -290,6 +290,27 @@
           <div data-service-reach-audit data-testid="service-reach-audit" aria-live="polite">No snapshot sampled yet.</div>
         </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
+        <section class="economy-summary" aria-label="Custom challenge" data-testid="custom-challenge">
+          <h3>Custom challenge</h3>
+          <p>Author one personal city challenge. No rewards or changes to ordinary goals. Reviews begin after the next new monthly settlement.</p>
+          <label for="custom-challenge-metric">Measure</label>
+          <select id="custom-challenge-metric">
+            <option value="residents">Residents (up to 1,000,000)</option>
+            <option value="recurring-balance">Monthly recurring balance in dollars (up to 10,000,000)</option>
+          </select>
+          <label for="custom-challenge-target">Positive whole-number target</label>
+          <input id="custom-challenge-target" type="number" min="1" max="10000000" step="1" value="250">
+          <label for="custom-challenge-months">Monthly reviews allowed</label>
+          <select id="custom-challenge-months">
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+            <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+            <option value="10">10</option><option value="11">11</option><option value="12">12</option>
+          </select>
+          <button type="button" data-action="start-custom-challenge">Start challenge</button>
+          <button type="button" data-action="clear-custom-challenge" disabled>Clear challenge</button>
+          <p data-custom-challenge-status role="status" aria-live="polite">No custom challenge.</p>
+        </section>
         <section class="economy-summary" aria-label="Mods"><h3>Mods</h3><div data-mods data-testid="mods"></div><input id="mod-file" type="file" accept=".json,application/json" aria-label="File of a mod" hidden></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
           <div data-grant-application>

@@ -58,7 +58,7 @@ use crate::bonds::{
 };
 use crate::breakdowns::CareRefusal;
 use crate::definitions::ModError;
-use crate::goals::{Goal, Reward, RewardRefusal};
+use crate::goals::{ChallengeMetric, ChallengeRefusal, Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
 use crate::chronicle::{Note, NoteRefusal};
@@ -258,6 +258,8 @@ edits! {
     CommissionClinicalStudy commission_clinical_study do_commission_clinical_study(cell: usize, cases: u64) -> Result<ClinicalQuote, ClinicalRefusal>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
+    StartCustomChallenge start_custom_challenge do_start_custom_challenge(metric: ChallengeMetric, target: u32, months: u32) -> Result<(), ChallengeRefusal>;
+    ClearCustomChallenge clear_custom_challenge do_clear_custom_challenge() -> Result<(), ChallengeRefusal>;
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
     SetSeasonalPricing set_seasonal_pricing do_set_seasonal_pricing(enabled: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();

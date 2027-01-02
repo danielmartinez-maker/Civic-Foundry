@@ -1,7 +1,10 @@
 //! What a city says of its goals.
 
 use super::City;
-use crate::goals::{Goal, Goals, LEAST_RESIDENTS, Measures, Reward, RewardRefusal, reward_money};
+use crate::goals::{
+    ChallengeMetric, ChallengeRefusal, CharterStatus, Goal, Goals, LEAST_RESIDENTS, Measures,
+    Reward, RewardRefusal, reward_money,
+};
 use crate::zones::ZoneKind;
 
 impl City {
@@ -96,6 +99,32 @@ impl City {
         }
     }
 
+    pub(super) fn do_start_custom_challenge(
+        &mut self,
+        metric: ChallengeMetric,
+        target: u32,
+        months: u32,
+    ) -> Result<(), ChallengeRefusal> {
+        self.goals
+            .start_custom_challenge(metric, target, months, self.tick)
+    }
+
+    pub(super) fn do_clear_custom_challenge(&mut self) -> Result<(), ChallengeRefusal> {
+        self.goals.clear_custom_challenge()
+    }
+
+    pub fn custom_challenge_status(&self) -> Option<CharterStatus> {
+        self.goals.custom_challenge_status(self.tick)
+    }
+
+    pub fn custom_challenge_value(&self) -> Option<f64> {
+        let challenge = self.goals.custom_challenge()?;
+        Some(match challenge.metric {
+            ChallengeMetric::Residents => self.population(),
+            ChallengeMetric::RecurringBalance => self.conditions.settlement.net_recurring_balance,
+        })
+    }
+
     pub(super) fn review_goals(&mut self, tick: u64) {
         // Nothing else counts in small places, and asking everyone takes time.
         let measures = if self.population() < LEAST_RESIDENTS {
@@ -107,6 +136,11 @@ impl City {
             self.goal_measures()
         };
         self.goals.review(tick, &measures);
+        self.goals.review_custom_challenge(
+            tick,
+            measures.residents,
+            self.conditions.settlement.net_recurring_balance,
+        );
     }
 }
 

@@ -166,6 +166,7 @@ impl App {
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        self.show_custom_challenge();
         page::write_html("[data-mods]", &mods::html(&self.city));
         self.show_locks();
         self.show_carbon();
@@ -722,6 +723,8 @@ impl App {
             "vote-on-bonds" => self.vote_on_bonds(),
             "apply-for-grant" => self.apply_for_grant(),
             "accept-grant" => self.accept_grant(),
+            "start-custom-challenge" => self.start_custom_challenge(),
+            "clear-custom-challenge" => self.clear_custom_challenge(),
             "reward-money" => self.take_reward(Reward::Money),
             "reward-tools" => self.take_reward(Reward::Tools),
             "grow-in-steps" => self.grow_step_by_step(true),

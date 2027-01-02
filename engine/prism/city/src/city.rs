@@ -292,7 +292,7 @@ pub mod utility_corridors;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
 mod water_reuse_tests;
-pub(crate) use tick::TICKS_PER_MONTH;
+pub(crate) use tick::{EARLY_MONTH, TICKS_PER_MONTH};
 pub mod transit;
 mod travel;
 mod utility_board;
@@ -905,7 +905,8 @@ impl City {
         let pensions = Pensions::load(saved.pensions)?;
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
-        let goals = Goals::load(saved.goals, saved.land.tick)?;
+        let mut goals = Goals::load(saved.goals, saved.land.tick)?;
+        goals.load_custom_challenge(saved.custom_challenge, saved.land.tick)?;
         if goals.market_street_won_at.is_some()
             && saved.land.mirror.world.snapshot().scenario_id.as_deref()
                 != Some(crate::goals::MARKET_STREET_ID)

@@ -433,6 +433,11 @@ impl App {
         } else if self.panel.as_deref() == Some("housing") {
             // Crew bookings can release on this tick, or a paused edit can cancel one.
             self.refresh_crew_dispatch();
+        } else if self.panel.as_deref() == Some("city")
+            && self.city.goals().custom_challenge().is_some()
+        {
+            // The authored challenge's review can land between full City panel refreshes.
+            self.refresh_custom_challenge_status();
         }
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
