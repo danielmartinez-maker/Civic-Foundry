@@ -143,3 +143,72 @@ impl Economy {
         })
     }
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WarehouseShelfQuote {
+    pub firm_id: String,
+    pub commodity: Commodity,
+    pub before: f64,
+    pub after: f64,
+    pub cost: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WarehouseShelfRefusal {
+    NotAvailable,
+    Capacity,
+    Changed,
+    InsufficientFunds,
+}
+
+impl Economy {
+    /// Expand only the existing, prepared input shelf of an operating warehouse.
+    pub fn warehouse_shelf_quote(
+        &self,
+        cell: usize,
+    ) -> Result<WarehouseShelfQuote, WarehouseShelfRefusal> {
+        let firm = self
+            .firm_at(cell)
+            .filter(|firm| is_warehouse(firm))
+            .ok_or(WarehouseShelfRefusal::NotAvailable)?;
+        let trade = firm.trade();
+        let commodity = trade.consumes.commodity;
+        let stock = firm.stocks.0[commodity as usize]
+            .filter(|stock| stock.target_stock > 0.0 && stock.storage_capacity > 0.0)
+            .ok_or(WarehouseShelfRefusal::NotAvailable)?;
+        let before = stock.storage_capacity;
+        let after = before + trade.storage * 0.25;
+        if !after.is_finite() || after <= before || after > trade.storage * 2.0 {
+            return Err(WarehouseShelfRefusal::Capacity);
+        }
+        Ok(WarehouseShelfQuote {
+            firm_id: firm.number.to_string(),
+            commodity,
+            before,
+            after,
+            cost: 500.0,
+        })
+    }
+
+    pub(crate) fn expand_warehouse_shelf(
+        &mut self,
+        cell: usize,
+        expected_firm: &str,
+        expected_capacity: f64,
+    ) -> Result<WarehouseShelfQuote, WarehouseShelfRefusal> {
+        let quote = self.warehouse_shelf_quote(cell)?;
+        if quote.firm_id != expected_firm || quote.before != expected_capacity {
+            return Err(WarehouseShelfRefusal::Changed);
+        }
+        let number = self.firm_at(cell).expect("quoted warehouse").number;
+        self.firms
+            .get_mut(number)
+            .expect("quoted warehouse")
+            .stocks
+            .0[quote.commodity as usize]
+            .as_mut()
+            .expect("quoted shelf")
+            .storage_capacity = quote.after;
+        Ok(quote)
+    }
+}

@@ -278,6 +278,7 @@ edits! {
     OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
     OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
     ExpandFreightSlots expand_freight_slots do_expand_freight_slots(expected: u64) -> Result<super::freight_expansion::Quote, super::freight_expansion::Refusal>;
+    ExpandWarehouseCapacity expand_warehouse_capacity do_expand_warehouse_capacity(cell: usize, firm: &str => String, expected: f64) -> Result<crate::economy::warehouse::WarehouseShelfQuote, crate::economy::warehouse::WarehouseShelfRefusal>;
     TreatSoil treat_soil do_treat_soil(cell: usize, expected: f64) -> Result<super::soil_treatment::Quote, super::soil_treatment::Refusal>;
     ReserveUtilityCorridor reserve_utility_corridor do_reserve_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;
     ReleaseUtilityCorridor release_utility_corridor do_release_utility_corridor(cell: usize, parcel: &str => String) -> Result<(), super::utility_corridors::Refusal>;

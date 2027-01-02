@@ -16,3 +16,9 @@ The Economy owns the rule. A saved enum in `economyDomain.freightVehicles.wareho
 ## Verification
 
 In `engine/prism`, run `cargo test -p prism-city warehouse_admission`. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` from the repository root. The browser opens the Living City, sets both independent freight options, reloads its save, opens a real warehouse, and checks that the Inspector does not mutate the city.
+
+## Municipal input shelf expansion
+
+Select an operating wholesale warehouse, then choose **Expand input shelf for $500** in the Inspector. A municipal contract adds one quarter of that firm's nominal storage rating to its actual prepared input shelf, up to twice the nominal rating for new purchases. The displayed quote identifies the current firm and exact capacity. Replaced firms, changed quotes, unavailable shelves, and insufficient Treasury funds cannot be charged. Older larger capacities are preserved.
+
+The existing per-commodity stock record stores the new capacity. Goods on hand, target stock, incoming and return holds, waiting orders, and existing cargo remain untouched by the purchase. The city uses its existing Treasury and journal, and the original receiving policy remains unchanged. Where shelf-space admission is enabled, the normal dispatcher can admit orders that actually fit the enlarged shelf; capacity does not promise a supplier or delivery.

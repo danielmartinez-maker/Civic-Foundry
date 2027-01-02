@@ -338,3 +338,31 @@ fn staff(hiring: &Hiring, occupation: Occupation) -> [String; 2] {
         ),
     ]
 }
+
+/// A paid physical input-shelf expansion; this form never changes admission policy.
+pub fn warehouse_expansion_html(city: &City, cell: usize) -> String {
+    let Some(firm) = city.economy().firm_at(cell) else {
+        return String::new();
+    };
+    if firm.kind != FirmKind::WholesaleLogistics || !firm.is_open() {
+        return String::new();
+    }
+    let heading = r#"<section><h3 id="warehouse-expansion-heading" tabindex="-1">Municipal warehouse shelf</h3>"#;
+    let Ok(quote) = city.quote_warehouse_expansion(cell) else {
+        return format!(
+            "{heading}<p>No prepared input shelf expansion is available within the capacity limit.</p></section>"
+        );
+    };
+    let Some(good) = firm.trade().goods.get(quote.commodity) else {
+        return String::new();
+    };
+    let name = crate::panels::escape(good.name);
+    let id = crate::panels::escape(&quote.firm_id);
+    let commodity = crate::panels::escape(good.id);
+    format!(
+        r#"{heading}<p>{name} input shelf: {} → {} units. Fixed municipal fee: $500. Existing goods and cargo do not change. Receiving policy is unchanged.</p><button type="button" data-testid="expand-warehouse-capacity" data-firm-id="{id}" data-before="{}" data-commodity="{commodity}">Expand input shelf for $500</button></section>"#,
+        fixed(quote.before, 2),
+        fixed(quote.after, 2),
+        quote.before,
+    )
+}

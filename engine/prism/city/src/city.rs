@@ -290,6 +290,7 @@ mod tariffs;
 mod tick;
 pub mod utility_corridors;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
+pub mod warehouse_expansion;
 #[cfg(test)]
 mod water_reuse_tests;
 pub(crate) use tick::TICKS_PER_MONTH;
