@@ -6,7 +6,9 @@ use std::fmt::Write;
 
 /// A snapshot, not a historical counter or prediction.
 pub fn network_html(city: &City) -> String {
-    let report = city.obstructions().network_report(city.network(), city.tick);
+    let report = city
+        .obstructions()
+        .network_report(city.network(), city.tick);
     let [crash, breakdown, closure, hazard] = report.by_kind;
     let next = report
         .next_end_tick
