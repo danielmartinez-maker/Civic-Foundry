@@ -593,6 +593,12 @@ impl App {
         let Some(arrow) = arrow.filter(|_| event.shift_key()) else {
             return false;
         };
+        self.move_mark(arrow);
+        true
+    }
+
+    /// Shared keyboard and gamepad view-relative bounded mark movement.
+    fn move_mark(&mut self, arrow: usize) {
         let turn = match &self.solid {
             Some(solid) if self.is_solid => solid.quarter(),
             _ => self.show.camera.turn(),
@@ -600,7 +606,7 @@ impl App {
         let selected = || self.selected.filter(|&it| self.is_in_sight(it));
         let middle = || self.cell_on_map(self.middle());
         let Some((x, y)) = self.marked.or_else(selected).or_else(middle) else {
-            return true;
+            return;
         };
         let next = match (arrow + 4 - turn) % 4 {
             0 => Some((x + 1, y)),
@@ -610,7 +616,7 @@ impl App {
         };
         let grid = &self.city.world.terrain().grid;
         let next = next.filter(|&(x, y)| x < grid.width && y < grid.height);
-        let Some(next) = next else { return true };
+        let Some(next) = next else { return };
         if let Tool::Zone(_) | Tool::Area = self.tool.tool {
             let start = match self.gesture {
                 Some(Gesture::Zone { start, .. }) => start,
@@ -624,7 +630,26 @@ impl App {
         if !self.is_in_sight(next) {
             self.fly_to(next, true);
         }
-        true
+    }
+
+    pub fn gamepad_inspection(&mut self, input: crate::gamepad::Input) {
+        use crate::gamepad::Input;
+        if self.tool.tool != Tool::Inspect {
+            self.pick_tool("inspect");
+        }
+        match input {
+            Input::Right => self.move_mark(0),
+            Input::Down => self.move_mark(1),
+            Input::Left => self.move_mark(2),
+            Input::Up => self.move_mark(3),
+            Input::Inspect => {
+                if let Some(cell) = self.marked {
+                    self.pick_parcel(Some(cell));
+                    self.inspect(cell);
+                }
+            }
+            Input::Clear => self.unmark(),
+        }
     }
 
     /// Does at the marked cell what a click does, or starts and ends a drag there.

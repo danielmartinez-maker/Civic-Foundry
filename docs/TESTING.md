@@ -81,7 +81,7 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capacity, cargo return and saved policy. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` to verify the Economy control and warehouse Inspector at two viewport sizes.
 
-Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload.
+Freight dispatch: run `cargo test -p prism-city freight_dispatch_ordering` and the packaged browser `python tests/smoke/rust_freight_dispatch_smoke.py` for scarce-slot order priority, pending queue ages, return conservation, validated policy and exact reload. Paid freight contracts: focused `cargo test -p prism-city paid_freight_slots` and `python tests/smoke/rust_freight_expansion_smoke.py` verify actual capacity, exact one-time fee, refusal, journal and continuation.
 
 Domestic freight price lock: `cargo test -p prism-city --lib domestic_price_lock` exercises real dispatch and delivery at changed indices, identical firm cost/revenue, return/retry, and invalid saved indices. `python tests/smoke/rust_domestic_price_lock_smoke.py` checks actual dispatched cargo, policy edit/undo, save/reload and continuation in both viewports.
 
@@ -117,6 +117,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 ## Last months of households
 
 `cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
+
+`cargo test -p prism-city --lib household_kind_history` tests exact actual household-type classification, partitioned stocks, jobs, save/replay and malformed category sums. `python tests/smoke/rust_household_kind_history_smoke.py` tests opt-in, actual existing monthly records, undo/redo, missing history and exact continuation at both viewport sizes.
 
 `cargo test -p prism-city --lib demography` compares the [outlook for the population](HOU05_POPULATION_OUTLOOK.md) with a town that lives for five years, and checks that it counts everyone. `check_population_outlook` of the play smoke reads it in the Housing panel.
 
@@ -256,3 +258,11 @@ TRN-02-TURNS: native through-ban geometry and route tests, city save/replay and 
 BLD-06 bridge upkeep: focused city bridge_upkeep_tests and actual mountain-valley bridge fixture in rust_pavement_smoke.py, both viewport sizes.
 
 Bridge upkeep / primary feeder cross-test: actual Mountain Valley bridge and a power station, independent journaled edits, exact cash and save/undo/redo/reload at both standard viewports.
+
+### Regional gateway import quotas
+
+`cargo test -p prism-city gateway_import_quota_is_bounded_and_journaled` and `gateway_quota_limits_real_dispatch_and_preserves_existing_cargo` exercise the save and real freight owners. `tests/smoke/rust_gateway_import_quota_smoke.py` covers actual new imports and legacy restore in both standard viewports.
+
+SOC-06: `cargo test -p prism-city --lib district_association` exercises actual area resident billing, one membership share, scope refusal, overlap rebasing and removal/reuse. Portable play acceptance exercises both viewports, undo/redo and reload.
+
+TRN-06 active network incident report: native `network_incident_report` regressions cover real overlap, lane-only versus capacity closure, expiry and bounded rankings; packaged `rust_incident_report_smoke.py` covers work starts/clearance/expiry, two viewports, exact reload and no report mutations.

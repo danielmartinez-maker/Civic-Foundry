@@ -95,6 +95,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+
+The optional household-kind history partitions the same month-end observed stocks and labor counts by each household's existing type. Missing historical observations stay missing; only Months owns those read-only records. No flow accounting is inferred or allocated.
 | How the population would age | `Demography` reads `Households`. Nothing reads it but panels | [How the city would age](HOU05_POPULATION_OUTLOOK.md) |
 | What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
@@ -118,11 +120,11 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
 | Stress | nobody: `City::stress`; `Leaving` counts who goes because of it and owns optional voluntary relocation priority; `Residents` performs actual moves in the existing allowance | [Stress](SOC04_STRESS.md) |
-| Groups of neighbors, ramps and lifts, service reach audit | `Community`, `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
+| Groups of neighbors, ramps and lifts, service reach audit | `Community` (one membership share and optional painted scope), `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
 
-[Freight dispatch priority](LOG02_FREIGHT_DISPATCH.md) orders the existing Economy request queue before routing; the fleet, cargo and ledger remain authoritative. The report reads only current trucks and waiting orders.
+[Freight dispatch priority](LOG02_FREIGHT_DISPATCH.md) orders the existing Economy request queue before routing; the fleet, cargo and ledger remain authoritative. The report reads only current trucks and waiting orders. A municipal capacity contract pays through Treasury and increases only the existing carrier fleet dispatch capacity; dispatch never invents a vehicle or cargo until a genuine order is allocated.
 
 ### Streets and journeys
 
@@ -136,7 +138,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
 | Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
-| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs`; complete construction works use the same capacity-zero record and finite expiry, with existing road transit and fleet occupancy checks in `City`. | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md), [complete closures](BLD02_CONSTRUCTION_CLOSURES.md) |
+| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs`; complete construction works use the same capacity-zero record and finite expiry, with existing road transit and fleet occupancy checks in `City`. | [Road works and incident report](TRN06_TEMPORARY_ROAD_WORKS.md), [complete closures](BLD02_CONSTRUCTION_CLOSURES.md) |
 | Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
 | Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls), [with traffic](TRN05_BUSY_TOLLS.md) |
 | Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
@@ -365,3 +367,7 @@ Commissioning holds belong to Buildings, never Property financing; the existing 
 `City::commuting_shed` is an on-demand read of existing Network/private-car costs and actual resident and open-firm capacity stores. Two directed bounded searches in `routes.rs` preserve turn legality. No new state owner, saved field or tick action. See [Gateway commuting shed](REG01_COMMUTING_SHED.md).
 
 Bridge-span resurfacing is a bounded read and selective edit of existing Pavement physical links, with Treasury as the single cash owner.
+
+### Gateway import quota
+
+Economy owns optional gateway import quotas and the existing dispatch budget. A configured quota caps each booking pass and is reduced by the existing obstruction share; the dispatch map decrements actual orders. Existing traffic and settlement owners are unchanged.

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::households::{Band, LifeEvents, Relocations, Tenure};
+use crate::households::{Band, HouseholdKind, LifeEvents, Relocations, Tenure};
 
 /// Everyone in the city.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,11 +31,14 @@ pub struct SavedResidents {
     /// The last months, the oldest first. Absent before the first one ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub months: Vec<SavedHouseholdMonth>,
+    /// Whether to record household-type stocks at future month ends.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub record_household_kind_history: bool,
 }
 
 /// How everyone in the city was at the end of a month, with or without a home. Money is in
 /// cents.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedHouseholdMonth {
     /// When it ended.
@@ -48,6 +51,22 @@ pub struct SavedHouseholdMonth {
     /// What all households got and paid in this month.
     pub income: i64,
     pub spending: i64,
+    pub savings: i64,
+    pub debt: i64,
+    /// Present only if the types were actually recorded at this month's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_kind: Option<Box<[SavedHouseholdKindMonth; 7]>>,
+}
+
+/// Observed stocks and labor counts, not household-type income or expenditure flows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedHouseholdKindMonth {
+    pub kind: HouseholdKind,
+    pub people: u32,
+    pub households: u32,
+    pub employed: u32,
+    pub unemployed: u32,
     pub savings: i64,
     pub debt: i64,
 }
@@ -180,6 +199,10 @@ pub enum SavedOccupation {
     /// For the firm with this number.
     #[serde(untagged)]
     Firm(u64),
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn is_zero(value: &i64) -> bool {

@@ -125,6 +125,11 @@ impl Trucks {
         self.capacity
     }
 
+    pub(super) fn expand_dispatch_capacity(&mut self, capacity: u64) {
+        debug_assert!(capacity > self.capacity);
+        self.capacity = capacity;
+    }
+
     pub fn list(&self) -> &[Truck] {
         &self.list
     }

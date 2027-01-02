@@ -44,6 +44,7 @@ const EQUIPMENT: &str = "[data-firm-equipment]";
 const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const INPUT_ARRIVAL: &str = r#"[data-testid="input-arrival-forecast"]"#;
+const INCIDENT_REPORT: &str = r#"[data-testid="network-incident-report"]"#;
 const CREW_FIT: &str = r#"[data-testid="candidate-crew-fit"]"#;
 const CARE: &str = "#utility-care-heading";
 const PARK_CARE: &str = "#park-care-heading";
@@ -216,6 +217,9 @@ impl App {
         if inspect::has_input_arrivals(&self.city, at) {
             html += &closed("input-arrival-forecast", "Input arrival forecast");
         }
+        if self.city.roads().cells()[at].is_some() {
+            html += &closed("network-incident-report", "Network incident report");
+        }
         html += &self.planning_ruler();
         html += &prism_game::panels::commissioning::site_controls(&self.city, at);
         html += &soil_treatment::controls(&self.city, at);
@@ -227,6 +231,7 @@ impl App {
         if let Some(review) = &self.offers.equipment {
             html += &format!("<div data-firm-equipment>{}</div>", equipment::html(review));
         }
+        html += &equipment::private_research(&self.city, at);
         let covenant = self.rental_covenant_html(at);
         if !covenant.is_empty() {
             html += &format!("<div data-rental-covenant>{covenant}</div>");
@@ -298,6 +303,7 @@ impl App {
         html += &controls::left_turns(&self.city, at);
         html += &controls::through_turns(&self.city, at);
         html += &controls::toll_point_cap(&self.city, at);
+        html += &controls::gateway_import_quota(&self.city, at);
         if inspection.kind == "park" {
             html += &park::renewal(&self.city, at);
             let worn = self.city.parks().worn_at(at);
@@ -818,15 +824,77 @@ impl App {
         }
     }
 
+    fn set_gateway_import_quota(&mut self, at: usize) {
+        let value = page::value("#gateway-import-quota");
+        let units = if value == "legacy" {
+            None
+        } else {
+            let Ok(units) = value.parse::<u32>() else {
+                self.tell(Err("Choose a gateway quota."));
+                return;
+            };
+            Some(units)
+        };
+        if self.city.economy().gateway_import_quota(at) == Some(units) {
+            return;
+        }
+        let result = self
+            .city
+            .set_gateway_import_quota(at, units)
+            .map(|()| "Gateway import quota updated.".to_owned())
+            .map_err(|reason| match reason {
+                prism_city::economy::GatewayQuotaRefusal::NoGateway => {
+                    "There is no gateway here anymore.".to_owned()
+                }
+                prism_city::economy::GatewayQuotaRefusal::InvalidQuota => {
+                    "Choose Legacy, 0, 15, 30 or 60.".to_owned()
+                }
+            });
+        if result.is_ok() {
+            self.after_edit(result, &["#gateway-import-quota"]);
+        } else {
+            self.tell(result);
+        }
+    }
+
+    fn commission_private_research(&mut self, at: usize, button: &Element) {
+        use prism_city::research::PrivateResearchRefusal;
+        let parse = |name: &str| button.get_attribute(name);
+        let expected = parse("data-firm")
+            .zip(parse("data-staff").and_then(|value| value.parse::<u32>().ok()))
+            .zip(parse("data-fee").and_then(|value| value.parse::<i64>().ok()))
+            .zip(parse("data-gain").and_then(|value| value.parse::<f64>().ok()));
+        let Some((((firm, staff), fee), gain)) = expected else {
+            return;
+        };
+        let result = self.city.private_research_quote(at).and_then(|quote| {
+            if quote.firm_id != firm
+                || quote.staff != staff
+                || quote.fee_cents != fee
+                || quote.gain != gain
+            {
+                return Err(PrivateResearchRefusal::ChangedQuote);
+            }
+            self.city.commission_private_research(at, &firm, staff, fee)
+        });
+        let result = result
+            .map(|_| "Private research sponsored from the firm's cash.".to_owned())
+            .map_err(|reason| equipment::private_research_refused(reason).to_owned());
+        self.after_edit(result, &["#private-research-heading"]);
+    }
+
     fn infrastructure_inspector_click(&mut self, at: usize, name: &str, button: &Element) -> bool {
         match name {
             "site-commissioning-toggle" => self.set_site_commissioning(at, button),
             "resurface-bridge-span" => self.resurface_bridge_span(at, button),
+
+            "apply-gateway-import-quota" => self.set_gateway_import_quota(at),
             "apply-toll-point-cap" => self.set_toll_point_maximum(at, false),
             "clear-toll-point-cap" => self.set_toll_point_maximum(at, true),
             "relocate-utility-corridor" => self.relocate_corridor(at, button),
             "treat-soil" => self.treat_soil(at, button),
             "primary-feeder-toggle" => self.switch_primary_feeder(at),
+            "private-research-contract" => self.commission_private_research(at, button),
             _ => return false,
         }
         true
@@ -1322,6 +1390,8 @@ impl App {
         if details.matches(AUCTION) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(INCIDENT_REPORT) == Ok(true) {
+            refill(details, &inspect::incidents::network_html(&self.city));
         } else if details.matches(INPUT_ARRIVAL) == Ok(true) {
             refill(details, &inspect::input_arrival_html(&self.city, at));
         } else if details.matches(CREW_FIT) == Ok(true) {

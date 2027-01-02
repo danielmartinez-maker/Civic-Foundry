@@ -83,6 +83,27 @@ pub fn dispatch_status(city: &City) -> String {
     )
 }
 
+pub fn freight_expansion_status(city: &City) -> String {
+    match city.quote_freight_expansion() {
+        Ok(quote) => {
+            let funds = if city.can_pay(quote.cost) { "" } else { " The city cannot afford this contract." };
+            format!("Contract: {} to {} concurrent freight slots for $2,500. Existing loads continue. Trucks dispatch only when real orders and routes permit.{funds}", quote.before, quote.after)
+        }
+        Err(_) => "No additional contracts are available under the 200-slot limit. Existing fleet capacity is unchanged.".to_owned(),
+    }
+}
+
+pub fn freight_expansion_refusal(
+    reason: prism_city::city::freight_expansion::Refusal,
+) -> &'static str {
+    use prism_city::city::freight_expansion::Refusal;
+    match reason {
+        Refusal::Capacity => "The freight capacity limit prevents this contract.",
+        Refusal::Changed => "Freight capacity changed. Read the new quote before buying.",
+        Refusal::InsufficientFunds => "The city cannot afford this freight contract.",
+    }
+}
+
 fn percent(share: f64) -> String {
     whole(clamp01(share) * 100.0) + "%"
 }

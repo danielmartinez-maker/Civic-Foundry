@@ -17,7 +17,9 @@ impl City {
         let all = self.world.terrain().grid.len();
         let cells: Vec<_> = cells.iter().copied().filter(|&cell| cell < all).collect();
         let had_school_districts = self.areas.has_school_districts();
+        let previous = self.community_area_cells();
         let number = self.areas.draw(area, &cells)?;
+        self.rebase_community_area(previous);
         self.follow_areas(had_school_districts);
         Ok(number)
     }
@@ -36,7 +38,9 @@ impl City {
     /// The cells follow the rules of the city again.
     pub(super) fn do_remove_area(&mut self, area: u32) -> Result<(), AreaRefusal> {
         let had_school_districts = self.areas.has_school_districts();
+        let previous = self.community_area_cells();
         self.areas.remove(area)?;
+        self.rebase_community_area(previous);
         self.follow_areas(had_school_districts);
         Ok(())
     }

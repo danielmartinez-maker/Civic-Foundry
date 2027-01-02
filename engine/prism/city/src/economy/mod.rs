@@ -15,6 +15,7 @@ pub mod markets;
 pub mod moving;
 pub mod names;
 pub mod orders;
+pub(crate) mod private_research;
 pub mod sector_books;
 pub mod sectors;
 pub mod stocks;
@@ -269,6 +270,7 @@ pub struct Economy {
     next_firm: u64,
     /// Where roads leave the map.
     gateways: BTreeSet<Place>,
+    gateway_import_quotas: BTreeMap<Place, u32>,
     /// The roads that the gateways belong to. -1 for none.
     road_revision: i64,
     orders: Orders,
@@ -288,6 +290,12 @@ pub struct Economy {
     clearing: Option<Arc<Clearing>>,
     /// Jobs that the people do not know of yet.
     hired: Option<Vec<Option<Job>>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GatewayQuotaRefusal {
+    NoGateway,
+    InvalidQuota,
 }
 
 impl Economy {
@@ -312,6 +320,17 @@ impl Economy {
         load_stocks(economy.inventories.records, &mut firms).ok_or(Invalid("economy"))?;
         load_financials(economy.financials, &mut firms).ok_or(Invalid("economy"))?;
         let gateways = load_gateways(&economy.trade.gateways, &grid).ok_or(Invalid("economy"))?;
+        let mut gateway_import_quotas = BTreeMap::new();
+        for saved in economy.gateway_import_quotas {
+            let gate = Place::read_gateway(&saved.gateway_id, &grid).ok_or(Invalid("economy"))?;
+            if !gateways.contains(&gate)
+                || network.junction_at(gate.cell(grid.width)).is_none()
+                || !matches!(saved.units, 0 | 15 | 30 | 60)
+                || gateway_import_quotas.insert(gate, saved.units).is_some()
+            {
+                return Err(Invalid("economy"));
+            }
+        }
         let orders = Orders::load(economy.orders, &grid)?;
         let trucks = Trucks::load(economy.freight_vehicles, &grid, network)?;
         let ledger = match saved.accounts {
@@ -364,6 +383,7 @@ impl Economy {
             firms: firms.into_values().collect(),
             next_firm: economy.firms.next_id,
             gateways,
+            gateway_import_quotas,
             road_revision: economy.last_graph_revision,
             orders,
             trucks,
@@ -487,6 +507,16 @@ impl Economy {
             employment: self.employment,
             markets: self.markets.saved(),
             sectors: self.books.saved(),
+            gateway_import_quotas: self
+                .gateway_import_quotas
+                .iter()
+                .map(
+                    |(gate, &units)| prism_domain::economy::SavedGatewayImportQuota {
+                        gateway_id: gate.gateway_id(),
+                        units,
+                    },
+                )
+                .collect(),
         }
     }
 
@@ -587,9 +617,48 @@ impl Economy {
         self.gateways.contains(&place).then_some(GATEWAY_CAPACITY)
     }
 
+    /// None for a missing gateway, Some(None) for the legacy/default booking rule.
+    pub fn gateway_import_quota(&self, cell: usize) -> Option<Option<u32>> {
+        if cell >= self.grid.len() {
+            return None;
+        }
+        let gate = Place::of(cell, self.grid.width);
+        self.gateways
+            .contains(&gate)
+            .then(|| self.gateway_import_quotas.get(&gate).copied())
+    }
+
+    pub(crate) fn set_gateway_import_quota(
+        &mut self,
+        cell: usize,
+        units: Option<u32>,
+    ) -> Result<(), GatewayQuotaRefusal> {
+        if self.gateway_import_quota(cell).is_none() {
+            return Err(GatewayQuotaRefusal::NoGateway);
+        }
+        if units.is_some_and(|n| !matches!(n, 0 | 15 | 30 | 60)) {
+            return Err(GatewayQuotaRefusal::InvalidQuota);
+        }
+        let gate = Place::of(cell, self.grid.width);
+        if let Some(units) = units {
+            self.gateway_import_quotas.insert(gate, units);
+        } else {
+            self.gateway_import_quotas.remove(&gate);
+        }
+        Ok(())
+    }
+
     /// Where goods come and go, and how much each can take in a cycle.
     pub fn gateways(&self) -> impl Iterator<Item = (Place, f64)> {
         self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
+    }
+
+    pub(crate) fn freight_dispatch_capacity(&self) -> u64 {
+        self.trucks.dispatch_capacity()
+    }
+
+    pub(crate) fn expand_dispatch_capacity(&mut self, capacity: u64) {
+        self.trucks.expand_dispatch_capacity(capacity);
     }
 
     pub fn dispatch_ordering(&self) -> DispatchOrdering {
@@ -969,6 +1038,8 @@ impl Economy {
         let junctions = network.junctions().iter();
         let places = junctions.map(|junction| Place::of(junction.cell, self.grid.width));
         self.gateways = places.filter(|it| it.is_on_border(&self.grid)).collect();
+        self.gateway_import_quotas
+            .retain(|gate, _| self.gateways.contains(gate));
 
         let gateways = self.gateways.clone();
         let is_gone = |partner: Partner| {
@@ -1721,7 +1792,14 @@ impl Economy {
         let mut limits: HashMap<_, _> = gateways
             .filter_map(|gateway| {
                 let cell = gateway.cell(self.grid.width);
-                Some((cell, (around.import_limits)(cell, GATEWAY_CAPACITY)?))
+                let quota = self
+                    .gateway_import_quotas
+                    .get(gateway)
+                    .copied()
+                    .map(f64::from);
+                let limit =
+                    (around.import_limits)(cell, quota.unwrap_or(GATEWAY_CAPACITY)).or(quota)?;
+                Some((cell, limit))
             })
             .collect();
         let jobs: Vec<_> = waiting
@@ -2826,6 +2904,7 @@ mod supplier_index_tests {
             firms: firms.into_values().collect(),
             next_firm: 41,
             gateways: BTreeSet::new(),
+            gateway_import_quotas: BTreeMap::new(),
             road_revision: 0,
             orders,
             trucks: Trucks::load(
@@ -3205,6 +3284,172 @@ mod supplier_index_tests {
                 assert!(economy.are_shipments_right());
             }
         });
+    }
+
+    #[test]
+    fn gateway_import_quota_is_bounded_and_journaled() {
+        use crate::city::City;
+        let mut city = City::starter().ok().expect("starter city");
+        let width = city.world.terrain().grid.width;
+        let gate = city
+            .economy()
+            .gateways()
+            .next()
+            .expect("starter gateway")
+            .0
+            .cell(width);
+        let before = city.save_file().expect("starting save");
+        assert_eq!(city.economy().gateway_import_quota(gate), Some(None));
+        assert!(city.set_gateway_import_quota(gate, Some(1)).is_err());
+        assert!(city.set_gateway_import_quota(usize::MAX, Some(15)).is_err());
+        assert_eq!(city.save_file().expect("unaffected save"), before);
+        city.set_gateway_import_quota(gate, Some(0))
+            .expect("valid closed quota");
+        assert_eq!(city.economy().gateway_import_quota(gate), Some(Some(0)));
+        let saved = city.save_file().expect("quota save");
+        let mut loaded = City::load(&saved).expect("valid quota save");
+        assert_eq!(loaded.economy().gateway_import_quota(gate), Some(Some(0)));
+        let mut replay = City::load(&before).expect("starting replay");
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        assert_eq!(saved, replay.save_file().expect("replayed quota save"));
+        assert_eq!(saved, loaded.save_file().expect("roundtrip quota save"));
+        let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        let quota = invalid["economyDomain"]["gatewayImportQuotas"][0].clone();
+        invalid["economyDomain"]["gatewayImportQuotas"] = serde_json::json!([quota.clone(), quota]);
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        invalid["economyDomain"]["gatewayImportQuotas"][0]["units"] = serde_json::json!(1);
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        invalid["economyDomain"]["gatewayImportQuotas"][0]["gatewayId"] =
+            serde_json::json!("missing");
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        loaded
+            .set_gateway_import_quota(gate, Some(60))
+            .expect("explicit quota");
+        assert_eq!(loaded.economy().gateway_import_quota(gate), Some(Some(60)));
+
+        loaded
+            .set_gateway_import_quota(gate, None)
+            .expect("default quota");
+        assert_eq!(loaded.economy().gateway_import_quota(gate), Some(None));
+        assert!(
+            !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("gatewayImportQuotas")
+        );
+    }
+
+    #[test]
+    fn gateway_quota_limits_real_dispatch_and_preserves_existing_cargo() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            economy.find_gateways(around.network, 1);
+            let left = 24;
+            let right = 35;
+            let good = Commodity::IndustrialInputs;
+            let buyer = Partner::Firm(FirmNumber::new(2));
+            for _ in 0..4 {
+                economy.orders.add(good, 5.0, buyer, None, 1);
+            }
+            economy.set_gateway_import_quota(left, Some(0)).unwrap();
+            economy.set_gateway_import_quota(right, Some(15)).unwrap();
+            economy.send_trucks(10, around);
+            assert_eq!(economy.trucks.list().len(), 3);
+            assert_eq!(economy.orders.waiting().count(), 1);
+            assert!(economy.trucks.list().iter().all(|truck| {
+                truck.shipment.from.gateway() == Some(Place::of(right, economy.grid.width))
+            }));
+            let before = economy.trucks.saved(around.network);
+            economy.set_gateway_import_quota(right, Some(0)).unwrap();
+            economy.set_gateway_import_quota(left, Some(60)).unwrap();
+            assert_eq!(economy.trucks.saved(around.network), before);
+            economy.send_trucks(20, around);
+            assert_eq!(economy.trucks.list().len(), 4);
+            assert_eq!(economy.orders.waiting().count(), 0);
+            let imported: f64 = economy
+                .trucks
+                .list()
+                .iter()
+                .map(|truck| truck.shipment.quantity)
+                .sum();
+            assert_eq!(imported, 20.0);
+            assert_eq!(economy.totals.imports, 0.0);
+            let mut junctions = Junctions::default();
+            for tick in 21..250 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert_eq!(economy.totals.imports, 20.0);
+            assert_eq!(
+                economy.firms[FirmNumber::new(2)].stocks.get(good).on_hand,
+                20.0
+            );
+            assert!(economy.trucks.list().is_empty());
+            economy.set_gateway_import_quota(left, None).unwrap();
+            assert_eq!(economy.gateway_import_quota(left), Some(None));
+        });
+    }
+
+    #[test]
+    fn paid_freight_slots_expand_real_dispatch_and_preserve_cargo() {
+        with_freight_fixture(|mut economy, around| {
+            economy.orders.cancel_if(|_| true);
+            let buyer = Partner::Firm(FirmNumber::new(2));
+            for _ in 0..6 {
+                economy
+                    .orders
+                    .add(Commodity::ConsumerGoods, 1.0, buyer, None, 1);
+            }
+            let mut saved = economy.trucks.saved(around.network);
+            saved.dispatch_capacity = 1;
+            economy.trucks = Trucks::load(saved, &economy.grid, around.network).unwrap();
+            let total = economy.goods_accounted();
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 1);
+            economy.expand_dispatch_capacity(6);
+            economy.send_trucks(12, around);
+            assert_eq!(economy.trucks.list().len(), 6);
+            assert_eq!(economy.orders.waiting().count(), 0);
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+            let mut junctions = Junctions::default();
+            for tick in 13..250 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.totals.deliveries, 6);
+            assert_eq!(economy.goods_accounted(), total);
+            assert!(economy.are_shipments_right());
+        });
+    }
+
+    #[test]
+    fn paid_freight_slots_quote_is_checked_and_journaled() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        let before = city.save_file().unwrap();
+        let mut replay = City::load(&before).unwrap();
+        let previous = city.economy().freight_pressure(city.tick).fleet_capacity;
+        let quote = city.quote_freight_expansion().unwrap();
+        assert_eq!(quote.before, previous);
+        assert_eq!(quote.after, previous + 5);
+        assert_eq!(quote.cost, 2_500.0);
+        let initial: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        let saved = city.expand_freight_slots(previous).unwrap();
+        assert_eq!(saved, quote);
+        let after = city.save_file().unwrap();
+        let expanded: serde_json::Value = serde_json::from_slice(&after).unwrap();
+        assert_eq!(
+            initial["treasury"]["balance"].as_f64().unwrap() - 2_500.0,
+            expanded["treasury"]["balance"].as_f64().unwrap()
+        );
+        assert_eq!(
+            city.economy().freight_pressure(city.tick).fleet_capacity,
+            previous + 5
+        );
+        assert!(city.expand_freight_slots(previous).is_err());
+        assert_eq!(city.save_file().unwrap(), after);
+        assert_eq!(City::load(&after).unwrap().save_file().unwrap(), after);
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        assert_eq!(replay.save_file().unwrap(), after);
     }
 
     #[test]

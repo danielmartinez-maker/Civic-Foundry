@@ -238,7 +238,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
 - Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. Sample actual resident age groups and service reach in the City panel. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
-- Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
+- Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. Support can be citywide or localized to a painted policy area. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
 - Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
 
 - Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
@@ -271,6 +271,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
+- Housing: optionally record actual month-end household types, with counts, work status, savings and debt. Older unobserved months are not backfilled.
 - Housing: **how the city would age** — see how many children, workers and seniors would live here in 5, 10 and 20 years if nobody moved. See [How the city would age](docs/HOU05_POPULATION_OUTLOOK.md).
 - Housing: **homes for every age** — families look for schools, old people for medical help, and young singles for jobs nearby. The Inspector says whom a building suits. See [What people of an age look for in a home](docs/HOU02_TASTES.md).
 - Business: **banks** — see what people, firms and owners have saved and owe, and in which sectors loans cost more because firms did not repay them. What banks lose in one sector makes loans dearer for all, and the panel warns of loans at risk. See [Banks](docs/FIN01_BANKS.md).
@@ -449,7 +450,7 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 
-**Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
+**Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. Buy five additional concurrent freight slots for $2,500 through the municipal freight contract (purchase ceiling 200). See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
 
 **Domestic freight pricing:** Choose between the live local index at delivery or locking the local index when new firm-to-firm freight leaves. See [Domestic price lock](docs/ECO06_DOMESTIC_PRICE_LOCK.md).
 
@@ -478,3 +479,9 @@ Inspect a road to restrict directional straight private-car movements as well as
 The City road-access audit can sample a live gateway's potential local commuting shed, using both legal directions and the present network. See [Gateway commuting shed](docs/REG01_COMMUTING_SHED.md).
 
 Bridge span upkeep: inspect an actual bridge to repair the connected deck and ramp pavement links. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md).
+
+### Regional gateway import quotas
+
+Select an existing outside road connection to set a new import booking quota or restore legacy operation. See [Regional import quotas](docs/REG02_GATEWAY_IMPORT_QUOTA.md).
+
+Inspect any road and open **Network incident report** for an on-demand snapshot of live incident counts and affected links, actual combined capacity, lane loss and delay. [Road works and incident report](docs/TRN06_TEMPORARY_ROAD_WORKS.md).

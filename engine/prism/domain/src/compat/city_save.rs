@@ -403,6 +403,8 @@ pub struct SavedCity {
     /// Absent if there are no groups of neighbors and the city helps none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub community: Option<SavedCommunity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community_area: Option<u32>,
     /// Absent if nobody has a family doctor and the city pays none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family_doctors: Option<SavedFamilyDoctors>,
@@ -1878,6 +1880,7 @@ pub struct ImportedCity {
     pub groundwater: Option<SavedGroundwater>,
     pub step_free: Option<SavedStepFree>,
     pub community: Option<SavedCommunity>,
+    pub community_area: Option<u32>,
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub promise: Option<SavedPromise>,
     pub air: Option<SavedAir>,
@@ -2041,6 +2044,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             message: "isolatedPrimaryPowerPlantIds requires save format 2".into(),
         });
     }
+    if !save.economy_domain.gateway_import_quotas.is_empty()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "economyDomain.gatewayImportQuotas requires save format 2".into(),
+        });
+    }
     if save.economy_domain.freight_vehicles.loading_overflow != LoadingOverflow::StreetFallback
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
@@ -2057,6 +2067,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     {
         return Err(P2AError::Decode {
             message: "appeals.open.continued requires save format 2".into(),
+        });
+    }
+    if save.community_area.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "communityArea requires save format 2".into(),
         });
     }
     if save.counseling_desk.is_some()
@@ -2346,6 +2363,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         groundwater: save.groundwater,
         step_free: save.step_free,
         community: save.community,
+        community_area: save.community_area,
         family_doctors: save.family_doctors,
         promise: save.promise,
         air: save.air,

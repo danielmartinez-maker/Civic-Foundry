@@ -34,7 +34,7 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) optionally saves `economyDomain.freightVehicles.warehouseAdmission` as `shelfSpace`. A missing field means unrestricted dispatch, and an unknown value is invalid. Holds are recalculated from active freight vehicles rather than saved again.
 
-[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved.
+[Freight dispatch ordering](LOG02_FREIGHT_DISPATCH.md) optionally saves `economyDomain.freightVehicles.dispatchOrdering` as `oldestFirst` or `largestFirst`. Missing means supply-first; unknown choices are invalid. No other distinct dispatch state is saved. A paid capacity contract changes the existing freightVehicles.dispatchCapacity field and Treasury ledger only, and the purchase ceiling does not reject a legacy greater capacity.
 
 [Domestic price lock](ECO06_DOMESTIC_PRICE_LOCK.md) optionally saves format-2 `economyDomain.markets.domesticPriceLock` as true and `economyDomain.freightVehicles.vehicles[].shipment.lockedIndex` for a local firm-to-firm shipment. A missing policy is off; missing index means live price at delivery. Locked indices must be finite and in [0.7, 1.4] and are invalid on gateway loads. Disabling the policy does not remove existing in-flight locks. Nondefault policy or any lock in earlier formats is refused. No format bump.
 
@@ -189,6 +189,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 <a id="community"></a>
 
 **Groups of neighbors.** `community` has how the city helps them, `support`, which is `rooms` or `staff` and absent for no help, and the share of residents who are `members`, from 0.001 to 1, or 0. It is absent if there are no groups and the city helps none. Another share, or a field that says nothing, makes a save invalid. See [Groups of neighbors](SOC06_COMMUNITY.md).
+
+The optional current-format `communityArea` is the selected existing numbered policy area for local Community support. It must resolve to an area in the same save. No separate membership stock is persisted; removal clears it.
 
 <a id="step-free"></a>
 
@@ -376,6 +378,8 @@ An optional format-2 boolean `appeals.open.continued` records the single paid co
 <a id="household-months"></a>
 
 **Last months of households.** `residents.months` is a list of at most 24 months, the oldest first, absent before the first month ended. Each has the `tick` at which it ended, a multiple of 50, how many `people` and `households` there were, how many were `employed` and `unemployed`, and in whole cents the `income` and `spending` of the month and the `savings` and `debt` at its end. A save is invalid if a month is in the future or not in order, has more households or workers than people, or has an amount below 0.
+
+In format 2, optional `residents.recordHouseholdKindHistory` (true when enabled) controls future category observations. Optional `residents.months[].byKind` contains exactly seven entries, in the existing household-kind order: young_single, single, couple, family, single_parent, senior_single, senior_couple. Each records kind, people, households, employed, unemployed, savings and debt. No retrofill. Category counts and stocks must sum exactly to that month's aggregate; invalid order, duplicate kinds, negative or excessive stocks, impossible counts and inconsistent sums are rejected. Missing fields preserve old behavior; no format bump.
 
 <a id="mobility"></a>
 
@@ -1403,3 +1407,9 @@ fields when resaving. Keep a backup before downgrading.
 Existing lot buildings optionally store `commissioningRequired: true` for a construction site awaiting clearance. False is omitted; occupied/held is invalid. Format unchanged.
 
 Optional format-2 `privateCarThroughTurnBans` holds sorted stable IDs of restricted straight private-car movements. Absent/empty means unrestricted. Invalid, duplicate, missing or non-through movements refuse the save; the existing legacy left-only list is unchanged. No format bump.
+
+### Regional gateway import quotas
+
+Optional format 2 `economyDomain.gatewayImportQuotas` entries hold an existing gateway ID and hard quota 0, 15, 30 or 60. Absent or empty means legacy; duplicate/invalid/missing gateway IDs and nonempty earlier-format fields are rejected. Existing `trade.gateways` records remain unchanged.
+
+The TRN-06 network incident report is a read-only snapshot of existing obstruction records and their current effects. It adds no persisted fields, history or migration.

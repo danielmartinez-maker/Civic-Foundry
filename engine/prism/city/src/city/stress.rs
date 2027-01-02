@@ -65,10 +65,15 @@ impl City {
         let (parks, libraries) = (self.park_access(), self.library_access());
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let (everywhere, usual) = (self.person_accessibility(), self.usual_nearness());
-        let alone = worries(self.community().members());
+        let citywide_alone = worries(self.community().members());
         let (help, incomes) = (self.rent_help(), self.incomes());
         let cells = self.households.home_cells();
         let homes = self.cores.each(&cells, |&cell| {
+            let alone = if self.community().area().is_some() {
+                worries(self.community_members_at(cell))
+            } else {
+                citywide_alone
+            };
             let quality = self.quality.get(&cell);
             let supplied = self.supply.buildings.get(&cell);
             let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);

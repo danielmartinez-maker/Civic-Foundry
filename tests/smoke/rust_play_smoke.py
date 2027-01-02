@@ -17,9 +17,12 @@ from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
+from rust_household_kind_history_smoke import check as check_household_kind_history
 from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_through_turn_smoke import check as check_through_turn
+from rust_incident_report_smoke import check as check_incident_report
 from rust_domestic_price_lock_smoke import check as check_domestic_price_lock
+from rust_gateway_import_quota_smoke import check as check_gateway_import_quota
 from rust_locked_input_forecast_smoke import check as check_locked_input_forecast
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
@@ -30,6 +33,7 @@ from rust_history_weather_smoke import check as check_history_weather
 from rust_timed_metro_connection_smoke import run as check_timed_metro_connection
 from rust_game import ROOT, open_game
 from rust_site_hearing_smoke import check as check_site_hearing
+from rust_private_research_smoke import check as check_private_research
 from rust_appeal_continuance_smoke import check as check_appeal_continuance
 from rust_service_reach_smoke import main as check_service_reach
 from rust_stress_relocation_smoke import check as check_stress_relocation
@@ -40,6 +44,9 @@ from rust_school_preparation_smoke import check as check_school_preparation
 from rust_specialist_referrals_smoke import main as check_specialist_referrals
 from rust_road_appropriation_smoke import check as check_road_appropriation
 from rust_keys_language_smoke import check as check_keys_language
+from rust_gamepad_inspection_smoke import check as check_gamepad_inspection
+from rust_freight_expansion_smoke import check as check_freight_expansion
+from rust_freight_household_gamepad_cross_smoke import check as check_freight_household_gamepad
 from rust_regional_shed_smoke import check as check_regional_shed
 from rust_regional_through_cross_smoke import check as check_regional_through_cross
 
@@ -3375,6 +3382,59 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_district_association() -> None:
+    """An actual occupied policy area supports only its own modeled membership."""
+    for width, height in [(1600, 1000), (1024, 650)]:
+        with open_game(width, height, start="play-living") as game:
+            page = game.page
+            game.call("setSpeed", 0)
+            saved = game.save()
+            households = saved["residents"]["households"]
+            home = next(it["buildingId"] for it in households if "buildingId" in it)
+            building = next(it for it in saved["buildings"]["items"] if it["id"] == home)
+            point = (int(building["x"]), int(building["y"]))
+            residents = sum(len(it["people"]) for it in households if it.get("buildingId") == home)
+            assert residents > 0
+            game.use("policy-area", point, point)
+            page.get_by_test_id("tab-city").click()
+            area = page.get_by_test_id("community-area")
+            apply = page.get_by_test_id("apply-community-area")
+            groups = page.get_by_test_id("community")
+            status = page.get_by_test_id("community-status")
+            before = game.save()
+            area.select_option("1")
+            apply.press("Enter")
+            expect(page.locator("#notification")).to_contain_text("Neighborhood association scope updated")
+            configured = game.save()
+            assert configured["communityArea"] == 1
+            assert "community" not in configured
+            expect(status).to_contain_text(f"Policy area 1: {residents} current residents")
+            page.get_by_test_id("undo").press("Enter")
+            assert game.save() == before
+            page.get_by_test_id("redo").press("Enter")
+            assert game.save() == configured
+            groups.select_option("staff")
+            game.step(100)
+            funded = game.save()
+            assert funded["community"]["members"] > 0
+            assert funded["communityArea"] == 1
+            area.select_option("")
+            apply.press("Enter")
+            expect(page.locator("#notification")).to_contain_text("wait for existing modeled membership")
+            assert game.save() == funded
+            expect(area).to_have_value("1")
+            game.load(funded)
+            expect(area).to_have_value("1")
+            assert game.save() == funded
+            game.call("inspect", *point)
+            page.get_by_test_id("area-remove").click()
+            cleared = game.save()
+            assert "communityArea" not in cleared and "community" not in cleared
+            game.use("policy-area", point, point)
+            assert "community" not in game.save()
+        print(f"SOC06_DISTRICT_ASSOCIATION_PASS {width}x{height}")
+
+
 def check_family_doctors() -> None:
     """The city pays family doctors, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -4067,6 +4127,7 @@ def main() -> None:
     check_specialist_referrals()
     check_unmatched()
     check_community()
+    check_district_association()
     check_step_free()
     check_service_reach()
     for size in ((1600, 1000), (1024, 650)):
@@ -4087,6 +4148,7 @@ def main() -> None:
     check_hearings()
     for size in ((1600, 1000), (1024, 650)):
         check_site_hearing(*size)
+        check_private_research(*size)
     check_chronicle()
     check_clusters()
     check_sectors()
@@ -4094,6 +4156,7 @@ def main() -> None:
     check_key_preferences()
     for size in ((1600, 1000), (1024, 650)):
         check_keys_language(*size)
+        check_gamepad_inspection(*size)
     check_reading()
     check_inspector_reading()
     check_sounds()
@@ -4116,9 +4179,14 @@ def main() -> None:
         check_planning_ruler(*size)
         check_cluster_history(*size)
         check_business_network(*size)
+        check_household_kind_history(*size)
+        check_freight_expansion(*size)
+        check_freight_household_gamepad(*size)
         check_toll_point_cap(*size)
         check_through_turn(*size)
+        check_incident_report(*size)
         check_domestic_price_lock(*size)
+        check_gateway_import_quota(*size)
         check_locked_input_forecast(*size)
         check_planning_network_history(*size)
         check_history_weather(*size)

@@ -55,8 +55,23 @@ impl City {
         homes: &BTreeSet<usize>,
     ) -> Option<(usize, usize)> {
         let grid = &self.world.terrain().grid;
-        let cell = lot_cell(&permit.lot_id, grid)?;
-        let lot = self.plots.lot_at(cell)?;
+        // New-build permits use the actual parcel ID selected by vacant_places;
+        // redevelopment permits use the canonical lot-cell ID.
+        let lot = if let Some(position) = self
+            .parcels
+            .list_parcels()
+            .iter()
+            .position(|parcel| parcel.id == permit.lot_id)
+        {
+            let lots = self.plots.lots_of(position);
+            if lots.iter().any(|lot| self.is_taken(lot.cell)) {
+                return None;
+            }
+            lots.first()?
+        } else {
+            self.plots.lot_at(lot_cell(&permit.lot_id, grid)?)?
+        };
+        let cell = lot.cell;
         let definition = self.definitions.building(&permit.definition_id)?;
         if !lot.takes(definition) {
             return None;
@@ -149,41 +164,76 @@ mod tests {
     fn site_hearing_uses_real_neighbor_and_existing_monthly_bill() {
         use crate::building_types::Intensity;
         use crate::definitions::Definitions;
-        use crate::lots::lot_id;
         use crate::property::permits::Procedure;
-        use crate::zones::ZoneKind;
+        use crate::zones::Zoning;
 
         let mut city = City::living().ok().unwrap();
         let width = city.world.terrain().grid.width;
+        // The founding town leaves gaps between zoned cells. A same-zone
+        // addition may merge an occupied parcel and is rightly refused. Select
+        // a different zoning from both neighbors, through the ordinary edit API.
+        let grid = city.world.terrain().grid;
+        let homes = city.occupied_home_cells();
+        let candidates: BTreeSet<_> = homes
+            .iter()
+            .flat_map(|&home| grid.sides(home))
+            .filter(|&cell| {
+                city.zones().cells()[cell].is_none()
+                    && grid
+                        .sides(cell)
+                        .any(|road| city.roads().cells()[road].is_some())
+            })
+            .collect();
+        let mut selected = None;
+        'sites: for cell in candidates {
+            for zone in [Zoning::Commercial, Zoning::Industrial] {
+                if !city.can_be_zoned(cell, zone)
+                    || grid
+                        .sides(cell)
+                        .any(|other| city.zones().cells()[other] == Some(zone))
+                {
+                    continue;
+                }
+                let before = save(&city);
+                if city.paint_zone(&[((cell % width) as f64, (cell / width) as f64)], zone) == Ok(1)
+                {
+                    selected = Some((cell, zone));
+                    break 'sites;
+                }
+                assert_eq!(
+                    save(&city),
+                    before,
+                    "a refused land edit must change nothing"
+                );
+            }
+        }
+        let (cell, zone) =
+            selected.expect("a distinct lawful frontage parcel beside an occupied home");
         let kind = Definitions::stock()
             .buildings()
             .iter()
-            .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
+            .find(|it| it.zone == zone.kind() && it.intensity == Intensity::Low)
             .unwrap();
-        let existing = city.property.permits.saved().entitlements;
-        let lot = city
-            .lots()
+        let place = city.parcel_at(cell).unwrap().id.clone();
+        let position = city
+            .parcels
+            .list_parcels()
             .iter()
-            .find(|lot| {
-                lot.takes(kind)
-                    && city.households().housed().keys().any(|home| {
-                        let cell = home.address.cell;
-                        (cell % width).abs_diff(lot.cell % width)
-                            + (cell / width).abs_diff(lot.cell / width)
-                            == 1
-                    })
-                    && !existing.iter().any(|permit| {
-                        permit.lot_id == lot_id(lot.cell, width) && permit.definition_id == kind.id
-                    })
-            })
-            .copied()
-            .expect("an actual lot beside a lived-in home");
-        let place = lot_id(lot.cell, width);
+            .position(|parcel| parcel.id == place)
+            .unwrap();
+        let lot = city.plots.lots_of(position).first().unwrap();
+        assert_eq!(lot.cell, cell);
+        assert!(lot.takes(kind));
         let filed = city.tick as i64;
         city.property
             .permits
             .stage(&place, kind, filed, &city.policy, Procedure::default());
         let key = format!("{place}|{}", kind.id);
+        assert!(
+            city.site_hearings()
+                .iter()
+                .any(|site| site.key == key && site.cell == cell)
+        );
         let before = save(&city);
         assert!(city.hold_site_hearing(&key, filed - 1).is_err());
         assert_eq!(save(&city), before);

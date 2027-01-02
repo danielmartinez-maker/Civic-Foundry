@@ -1,9 +1,11 @@
 //! Research that the city pays for at its college.
 
 use super::City;
+use crate::economy::private_research::FirmTerms;
 use crate::research::{
     CLINICAL_STUDY_POSTING, ClinicalQuote, ClinicalRefusal, Effort, MAX_CLINICAL_CASES, NoCollege,
-    PATENT_FILING, PatentRefusal, PatentStage, Research,
+    PATENT_FILING, PatentRefusal, PatentStage, PrivateResearchQuote, PrivateResearchRefusal,
+    Research,
 };
 use crate::services::ServiceKind;
 
@@ -81,6 +83,49 @@ impl City {
         Ok(quote)
     }
 
+    /// Quote one actually staffed private contribution, without spending.
+    pub fn private_research_quote(
+        &self,
+        cell: usize,
+    ) -> Result<PrivateResearchQuote, PrivateResearchRefusal> {
+        self.training
+            .college()
+            .ok_or(PrivateResearchRefusal::NoCollege)?;
+        let terms = self.economy.private_research_terms(cell)?;
+        let gain = self.research.private_gain(self.tick, terms.staff)?;
+        Ok(PrivateResearchQuote {
+            firm_id: terms.firm_id,
+            staff: terms.staff,
+            fee_cents: terms.fee_cents,
+            reserve_cents: terms.reserve_cents,
+            gain,
+        })
+    }
+
+    pub(super) fn do_commission_private_research(
+        &mut self,
+        cell: usize,
+        firm_id: &str,
+        staff: u32,
+        fee_cents: i64,
+    ) -> Result<PrivateResearchQuote, PrivateResearchRefusal> {
+        let quote = self.private_research_quote(cell)?;
+        if quote.firm_id != firm_id || quote.staff != staff || quote.fee_cents != fee_cents {
+            return Err(PrivateResearchRefusal::ChangedQuote);
+        }
+        self.economy.pay_private_research(
+            cell,
+            &FirmTerms {
+                firm_id: quote.firm_id.clone(),
+                staff,
+                fee_cents,
+                reserve_cents: quote.reserve_cents,
+            },
+        )?;
+        self.research.complete_private_contract(self.tick, &quote);
+        Ok(quote)
+    }
+
     /// Pays for so much research each month from now on.
     pub(super) fn do_fund_research(&mut self, effort: Effort) -> Result<(), NoCollege> {
         self.training.college().ok_or(NoCollege)?;
@@ -109,6 +154,156 @@ mod tests {
 
     fn save(city: &City) -> Vec<u8> {
         serde_json::to_vec(&city.saved()).unwrap()
+    }
+
+    #[test]
+    fn private_research_contract_is_paid_by_the_actual_staffed_firm() {
+        let mut city = with_college();
+        city.fund_research(Effort::Leading).unwrap();
+        let mut selected = None;
+        // Find a real operating manufacturer with actual filled jobs and no
+        // spendable cash above payroll. The quote will not invent either.
+        for _ in 0..1000 {
+            pass(&mut city, 1);
+            selected = city.economy().firms().find_map(|firm| {
+                (city.private_research_quote(firm.cell) == Err(PrivateResearchRefusal::CashReserve))
+                    .then_some(firm.cell)
+            });
+            if selected.is_some() {
+                break;
+            }
+        }
+        let cell = selected.expect("a staffed operating manufacturer is cash constrained");
+        let firm = city.economy().firm_at(cell).unwrap();
+        assert_eq!(firm.status, prism_domain::economy::FirmStatus::Operating);
+        assert!(firm.filled_jobs > 0);
+        let firm_id = firm.number.to_string();
+        let staff = firm
+            .filled_jobs
+            .min(crate::research::MAX_PRIVATE_RESEARCH_STAFF);
+        let fee = crate::research::private_research_fee(staff);
+        let actual = firm.account.unwrap();
+        let filled = firm.filled_jobs;
+        let before_capital = save(&city);
+        assert_eq!(
+            city.commission_private_research(cell, &firm_id, staff, fee),
+            Err(PrivateResearchRefusal::CashReserve)
+        );
+        assert_eq!(save(&city), before_capital);
+
+        // An explicit test-only private opening capital transfer, using the
+        // existing regional counterparty and sector earned flow. Do not
+        // fabricate workers, knowledge, or the contract's actual payment.
+        let contribution = 50_000;
+        let region = city.economy().ledger().balances.region;
+        let earned = city.economy().open_books()[&actual.sector].flows.earned;
+        let mut capital: serde_json::Value = serde_json::from_slice(&before_capital).unwrap();
+        let accounts = capital["firmAccounts"]["accounts"].as_array_mut().unwrap();
+        let account = accounts
+            .iter_mut()
+            .find(|it| it["firmId"] == firm_id)
+            .unwrap();
+        let sector = account["sector"].as_str().unwrap().to_owned();
+        account["cash"] = (actual.cash + contribution).into();
+        capital["firmAccounts"]["balances"]["region"] = (region - contribution).into();
+        capital["economyDomain"]["sectors"]["open"][sector]["flows"]["earned"] =
+            (earned + contribution).into();
+        let funded = City::load(&serde_json::to_vec(&capital).unwrap()).unwrap();
+        assert_eq!(
+            funded
+                .economy()
+                .firm_at(cell)
+                .unwrap()
+                .account
+                .unwrap()
+                .cash,
+            actual.cash + contribution
+        );
+        assert_eq!(
+            funded.economy().ledger().balances.region,
+            region - contribution
+        );
+        assert_eq!(
+            funded.economy().open_books()[&actual.sector].flows.earned,
+            earned + contribution
+        );
+        assert_eq!(funded.economy().firm_at(cell).unwrap().filled_jobs, filled);
+        assert_eq!(funded.treasury.balance(), city.treasury.balance());
+        assert_eq!(funded.research().knowledge(), city.research().knowledge());
+        city = funded;
+        let quote = city.private_research_quote(cell).unwrap();
+        let firm = city.economy().firm_at(cell).unwrap();
+        let account = firm.account.unwrap();
+        assert!(firm.filled_jobs > 0);
+        assert!(quote.staff <= firm.filled_jobs);
+        let ledger = *city.economy().ledger();
+        let spent = city.economy().open_books()[&account.sector].flows.spent;
+        let treasury = city.treasury.balance();
+        let knowledge = city.research().knowledge();
+        let before = save(&city);
+        assert_eq!(
+            city.commission_private_research(
+                cell,
+                &quote.firm_id,
+                quote.staff,
+                quote.fee_cents + 1
+            ),
+            Err(PrivateResearchRefusal::ChangedQuote)
+        );
+        assert_eq!(
+            city.commission_private_research(cell, "firm:0", quote.staff, quote.fee_cents),
+            Err(PrivateResearchRefusal::ChangedQuote)
+        );
+        assert_eq!(save(&city), before);
+
+        city.commission_private_research(cell, &quote.firm_id, quote.staff, quote.fee_cents)
+            .unwrap();
+        let after = city.economy().firm_at(cell).unwrap().account.unwrap();
+        assert_eq!(after.cash, account.cash - quote.fee_cents);
+        assert_eq!(after.debt, account.debt);
+        assert_eq!(after.last, account.last);
+        assert_eq!(city.treasury.balance(), treasury);
+        assert_eq!(
+            city.economy().ledger().balances.region,
+            ledger.balances.region + quote.fee_cents
+        );
+        assert_eq!(
+            city.economy().ledger().flows.research,
+            ledger.flows.research + quote.fee_cents
+        );
+        assert_eq!(
+            city.economy().open_books()[&account.sector].flows.spent,
+            spent + quote.fee_cents
+        );
+        assert!((city.research().knowledge() - knowledge - quote.gain).abs() < 1e-12);
+        assert!(quote.gain > 0.0 && city.research().knowledge() <= 1.0);
+
+        let completed = save(&city);
+        assert_ne!(completed, before);
+        assert!(
+            city.commission_private_research(cell, &quote.firm_id, quote.staff, quote.fee_cents)
+                .is_err()
+        );
+        assert_eq!(save(&city), completed);
+        let mut invalid: serde_json::Value = serde_json::from_slice(&completed).unwrap();
+        invalid["research"]["privateContract"]["feeCents"] = 1.into();
+        assert_eq!(
+            City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
+            Some(CityError::Damaged("research"))
+        );
+        let mut invalid: serde_json::Value = serde_json::from_slice(&completed).unwrap();
+        invalid["firmAccounts"]["flows"]
+            .as_object_mut()
+            .unwrap()
+            .remove("research");
+        assert_eq!(
+            City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
+            Some(CityError::Damaged("private research accounting"))
+        );
+        let mut restored = City::load(&completed).unwrap();
+        pass(&mut city, 50);
+        pass(&mut restored, 50);
+        assert_eq!(save(&city), save(&restored));
     }
 
     #[test]

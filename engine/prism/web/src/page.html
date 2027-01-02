@@ -679,6 +679,7 @@
             </select>
           </label>
           <p class="legend" data-community-status data-testid="community-status"></p>
+          <div data-community-area-controls></div>
         </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
@@ -1002,6 +1003,8 @@
           </label>
           <p class="legend" id="freight-dispatch-help">New dispatch rounds use the selected priority, but trucks still need routes, suppliers, stock, and room at warehouses. Existing shipments continue. Larger orders may leave small requests waiting; oldest-first can serve old exports before new supplies.</p>
           <p class="legend" data-freight-dispatch-status data-testid="freight-dispatch-status"></p>
+          <p class="legend" data-freight-expansion-status data-testid="freight-expansion-status" role="status"></p>
+          <button class="action-btn" type="button" data-action="expand-freight-slots" data-testid="expand-freight-slots">Buy 5 freight slots for $2,500</button>
         </section>
         <section class="economy-summary" aria-label="Petitions of firms"><h3>Petitions of firms</h3><p data-appeals data-testid="appeals"></p>
           <div data-appeal-answers hidden>
@@ -1153,6 +1156,16 @@
             <button type="button" data-testid="clear-housing-baseline" disabled>Clear baseline</button>
             <p role="status" data-testid="housing-comparison-status">Pin a baseline to compare changes in this city.</p>
             <div data-testid="housing-comparison"></div>
+          </section>
+          <section class="economy-summary" aria-label="Household type history">
+            <h3>Household type history</h3>
+            <label class="field-row"><span>Record household types</span>
+              <select data-household-kind-history data-testid="household-kind-history" aria-describedby="household-kind-history-help">
+                <option value="off">Citywide totals only (default)</option>
+                <option value="on">Record each household type</option>
+              </select>
+            </label>
+            <p class="legend" id="household-kind-history-help">Starting at the next month end, record real counts, work status, savings and debts by household type. Earlier months are not backfilled; turning off recording keeps previous observations until the ordinary 24-month limit expires.</p>
           </section>
           <div data-testid="households-people-panel" class="economy-summary"></div>
           <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
@@ -1974,6 +1987,14 @@
       <option value="es" lang="es">Español</option>
     </select>
     <p id="tutorial-language-hint">First city tutorial only. <span lang="es">El resto del juego está en inglés.</span></p>
+  </div>
+  <div class="menu-level">
+    <label for="gamepad-navigation">Gamepad inspection</label>
+    <select id="gamepad-navigation" aria-describedby="gamepad-navigation-hint">
+      <option value="off" selected>Off</option>
+      <option value="on">On</option>
+    </select>
+    <p id="gamepad-navigation-hint">Standard gamepad only: D-pad moves the map mark, A inspects, B clears. No construction commands. Release buttons after menus or reconnecting.</p>
   </div>
   <div class="menu-actions">
     <button type="button" data-do="tutorial">Start tutorial</button>

@@ -1,4 +1,7 @@
 """Schedule one actual pending permit's neighborhood hearing."""
+import re
+
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
 from rust_game import open_game
@@ -8,6 +11,33 @@ def check(width, height):
     with open_game(width, height, start="play-living") as game:
         page = game.page
         game.call("setSpeed", 0)
+        # The founding town leaves gaps between its inhabited homes. Zone real
+        # road-frontage gaps so the actual developer auctions can file permits.
+        original = game.save()
+        original_homes = {
+            tuple(map(int, house["buildingId"].split(":")[-1].split(",")))
+            for house in original["residents"]["households"]
+            if house.get("buildingId") and house["people"]
+        }
+        candidates = sorted({
+            (x + offset, y) for x, y in original_homes for offset in (-1, 1)
+            if y in (32, 35, 37, 40) and 49 <= x + offset <= 63
+            and (x + offset) % 2 == 0 and x + offset != 56
+        })
+        assert candidates
+        original_parcels = {it["id"] for it in original["urbanFabric"]["parcels"]}
+        for cell in candidates:
+            # The opposite use avoids merging a protected, already occupied
+            # residential/commercial or residential/industrial parcel.
+            tool = "zone-industrial" if cell[1] in (32, 35) else "zone-commercial"
+            before_zone = game.save()
+            try:
+                game.use(tool, cell)
+            except PlaywrightError as error:
+                assert "protected" in str(error).lower(), error
+                assert game.save() == before_zone
+        new_parcels = {it["id"] for it in game.save()["urbanFabric"]["parcels"]} - original_parcels
+        assert new_parcels, "real frontage zoning did not produce parcels"
         page.get_by_test_id("tab-city").click()
         sample = page.get_by_test_id("sample-site-hearings")
         report = page.get_by_test_id("site-hearings")
@@ -31,13 +61,20 @@ def check(width, height):
         assert not permit["variance"] and "siteHearingTick" not in permit
         delay = {15: 50, 10: 25}[permit["zoningTick"] - permit["filedTick"]]
         assert f"+{delay} ticks" in option.inner_text()
-        x, y = map(int, permit["lotId"].split(":")[-1].split(","))
+        coordinates = re.search(r"lot \((\d+), (\d+)\), neighbor \((\d+), (\d+)\)", option.inner_text())
+        assert coordinates, option.inner_text()
+        x, y, neighbor_x, neighbor_y = map(int, coordinates.groups())
+        if not permit["lotId"].startswith("lot:"):
+            assert permit["lotId"] in {it["id"] for it in before["urbanFabric"]["parcels"]}
+        else:
+            assert permit["lotId"] == f"lot:{x},{y}"
         homes = {
             tuple(map(int, house["buildingId"].split(":")[-1].split(",")))
             for house in before["residents"]["households"]
             if house.get("buildingId") and house["people"]
         }
-        assert any(abs(a - x) + abs(b - y) == 1 for a, b in homes)
+        assert (neighbor_x, neighbor_y) in homes
+        assert abs(neighbor_x - x) + abs(neighbor_y - y) == 1
         choice.select_option(value)
         page.get_by_test_id("apply-site-hearing").press("Enter")
         expect(page.locator("#notification")).to_contain_text(f"Site hearing scheduled: {delay} more ticks.")
