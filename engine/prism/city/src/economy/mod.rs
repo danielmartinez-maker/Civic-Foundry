@@ -15,6 +15,7 @@ pub mod markets;
 pub mod moving;
 pub mod names;
 pub mod orders;
+pub(crate) mod private_research;
 pub mod sector_books;
 pub mod sectors;
 pub mod stocks;
