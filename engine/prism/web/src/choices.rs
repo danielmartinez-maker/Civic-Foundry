@@ -173,6 +173,10 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-testid="alternate-feeder-toggle"]"#,
         "Feeder switch",
     ),
+    (
+        r#"[data-testid="primary-feeder-toggle"]"#,
+        "Primary feeder switch",
+    ),
     (r#"[data-testid="road-work-zones"] button"#, "Road works"),
     (
         r#"[data-testid="service-districts"] button"#,
