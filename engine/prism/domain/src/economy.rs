@@ -567,6 +567,9 @@ pub struct Statement {
     pub emission_tax: i64,
     pub interest: i64,
     pub capex: i64,
+    /// Voluntary private research contracts paid outside ordinary settlements.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub research: i64,
 }
 
 /// How long people have been without work. In saves since V33.
