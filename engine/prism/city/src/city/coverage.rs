@@ -445,6 +445,7 @@ fn pupil_preparation_credits_actual_high_school_capacity() {
 
     let mut control = city.clone();
     city.offer_school_preparation(true);
+    let mut normal = city.clone();
     let tick = city.tick + 50;
     let attendance = city.school_attendance().present();
     city.run_life_cycle(tick, 0.5);
@@ -461,16 +462,31 @@ fn pupil_preparation_credits_actual_high_school_capacity() {
     assert!(credited <= enrollment.report.enrolled * attendance + 1e-9);
     assert_eq!(preparation(&control), 0.0);
 
-    let bytes = city.save_file().unwrap();
-    let restored = City::load(&bytes).unwrap();
-    assert_eq!(preparation(&restored), credited);
+    // The direct lifecycle call above isolates exactly the seat allocation
+    // under test. A save must instead come from a fully stepped city: travel
+    // and all other clocked owners must have advanced along with its people.
+    for _ in 0..50 {
+        normal.step().unwrap();
+    }
+    let observed = preparation(&normal);
+    assert!(observed > 0.0);
+    let bytes = normal.save_file().unwrap();
+    let mut restored = City::load(&bytes).unwrap();
+    assert_eq!(preparation(&restored), observed);
+    for _ in 0..50 {
+        normal.step().unwrap();
+        restored.step().unwrap();
+    }
+    assert_eq!(normal.save_file(), restored.save_file());
 }
 
 #[test]
 fn pupil_preparation_missing_school_has_zero_credit_and_invalid_samples_refused() {
     let mut city = town();
     city.offer_school_preparation(true);
-    city.run_life_cycle(city.tick + 50, 1.0);
+    for _ in 0..50 {
+        city.step().unwrap();
+    }
     let samples: Vec<_> = city
         .named_people()
         .filter_map(|(_, person)| person.preparation)
