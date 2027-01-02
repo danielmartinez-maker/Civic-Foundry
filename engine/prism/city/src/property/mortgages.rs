@@ -725,8 +725,14 @@ mod runoff_tests {
                 scheduled.principal,
                 i128::from(after.principal_repaid - before.principal_repaid)
             );
-            assert_eq!(scheduled.interest, i128::from(after.interest_paid - before.interest_paid));
-            assert_eq!(scheduled.cash(), i128::from(after_balances.lenders - balances.lenders));
+            assert_eq!(
+                scheduled.interest,
+                i128::from(after.interest_paid - before.interest_paid)
+            );
+            assert_eq!(
+                scheduled.cash(),
+                i128::from(after_balances.lenders - balances.lenders)
+            );
             assert_eq!(
                 scheduled.cash(),
                 i128::from(balances.households - after_balances.households)
@@ -735,23 +741,43 @@ mod runoff_tests {
             assert_eq!(scheduled.opening, scheduled.principal + scheduled.closing);
             assert_eq!(
                 scheduled.opening,
-                forecast.bands.iter().map(|band| band[at].opening).sum::<i128>()
+                forecast
+                    .bands
+                    .iter()
+                    .map(|band| band[at].opening)
+                    .sum::<i128>()
             );
             assert_eq!(
                 scheduled.principal,
-                forecast.bands.iter().map(|band| band[at].principal).sum::<i128>()
+                forecast
+                    .bands
+                    .iter()
+                    .map(|band| band[at].principal)
+                    .sum::<i128>()
             );
             assert_eq!(
                 scheduled.interest,
-                forecast.bands.iter().map(|band| band[at].interest).sum::<i128>()
+                forecast
+                    .bands
+                    .iter()
+                    .map(|band| band[at].interest)
+                    .sum::<i128>()
             );
             assert_eq!(
                 scheduled.closing,
-                forecast.bands.iter().map(|band| band[at].closing).sum::<i128>()
+                forecast
+                    .bands
+                    .iter()
+                    .map(|band| band[at].closing)
+                    .sum::<i128>()
             );
             assert_eq!(
                 scheduled.maturities,
-                forecast.bands.iter().map(|band| band[at].maturities).sum::<usize>()
+                forecast
+                    .bands
+                    .iter()
+                    .map(|band| band[at].maturities)
+                    .sum::<usize>()
             );
         }
         assert_eq!(book.saved(), saved);
