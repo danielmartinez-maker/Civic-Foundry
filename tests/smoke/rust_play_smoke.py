@@ -3619,12 +3619,17 @@ def check_counseling_desk() -> None:
             assert value and value.startswith("service:")
             desk.select_option(value)
             apply.press("Enter")
-            expect(status).to_contain_text("Desk capacity:")
-            expect(status).to_contain_text("left waiting:")
-            expect(desk).to_be_focused()
+            expect(page.locator("#notification")).to_contain_text("Counseling desk policy updated")
             configured = game.save()
             assert configured["counselingDesk"] == int(value.split(":")[1])
             assert "counselors" not in configured
+            expect(status).to_contain_text("Desk capacity:")
+            expect(status).to_contain_text("left waiting:")
+            expect(desk).to_be_focused()
+            page.get_by_test_id("undo").press("Enter")
+            assert game.save() == before
+            page.get_by_test_id("redo").press("Enter")
+            assert game.save() == configured
             game.load(configured)
             expect(desk).to_have_value(value)
             assert game.save() == configured

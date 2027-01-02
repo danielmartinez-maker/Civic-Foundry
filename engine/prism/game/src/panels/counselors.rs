@@ -63,7 +63,7 @@ pub fn desk_controls(city: &City) -> String {
         let active = selected == Some(number);
         let choice = if active { " selected" } else { "" };
         let staffing = service.operation().staffing_ratio;
-        let disabled = if active || staffing > 0.0 {
+        let disabled = if active || city.counseling_desk_capacity(number) > 0 {
             ""
         } else {
             " disabled"

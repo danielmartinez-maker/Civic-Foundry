@@ -51,20 +51,7 @@ impl City {
         self.features.counselors.pay(is_paid);
     }
 
-    pub fn set_counseling_desk(&mut self, site: Option<String>) -> Result<(), String> {
-        let number = match site {
-            None => None,
-            Some(site) => Some(
-                site.strip_prefix("service:")
-                    .and_then(|part| part.parse::<u64>().ok())
-                    .filter(|number| format!("service:{number}") == site)
-                    .ok_or_else(|| "Choose an existing staffed clinic or hospital.".to_owned())?,
-            ),
-        };
-        self.choose_counseling_desk(number)
-    }
-
-    pub(super) fn do_choose_counseling_desk(&mut self, desk: Option<u64>) -> Result<(), String> {
+    pub(super) fn do_set_counseling_desk(&mut self, desk: Option<u64>) -> Result<(), String> {
         if let Some(number) = desk
             && !self
                 .services
@@ -76,6 +63,15 @@ impl City {
         }
         self.features.counselors.set_desk(desk);
         Ok(())
+    }
+
+    /// Actual currently staffed monthly capacity for a selectable facility.
+    pub fn counseling_desk_capacity(&self, number: u64) -> u64 {
+        self.services
+            .list()
+            .iter()
+            .find(|service| desk_number(service) == Some(number))
+            .map_or(0, desk_capacity)
     }
 
     pub(super) fn desk_site(&self) -> Option<&Service> {
@@ -203,20 +199,11 @@ mod tests {
             .services
             .list()
             .iter()
-            .find(|service| {
-                matches!(
-                    service.definition.kind,
-                    crate::services::ServiceKind::Clinic | crate::services::ServiceKind::Hospital
-                ) && service.upkeep.staff > 0
-            })
-            .expect("living city has staffed healthcare")
-            .id
-            .clone();
+            .filter(|service| desk_capacity(service) > 0)
+            .find_map(desk_number)
+            .expect("living city has staffed healthcare");
         let before = save(&city);
-        assert!(
-            city.set_counseling_desk(Some("service:9999999".to_owned()))
-                .is_err()
-        );
+        assert!(city.set_counseling_desk(Some(9999999)).is_err());
         assert_eq!(save(&city), before);
         city.set_counseling_desk(Some(clinic_id)).unwrap();
         let report = city.counseling_desk_report().expect("configured desk");
@@ -250,7 +237,7 @@ mod tests {
             .iter()
             .position(|service| desk_capacity(service) > 0 && desk_number(service).is_some())
             .unwrap();
-        let id = city.services.list()[at].id.clone();
+        let id = desk_number(&city.services.list()[at]).unwrap();
         city.set_counseling_desk(Some(id)).unwrap();
         let configured = save(&city);
         assert_eq!(save(&City::load(&configured).unwrap()), configured);

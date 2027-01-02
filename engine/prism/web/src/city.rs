@@ -643,12 +643,23 @@ impl App {
                 let selector = "[data-testid=counseling-desk]";
                 let site = page::find::<Element>(selector).map(|field| page::value_of(&field));
                 if let Some(site) = site {
-                    let site = (!site.is_empty()).then_some(site);
-                    let result = self.city.set_counseling_desk(site);
+                    let parsed = if site.is_empty() {
+                        Ok(None)
+                    } else {
+                        site.strip_prefix("service:")
+                            .and_then(|part| part.parse::<u64>().ok())
+                            .filter(|number| format!("service:{number}") == site)
+                            .map(Some)
+                            .ok_or_else(|| {
+                                "Choose an existing staffed clinic or hospital.".to_owned()
+                            })
+                    };
+                    let result = parsed.and_then(|site| self.city.set_counseling_desk(site));
                     let changed = result.is_ok();
                     self.tell(result.map(|()| "Counseling desk policy updated.".to_owned()));
                     if changed {
                         self.edited();
+                        self.show_panel();
                     }
                     page::focus(selector);
                 }
