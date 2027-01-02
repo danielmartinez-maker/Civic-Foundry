@@ -13,6 +13,8 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 College partnerships: from `engine/prism`, run `cargo test -p prism-city idn01_college_cluster` for range, staffed jobs, deduplication and the monthly specialties learning comparison. `python tests/smoke/rust_college_clusters_smoke.py` exercises the actual college Inspector and Economy promotion, same-save continuation and withdrawal at two viewport sizes.
 
+For [player-drawn opinion areas](POL01_PUBLIC_OPINION.md), run `cargo test -p prism-city player_drawn_opinion_areas` and `cargo test -p prism-game drawn_area_reports` in `engine/prism`. After building, run `python tests/smoke/rust_area_opinion_smoke.py` for actual home readback, empty-area handling, and reload/removal at both viewport sizes.
+
 ## Where tests go
 
 | What changed | Test |

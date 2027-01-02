@@ -320,6 +320,9 @@ impl Tally {
     }
 }
 
+/// Player-drawn policy areas, including those without a resident opinion.
+pub type AreaOpinions = Vec<(u32, Option<Opinion>)>;
+
 /// What the city thinks, and each of its districts.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PublicOpinion {

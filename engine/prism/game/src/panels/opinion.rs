@@ -51,9 +51,10 @@ pub fn verdict(opinion: &Opinion) -> String {
 
 /// Values are short, so that there is room for what they are about.
 pub fn html(city: &City) -> String {
-    let opinion = city.public_opinion();
+    let (opinion, areas) = city.public_opinion_with_areas();
+    let area_report = area_opinion_html(&areas);
     let Some(all) = &opinion.city else {
-        return r#"<p class="dashboard-empty">Nobody lives here yet.</p>"#.to_owned();
+        return format!(r#"<p class="dashboard-empty">Nobody lives here yet.</p>{area_report}"#);
     };
     let row = |place: &str, it: &Opinion| {
         let label = format!("{place}: {}, {}", adults(it), main_concern(it));
@@ -79,7 +80,7 @@ pub fn html(city: &City) -> String {
     });
     let help = "Adults approve if the city gives them what they care about. Families look at schools, older people at healthcare, and those who earn less at the cost of homes.";
     format!(
-        r#"{}<h4>Who approves</h4>{}<p class="legend">{}</p><h4>How satisfied people are</h4>{}"#,
+        r#"{}<h4>Who approves</h4>{}<p class="legend">{}</p><h4>How satisfied people are</h4>{}{area_report}"#,
         elections::html(city, all),
         rows_html(&rows),
         escape(help),
@@ -87,9 +88,48 @@ pub fn html(city: &City) -> String {
     )
 }
 
+fn area_opinion_html(areas: &[(u32, Option<Opinion>)]) -> String {
+    if areas.is_empty() {
+        return String::new();
+    }
+    let rows = areas.iter().map(|(number, opinion)| match opinion {
+        Some(it) => Row::new(
+            format!("Policy area {number}: {}, {}", adults(it), main_concern(it)),
+            percent(it.approval),
+        ),
+        None => Row::new(
+            format!("Policy area {number}: no measured adult opinion"),
+            "—",
+        ),
+    });
+    let rows: Vec<_> = rows.collect();
+    format!(
+        r#"<section data-testid="area-opinion"><h4>Player-drawn opinion areas</h4><p class="legend">Based on adults living in the homes of each policy area. These are separate reports, not election constituencies or service districts. Adults without a home are counted citywide only.</p>{}</section>"#,
+        rows_html(&rows),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drawn_area_reports_match_home_and_explain_empty_areas() {
+        let mut city = City::living().ok().unwrap();
+        let (cell, opinion) = city.public_opinion().homes[0].clone();
+        assert!(!html(&city).contains("area-opinion"));
+        let number = city.draw_area(None, &[cell]).unwrap();
+        let report = html(&city);
+        assert!(report.contains(&format!(
+            "Policy area {number}: {}, {}",
+            adults(&opinion),
+            main_concern(&opinion)
+        )));
+        assert!(report.contains("not election constituencies or service districts"));
+        let mut empty = City::starter().ok().unwrap();
+        empty.draw_area(None, &[0]).unwrap();
+        assert!(html(&empty).contains("Policy area 1: no measured adult opinion"));
+    }
 
     #[test]
     fn players_read_who_approves_and_why() {
