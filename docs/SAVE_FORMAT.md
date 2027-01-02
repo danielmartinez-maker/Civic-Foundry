@@ -255,7 +255,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="soil"></a>
 
-**Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
+**Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. Municipal treatment reduces or removes the existing cell entry and posts the fee to the existing treasury. No extra fields are added; a fully clean site is omitted. See [Pipes, sewers and dirty ground](UTL11_PIPES.md) and [soil treatment](ENV04_SOIL_TREATMENT.md).
 
 <a id="heating"></a>
 
@@ -1293,7 +1293,7 @@ Housing follows the same progressive rule at the V7 link. Saves before V7 carry 
 
 ## Derived and non-persisted state
 
-Municipal utility corridors use the existing easement record in `urbanFabric.easements`, with kind `utility`, a reserved `easement:municipal-utility-corridor:<parcel-id>` identifier, exactly one known vacant unowned parcel, and a validated two-point anchor inside it. The city refuses contradictory reserved records and builds protection from the survey at load; there is no new save field or version. Older utility easements keep their existing meaning and cannot be released through the new municipal control.
+Municipal utility corridors use the existing easement record in `urbanFabric.easements`, with kind `utility`, a reserved `easement:municipal-utility-corridor:<parcel-id>` identifier, exactly one known vacant unowned parcel, and a validated two-point anchor inside it. The city refuses contradictory reserved records and builds protection from the survey at load; there is no new save field or version. Older utility easements keep their existing meaning and cannot be released through the new municipal control. BLD-03 relocates the same kind of legal reserve atomically by creating the eligible replacement parcel’s existing namespaced record in an isolated survey candidate and removing the source record before swapping the graph/cache. Only the new parcel’s normal record persists; the typed journal edit carries both expected parcel identities. There is no new field, migration, or physical pipe relocation.
 
 The [stormwater detention preview](UTL01_STORMWATER_DETENTION.md) reads the current ground, drainage and seal mask. A proposal, its result, and the chosen capacity are not city state. There is no save field, migration or replay command.
 

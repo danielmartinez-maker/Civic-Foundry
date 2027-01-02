@@ -88,6 +88,16 @@ impl Soil {
         }
     }
 
+    /// Removes at most the requested amount of the actual normalized dirt stock.
+    pub(crate) fn treat(&mut self, cell: usize, amount: f64) {
+        let left = self.at(cell) - amount.min(self.at(cell));
+        if left > 0.0 {
+            self.dirt.insert(cell, left);
+        } else {
+            self.dirt.remove(&cell);
+        }
+    }
+
     /// The end of a month. Some fades, and some runs downhill. `downhill` is the next cell,
     /// if there is one.
     pub(crate) fn pass_month(
