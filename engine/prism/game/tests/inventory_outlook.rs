@@ -133,6 +133,25 @@ fn firm_inspector_separates_target_dispatched_and_unassigned_cargo() {
     );
     assert!(text.contains("4.0 units short of target"), "{text}");
     assert_eq!(text, inspect::cell(&control, cell).text());
+    let firm = observed.economy().firm_at(cell).unwrap();
+    let effects = observed
+        .obstructions()
+        .effects(observed.network(), observed.tick);
+    let arrivals = observed.economy().input_arrival_bounds(
+        firm,
+        observed.network(),
+        observed.junctions(),
+        &effects,
+        observed.tick,
+    );
+    // Historical and waiting orders are not arrivals; one cargo has one order.
+    assert_eq!(arrivals.iter().map(|item| item.quantity).sum::<f64>(), live);
+    assert!(arrivals.iter().all(|item| item.road_ticks != Some(0)));
+    assert_eq!(
+        inspect::input_arrival_html(&observed, cell),
+        inspect::input_arrival_html(&control, cell)
+    );
+    assert!(inspect::input_arrival_html(&observed, cell).contains("not a delivery promise"));
     assert!(bytes == serde_json::to_vec(&observed.saved()).unwrap());
     for _ in 0..50 {
         observed.step().unwrap();
