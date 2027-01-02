@@ -703,7 +703,9 @@ mod tests {
                     a.source_yield_units - a.source_yield_units / 5
                 );
                 assert_eq!(b.reserved_units, a.source_yield_units / 5);
-                let budget = budgets.entry(a.cell).or_insert((b.source_yield_units, 0, 0));
+                let budget = budgets
+                    .entry(a.cell)
+                    .or_insert((b.source_yield_units, 0, 0));
                 budget.1 += after.intake_units();
                 budget.2 += usize::from(after.connected);
             }
@@ -728,6 +730,9 @@ mod tests {
                 initial + reserved.production_units
             );
         }
-        assert!(shared, "fixture must have a genuinely shared nonempty source");
+        assert!(
+            shared,
+            "fixture must have a genuinely shared nonempty source"
+        );
     }
 }
