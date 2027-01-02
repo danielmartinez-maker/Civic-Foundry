@@ -847,19 +847,31 @@ mod tests {
         buildings.put(1, site(5));
         buildings.put(2, site(6));
         let held = buildings.id_at(1).unwrap();
-        buildings.set_commissioning_required(1, held, 0, true).unwrap();
-        assert!(buildings.set_commissioning_required(1, held, 4, false).is_err());
+        buildings
+            .set_commissioning_required(1, held, 0, true)
+            .unwrap();
+        assert!(
+            buildings
+                .set_commissioning_required(1, held, 4, false)
+                .is_err()
+        );
         buildings.open(5);
         assert!(!buildings.in_use(1));
         buildings.open(6);
         assert!(!buildings.in_use(1));
         assert!(buildings.in_use(2));
-        buildings.set_commissioning_required(1, held, 6, false).unwrap();
+        buildings
+            .set_commissioning_required(1, held, 6, false)
+            .unwrap();
         buildings.open(6);
         assert!(buildings.in_use(1));
         buildings.remove(1);
         buildings.put(1, site(12));
-        assert!(buildings.set_commissioning_required(1, held, 7, true).is_err());
+        assert!(
+            buildings
+                .set_commissioning_required(1, held, 7, true)
+                .is_err()
+        );
         buildings.open(12);
         assert!(buildings.in_use(1));
     }
