@@ -516,7 +516,7 @@ Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, resid
 
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
-The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. It persists nothing and makes no reservations.
+The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. The optional Inspector arrival disclosure also reads the current freight route, progress, receiving window and obstruction/junction state on demand. It persists nothing and makes no reservations.
 
 Freight requires a bijection between dispatched orders and vehicles carrying shipments: the order assignment, destination, commodity and quantity must agree; exports must use their named exporter. Each live shipment must have exactly one matching cargo token. Historical delivered or cancelled orders need no truck. A contradictory import is refused instead of silently reconstructing or orphaning cargo. No new fields or save format are required.
 
