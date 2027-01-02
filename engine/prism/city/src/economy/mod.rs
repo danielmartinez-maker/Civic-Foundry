@@ -3208,6 +3208,42 @@ mod supplier_index_tests {
     }
 
     #[test]
+    fn gateway_import_quota_is_bounded_and_journaled() {
+        use crate::city::City;
+        let mut city = City::starter().ok().expect("starter city");
+        let width = city.world.terrain().grid.width;
+        let gate = city
+            .economy()
+            .gateways()
+            .next()
+            .expect("starter gateway")
+            .0
+            .cell(width);
+        let before = city.save_file().expect("starting save");
+        assert_eq!(city.economy().gateway_import_quota(gate), Some(60));
+        assert!(city.set_gateway_import_quota(gate, 1).is_err());
+        assert!(city.set_gateway_import_quota(usize::MAX, 15).is_err());
+        assert_eq!(city.save_file().expect("unaffected save"), before);
+        city.set_gateway_import_quota(gate, 0)
+            .expect("valid closed quota");
+        assert_eq!(city.economy().gateway_import_quota(gate), Some(0));
+        let saved = city.save_file().expect("quota save");
+        let mut loaded = City::load(&saved).expect("valid quota save");
+        assert_eq!(loaded.economy().gateway_import_quota(gate), Some(0));
+        let mut replay = City::load(&before).expect("starting replay");
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        assert_eq!(saved, replay.save_file().expect("replayed quota save"));
+        assert_eq!(saved, loaded.save_file().expect("roundtrip quota save"));
+        loaded
+            .set_gateway_import_quota(gate, 60)
+            .expect("default quota");
+        assert_eq!(loaded.economy().gateway_import_quota(gate), Some(60));
+        assert!(
+            !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("gatewayImportQuotas")
+        );
+    }
+
+    #[test]
     fn freight_dispatch_ordering_is_optional_validated_and_journaled() {
         use crate::city::City;
         let mut city = City::living().ok().unwrap();
