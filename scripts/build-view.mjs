@@ -25,7 +25,8 @@ function cargo(...args) {
 await access(join(root, "dist", "index.html")).catch(() => {
   throw new Error("There is no build of the game. Run `npm run build` first.");
 });
-const release = ["--release", "--locked", "--target-dir", built];
+// PRF-08: CI verifies with the ci profile; releases keep fat LTO.
+const profile = process.env.CIVIC_BUILD_PROFILE || "release";
 cargo(
   "build",
   "-p",
@@ -34,13 +35,28 @@ cargo(
   "page",
   "--target",
   target,
-  ...release,
+  "--profile",
+  profile,
+  "--locked",
+  "--target-dir",
+  built,
 );
 const out = join(root, "dist", "view");
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
-const module = join(built, target, "release", "prism_view.wasm");
-cargo("run", "--quiet", "--locked", "-p", "prism-bundle", "--", module, out);
+const module = join(built, target, profile, "prism_view.wasm");
+cargo(
+  "run",
+  "--quiet",
+  "--profile",
+  profile,
+  "--locked",
+  "-p",
+  "prism-bundle",
+  "--",
+  module,
+  out,
+);
 const page = join(engine, "view");
 await copyFile(join(page, "page.html"), join(out, "index.html"));
 await copyFile(join(page, "start.js"), join(out, "start.js"));

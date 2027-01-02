@@ -1,6 +1,8 @@
 # Civic Foundry Test Matrix
 
-This matrix is the canonical map from repository contracts to local commands and CI evidence. The workflows are `.github/workflows/ci.yml`, `desktop-windows.yml` (Windows packaging) and `native-mirror.yml` (C++).
+This matrix is the canonical map from repository contracts to local commands and CI evidence. The workflows are `.github/workflows/ci.yml`, `desktop-windows.yml` (manual Windows packaging fallback) and `native-mirror.yml` (C++).
+
+Since PRF-08, CI runs the same suites in parallel instead of in one sequential job: the game is built once and shared with the browser smokes and the Windows package, the play smoke's checks fan out over twelve shards (`CIVIC_PLAY_SHARD=i/n`; together they run every check once), and Rust format/lints and tests run beside the build. `acceptance`, `rust` and `package` are gate jobs over those parts. Claim/docs-only changes run only the fast lane, because they cannot change the game. Pull requests and main verify with the `ci` Cargo profile (thin LTO, parallel codegen); release tags build the shipped fat-LTO `release` profile.
 
 ## Commands
 
