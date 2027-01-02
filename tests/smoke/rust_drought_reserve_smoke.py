@@ -17,15 +17,23 @@ def check(width: int, height: int) -> None:
         # Real facilities beside the actual starter arterial, crossing the river.
         # Only legal dry sites succeed; no source or water stock is invented.
         cells = []
+        budget_exhausted = False
         for y in range(34, 57):
             for x in (44, 46):
                 try:
                     game.use("water", (x, y))
                 except Error as error:
+                    if "insufficient funds" in str(error):
+                        assert len(cells) >= 2, error
+                        budget_exhausted = True
+                        break
                     assert "unbuildable terrain" in str(error), error
                 else:
                     cells.append((x, y))
+            if budget_exhausted:
+                break
         assert len(cells) >= 2
+        print(f"Actual legal waterworks: {len(cells)}, sites={cells}, budget exhausted={budget_exhausted}")
 
         page.get_by_test_id("tab-city").click()
         policy = page.get_by_test_id("drought-source-reserve")
@@ -71,12 +79,26 @@ def check(width: int, height: int) -> None:
         game.step(10)
         inspector = page.locator("#inspector-content")
         reads = []
+        producing_shared = []
         for cell in cells:
             game.call("inspect", *cell)
             text = inspector.inner_text()
             if "source units withheld once" in text:
                 reads.append(text)
+                mapped = re.search(r"Mapped (?:lake|river|channel) intake at tick (\d+): (\d+) / (\d+) units used · (\d+) connected pumps? · (\d+) unused", text)
+                produced = re.search(r"This pump produced (\d+) units", text)
+                reserved = re.search(r"(\d+) source units withheld once", text)
+                assert mapped and reserved, text
+                tick, used, cap, pumps, unused = map(int, mapped.groups())
+                withheld = int(reserved[1])
+                assert used <= cap and unused == cap - used and withheld > 0
+                actual = int(produced[1]) if produced else 0
+                assert actual <= used
+                print(f"Mapped reserve {cell}: tick={tick}, produced={actual}, used={used}/{cap}, pumps={pumps}, reserved={withheld}")
+                if pumps >= 2 and actual > 0:
+                    producing_shared.append(cell)
         assert reads, "expected an actual mapped source reserve in a committed utility pass"
+        assert len(producing_shared) >= 2, f"expected real positive production from two pumps sharing mapped surface intakes: {producing_shared}"
         print(f"UTL03_DROUGHT_RESERVE_PASS {width}x{height}: {baseline[1]} worst, {active} active")
 
 
