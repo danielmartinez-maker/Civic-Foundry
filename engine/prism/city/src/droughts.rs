@@ -198,7 +198,7 @@ mod tests {
         assert!(City::load(wrong.to_string().as_bytes()).is_err());
     }
     #[test]
-    fn drought_source_reserve_round_trip_and_default_does_not_change_wells() {
+    fn drought_source_reserve_round_trip_and_reduces_live_surface_forecast() {
         let mut city = dry_town();
         let save = |city: &City| serde_json::to_value(city.saved()).unwrap();
         assert!(save(&city).get("droughtSourceReserve").is_none());
@@ -208,8 +208,11 @@ mod tests {
         assert!(city.is_reserving_drought_sources());
         assert_eq!(save(&city)["droughtSourceReserve"], true);
         assert_eq!(city.water_outlook(Some(0.0)), usual);
-        // City::living uses ordinary wells, not generated surface hydrology.
-        assert_eq!(city.water_outlook(Some(1.0)), worst);
+        // The living coastal city actually uses mapped surface intakes.
+        let restricted = city.water_outlook(Some(1.0));
+        assert_eq!(restricted.makes, 144);
+        assert_eq!(worst.makes, 180);
+        assert_eq!(restricted.needs, worst.needs);
         let mut loaded = City::load(&city.save_file().unwrap()).unwrap();
         assert!(loaded.is_reserving_drought_sources());
         assert_eq!(save(&loaded), save(&city));
