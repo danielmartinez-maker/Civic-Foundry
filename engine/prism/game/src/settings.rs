@@ -421,6 +421,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("wells", "Deep wells", |city| city.groundwater().has_wells(), City::drill_wells,
         "none" = false, "Water plants leave the ground water alone.";
         "deep" = true, "Water plants pump ground water.";),
+    setting!("site-rated-wells", "Deep well site rating", |city| city.groundwater().site_rated(), City::rate_well_sites,
+        "uniform" = false, "Deep wells use the standard regional yield.";
+        "rated" = true, "Deep wells use the local groundwater depth rating.";),
     setting!("step-free", "Ramps and lifts", |city| city.step_free().is_built(), City::build_step_free,
         "none" = false, "The city no longer builds or repairs ramps and lifts.";
         "built" = true, "The city builds ramps and lifts.";),
