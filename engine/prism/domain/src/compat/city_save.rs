@@ -351,6 +351,8 @@ pub struct SavedCity {
     /// Absent if the city pays no counselors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counselors: Option<SavedCounselors>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counseling_desk: Option<u64>,
     /// Absent if nothing worth telling has happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chronicle: Option<SavedChronicle>,
@@ -1846,6 +1848,7 @@ pub struct ImportedCity {
     pub appeals: Option<SavedAppeals>,
     pub leaving: Option<SavedLeaving>,
     pub counselors: Option<SavedCounselors>,
+    pub counseling_desk: Option<u64>,
     pub chronicle: Option<SavedChronicle>,
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
@@ -2009,6 +2012,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     {
         return Err(P2AError::Decode {
             message: "appeals.open.continued requires save format 2".into(),
+        });
+    }
+    if save.counseling_desk.is_some()
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "counselingDesk requires save format 2".into(),
         });
     }
     if save.council_bond_vote.is_some()
@@ -2264,6 +2274,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         appeals: save.appeals,
         leaving: save.leaving,
         counselors: save.counselors,
+        counseling_desk: save.counseling_desk,
         chronicle: save.chronicle,
         hearings: save.hearings,
         research: save.research,

@@ -145,7 +145,7 @@ use crate::stress::Stress;
 use crate::subsidies::Subsidies;
 use crate::tariffs::SocialTariff;
 use crate::taxes::{Comparison, TaxRefusal, Taxes};
-use crate::tolls::{InvalidTollRate, TOLL_POINT_COST, TollRefusal, Tolls};
+use crate::tolls::{InvalidTollRate, TOLL_POINT_COST, TollCapRefusal, TollRefusal, Tolls};
 use crate::traffic::{Surroundings, Traffic};
 use crate::transit::Transit;
 use crate::transit::saves::{Land, lines_with_ledgers};
@@ -715,7 +715,7 @@ impl City {
         let mods = std::mem::take(&mut saved.mods);
         let definitions = Definitions::load(mods).map_err(CityError::Mods)?;
         let now = saved.land.tick;
-        let features = features::Features::load(&mut saved, now)?;
+        let mut features = features::Features::load(&mut saved, now)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
@@ -768,6 +768,16 @@ impl City {
         buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
+        if let Some(desk) = saved.counseling_desk {
+            if !services
+                .list()
+                .iter()
+                .any(|service| counselors::desk_number(service) == Some(desk))
+            {
+                return Err(CityError::Damaged("counselingDesk"));
+            }
+            features.counselors.set_desk(Some(desk));
+        }
         let areas = Areas::load(saved.areas, grid.len())?;
         let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
@@ -3065,6 +3075,15 @@ impl City {
     /// Sets what each traveler in a car pays at a toll point.
     fn do_set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
         self.tolls.set_rate(rate)
+    }
+
+    /// Caps only one existing point's actual directional toll, or restores ordinary pricing.
+    fn do_set_toll_point_cap(
+        &mut self,
+        cell: usize,
+        max_cents: Option<u32>,
+    ) -> Result<(), TollCapRefusal> {
+        self.tolls.set_point_cap(cell, max_cents)
     }
 
     /// Builds a toll point on a road, or removes the one that is there. Returns whether

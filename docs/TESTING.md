@@ -228,3 +228,5 @@ The BLD-02/UTL-07 native municipal_corridors integration additionally closes a r
 **Municipal soil treatment (ENV-04).** From `engine/prism`, run `cargo test -p prism-city --lib municipal_soil_treatment`. The portable housing smoke runs `rust_soil_treatment_smoke.py` at both viewport sizes with actual Inspector quote, treatment, protected land, keyboard undo/redo, save reload and contrast checks.
 
 The ENV-04/BLD-03 cross regression exercises one real soil-treatment transaction and one legal reserve relocation with a controlled existing sewage spill, preserving the separate Soil, Treasury and cadastral authorities and exact reload/replay. The housing acceptance runs `rust_corridor_soil_cross_smoke.py` in both viewports.
+
+HLT-05: `cargo test -p prism-city --lib counseling_desk` covers bounded actual capacity, invalid identities, unstaffed suspension and exact save continuation. The portable play smoke checks both desktop viewport sizes.

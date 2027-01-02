@@ -3,7 +3,39 @@
 use super::City;
 use super::features::InCity;
 use crate::counselors::{COST_PER_HEAD, Counselors, help};
+use crate::services::{Service, ServiceKind};
 use crate::stress::Stress;
+
+/// Fixed monthly full-staff counseling capacity. A desk is not a medical bed.
+pub const DESK_SLOTS: u64 = 20;
+pub const DESK_RADIUS: usize = 12;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CounselingDeskReport {
+    pub capacity: u64,
+    pub eligible: u64,
+    pub served: u64,
+    pub waiting: u64,
+    pub served_people: f64,
+}
+
+pub(super) fn desk_number(service: &Service) -> Option<u64> {
+    if !matches!(
+        service.definition.kind,
+        ServiceKind::Clinic | ServiceKind::Hospital
+    ) {
+        return None;
+    }
+    service.id.strip_prefix("service:")?.parse().ok()
+}
+
+pub(super) fn desk_capacity(service: &Service) -> u64 {
+    let operation = service.operation();
+    if operation.effective_capacity <= 0.0 {
+        return 0;
+    }
+    (DESK_SLOTS as f64 * operation.staffing_ratio.clamp(0.0, 1.0)).floor() as u64
+}
 
 impl InCity for Counselors {
     fn read(&self, _: &City) {}
@@ -19,6 +51,46 @@ impl City {
         self.features.counselors.pay(is_paid);
     }
 
+    pub fn set_counseling_desk(&mut self, site: Option<String>) -> Result<(), String> {
+        let number = match site {
+            None => None,
+            Some(site) => Some(
+                site.strip_prefix("service:")
+                    .and_then(|part| part.parse::<u64>().ok())
+                    .filter(|number| format!("service:{number}") == site)
+                    .ok_or_else(|| "Choose an existing staffed clinic or hospital.".to_owned())?,
+            ),
+        };
+        self.choose_counseling_desk(number)
+    }
+
+    pub(super) fn do_choose_counseling_desk(&mut self, desk: Option<u64>) -> Result<(), String> {
+        if let Some(number) = desk
+            && !self
+                .services
+                .list()
+                .iter()
+                .any(|service| desk_number(service) == Some(number) && desk_capacity(service) > 0)
+        {
+            return Err("Choose an existing staffed clinic or hospital.".to_owned());
+        }
+        self.features.counselors.set_desk(desk);
+        Ok(())
+    }
+
+    pub(super) fn desk_site(&self) -> Option<&Service> {
+        let number = self.counselors().desk()?;
+        self.services
+            .list()
+            .iter()
+            .find(|service| desk_number(service) == Some(number))
+    }
+
+    pub fn counseling_desk_report(&self) -> Option<CounselingDeskReport> {
+        self.counselors().desk()?;
+        self.stress_with_report(true, self.opening_hours).1
+    }
+
     /// How well healthcare reaches a building, from 0 to 1.
     fn care_at(&self, cell: usize) -> f64 {
         let access = self.access.get(&cell);
@@ -32,6 +104,9 @@ impl City {
 
     /// How many residents counselors reach, with the people and clinics of now.
     pub fn reached_by_counselors(&self) -> f64 {
+        if let Some(report) = self.counseling_desk_report() {
+            return report.served_people;
+        }
         let people = self.households.people_by_cell().iter();
         people.fold(0.0, |sum, (&cell, people)| {
             sum + people * self.care_at(cell)
@@ -164,6 +239,32 @@ mod tests {
         assert_eq!(save(&loaded), save(&city));
         city.set_counseling_desk(None).unwrap();
         assert!(city.counseling_desk_report().is_none());
+    }
+
+    #[test]
+    fn counseling_desk_unstaffed_and_corrupted_site_do_not_receive_help() {
+        let mut city = town(900);
+        let at = city
+            .services
+            .list()
+            .iter()
+            .position(|service| desk_capacity(service) > 0 && desk_number(service).is_some())
+            .unwrap();
+        let id = city.services.list()[at].id.clone();
+        city.set_counseling_desk(Some(id)).unwrap();
+        let configured = save(&city);
+        assert_eq!(save(&City::load(&configured).unwrap()), configured);
+        let mut damaged = serde_json::to_value(city.saved()).unwrap();
+        damaged["counselingDesk"] = serde_json::json!(9999999);
+        assert_eq!(
+            City::load(damaged.to_string().as_bytes()).err(),
+            Some(CityError::Damaged("counselingDesk"))
+        );
+        city.services.list[at].upkeep.staff = 0;
+        assert_eq!(city.counseling_desk_report().unwrap().capacity, 0);
+        assert_eq!(city.counselors_cost(), 0.0);
+        city.pay_counselors(true);
+        assert_eq!(city.stress_if(true), city.stress_if(false));
     }
 
     fn save(city: &City) -> Vec<u8> {

@@ -14,6 +14,7 @@ pub const COST_PER_HEAD: f64 = 0.4;
 pub struct Counselors {
     is_paid: bool,
     owed: f64,
+    desk: Option<u64>,
 }
 
 /// The share of what weighs on people that counselors take away. `care` is how well
@@ -31,15 +32,20 @@ impl Feature for Counselors {
         Self {
             is_paid: paid,
             owed,
+            desk: None,
         }
     }
 
     fn to_saved(&self) -> Self::Saved {
-        let Self { is_paid, owed } = *self;
+        let Self { is_paid, owed, .. } = *self;
         SavedCounselors {
             paid: is_paid,
             owed,
         }
+    }
+
+    fn saved(&self) -> Option<SavedCounselors> {
+        (self.is_paid || self.owed != 0.0).then(|| self.to_saved())
     }
 
     fn can_be(&self, _: u64) -> bool {
@@ -53,6 +59,14 @@ impl Feature for Counselors {
 }
 
 impl Counselors {
+    pub fn desk(&self) -> Option<u64> {
+        self.desk
+    }
+
+    pub(crate) fn set_desk(&mut self, desk: Option<u64>) {
+        self.desk = desk;
+    }
+
     pub fn is_paid(&self) -> bool {
         self.is_paid
     }

@@ -201,7 +201,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
-- Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
+- Health: **counselors** — the city can pay counselors in clinics, or opt into a finite staffed single-site desk for stressed households. See [Counselors](docs/HLT05_COUNSELORS.md).
 - History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md). Paid [clinical case reviews](docs/EDU05_CLINICAL_RESEARCH.md) use actual staffed, occupied hospital beds to advance the same research target.
@@ -318,7 +318,7 @@ Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or 
 
 The menu of a running city can also start a new one. See [A new city from the menu](docs/UX07_NEW_CITY.md).
 
-The menu keeps up to five cities and an autosave that is made every five minutes of play. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
+The menu keeps up to five cities and an autosave that is made every five minutes of play. An opt-in history keeps the two previous automatic snapshots for recovery or download. See [Save slots](docs/GAM01_SAVE_SLOTS.md). There you can also download a city as a file and open it later, on this computer or another. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Clear map colors
 

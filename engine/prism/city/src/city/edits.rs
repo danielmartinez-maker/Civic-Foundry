@@ -97,7 +97,7 @@ use crate::stadium::NoSuchPrice;
 use crate::subsidies::{MovingHelp, Support as Subsidy};
 use crate::tariffs::{NoSuchShare, SocialTariff};
 use crate::taxes::TaxRefusal;
-use crate::tolls::{InvalidTollRate, TollRefusal};
+use crate::tolls::{InvalidTollRate, TollCapRefusal, TollRefusal};
 use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
 use crate::utilities::UtilityKind;
@@ -283,6 +283,7 @@ edits! {
     PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: Zoning) -> Result<usize, SurveyRefusal>;
     PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
     PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    SetCounselingDesk choose_counseling_desk do_choose_counseling_desk(site: Option<u64>) -> Result<(), String>;
     ChooseStressRelocation choose_stress_relocation do_choose_stress_relocation(enabled: bool) -> ();
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
@@ -378,6 +379,7 @@ edits! {
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
     LetTollsFollowTraffic let_tolls_follow_traffic do_let_tolls_follow_traffic(follows: bool) -> ();
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
+    SetTollPointCap set_toll_point_cap do_set_toll_point_cap(cell: usize, max_cents: Option<u32>) -> Result<(), TollCapRefusal>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;

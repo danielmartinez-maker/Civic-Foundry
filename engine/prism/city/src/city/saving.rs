@@ -246,6 +246,7 @@ impl City {
             appeals: self.appeals.saved(),
             leaving: self.leaving.saved(self.tick),
             counselors: self.features.counselors.saved(),
+            counseling_desk: self.features.counselors.desk(),
             hearings: self.features.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),

@@ -12,10 +12,12 @@ from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
+from rust_autosave_history_smoke import check_autosave_history, check_autosave_toll_cross
 from rust_planning_ruler_smoke import check as check_planning_ruler
 from rust_planning_network_history_smoke import check as check_planning_network_history
 from rust_cluster_history_smoke import check as check_cluster_history
 from rust_business_network_smoke import check as check_business_network
+from rust_toll_point_cap_smoke import check as check_toll_point_cap
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_detention_smoke import check as check_detention
 from rust_history_chronicle_smoke import check as check_history_chronicle
@@ -3600,6 +3602,46 @@ def check_counselors() -> None:
         assert "counselors" not in game.save()
 
 
+def check_counseling_desk() -> None:
+    """Dedicated desk choices use actual staffed facilities and survive reload."""
+    for width, height in [(1600, 1000), (1024, 650)]:
+        with open_game(width, height, start="play-living") as game:
+            page = game.page
+            game.call("setSpeed", 0)
+            page.get_by_test_id("tab-city").click()
+            desk = page.get_by_test_id("counseling-desk")
+            apply = page.get_by_test_id("apply-counseling-desk")
+            status = page.get_by_test_id("counselors-status")
+            before = game.save()
+            assert "counselingDesk" not in before
+            first = desk.locator("option:not([disabled])").nth(1)
+            value = first.get_attribute("value")
+            assert value and value.startswith("service:")
+            desk.select_option(value)
+            apply.press("Enter")
+            expect(status).to_contain_text("Desk capacity:")
+            expect(status).to_contain_text("left waiting:")
+            expect(desk).to_be_focused()
+            configured = game.save()
+            assert configured["counselingDesk"] == int(value.split(":")[1])
+            assert "counselors" not in configured
+            game.load(configured)
+            expect(desk).to_have_value(value)
+            assert game.save() == configured
+            page.get_by_test_id("counselors").select_option("offered")
+            expect(status).to_contain_text("Assigned:")
+            funded = game.save()
+            assert funded["counselors"]["paid"] is True
+            assert funded["counselingDesk"] == configured["counselingDesk"]
+            game.load(funded)
+            assert game.save() == funded
+            desk.select_option("")
+            apply.press("Enter")
+            assert "counselingDesk" not in game.save()
+            expect(status).to_contain_text("Counselors reach")
+        print(f"HLT05_COUNSELING_DESK_PASS {width}x{height}")
+
+
 def check_leaving() -> None:
     """The Housing panel says who left the city because of stress, also after loading."""
     with open_game(start="play-living") as game:
@@ -3994,6 +4036,7 @@ def main() -> None:
     for size in ((1600, 1000), (1024, 650)):
         check_stress_relocation(*size)
     check_counselors()
+    check_counseling_desk()
     check_opening_hours()
     check_utility_board()
     check_social_tariff()
@@ -4051,6 +4094,7 @@ def main() -> None:
         check_planning_ruler(*size)
         check_cluster_history(*size)
         check_business_network(*size)
+        check_toll_point_cap(*size)
         check_planning_network_history(*size)
         check_history_weather(*size)
         check_history_fares_covenant(*size)
@@ -4075,6 +4119,8 @@ def main() -> None:
     check_difficulty()
     check_new_city()
     check_slots()
+    check_autosave_history()
+    check_autosave_toll_cross()
     check_save_files()
     check_recording()
     check_flu()
