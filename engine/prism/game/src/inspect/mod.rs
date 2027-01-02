@@ -40,6 +40,7 @@ mod utility;
 use crate::panels::{air, earthquakes, flood_insurance, floods, inspections, reconstruction};
 use prism_city::city::City;
 
+pub use business::{has_input_arrivals, input_arrival_html};
 pub use ground::season_name;
 pub use service::{
     clinical_study, clinical_study_completed, clinical_study_history, hospital_board,

@@ -2017,6 +2017,10 @@ impl City {
             .buy_firm_equipment(cell, firm_id, price_cents, reserve_cents)
     }
 
+    pub(super) fn do_set_domestic_price_lock(&mut self, enabled: bool) {
+        self.economy.set_domestic_price_lock(enabled);
+    }
+
     pub(super) fn do_set_receiving_window(
         &mut self,
         window: prism_domain::economy::ReceivingWindow,

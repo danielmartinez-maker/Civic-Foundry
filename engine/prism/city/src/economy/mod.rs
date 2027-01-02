@@ -644,6 +644,15 @@ impl Economy {
         self.trucks.warehouse_admission = admission;
     }
 
+    /// Lock the domestic index for newly departing firm-to-firm loads.
+    pub fn domestic_price_lock(&self) -> bool {
+        self.markets.domestic_price_lock
+    }
+
+    pub(crate) fn set_domestic_price_lock(&mut self, enabled: bool) {
+        self.markets.domestic_price_lock = enabled;
+    }
+
     pub fn receiving_window(&self) -> prism_domain::economy::ReceivingWindow {
         self.trucks.receiving_window
     }
@@ -1019,7 +1028,9 @@ impl Economy {
             value *= if from.or(to).is_some() {
                 self.markets.region[commodity as usize]
             } else {
-                self.markets.goods[commodity as usize]
+                shipment
+                    .locked_index
+                    .unwrap_or(self.markets.goods[commodity as usize])
             };
             if from.is_some() {
                 value *= 1.0 + surcharges[commodity as usize];
@@ -1966,6 +1977,10 @@ impl Economy {
             ends,
             created_tick: tick,
             cost: travel,
+            locked_index: (self.markets.domestic_price_lock
+                && offer.from.firm().is_some()
+                && order.destination.firm().is_some())
+            .then(|| self.markets.goods[order.commodity as usize]),
         };
         self.next_shipment += 1;
         let sender = offer.from.firm();
@@ -3700,6 +3715,154 @@ mod supplier_index_tests {
         loaded.set_warehouse_admission(WarehouseAdmission::Unrestricted);
         assert!(
             !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("warehouseAdmission")
+        );
+    }
+
+    #[test]
+    fn domestic_price_lock_preserves_actual_dispatch_index_and_conservation() {
+        with_freight_fixture(|mut economy, around| {
+            let good = Commodity::ConsumerGoods;
+            let buyer = FirmNumber::new(2);
+            economy.markets.goods[good as usize] = 0.8;
+            let mut live = economy.clone();
+            economy.set_domestic_price_lock(true);
+            economy.send_trucks(10, around);
+            live.send_trucks(10, around);
+            assert_eq!(economy.trucks.list().len(), 2);
+            assert!(
+                economy
+                    .trucks
+                    .list()
+                    .iter()
+                    .all(|t| t.shipment.locked_index == Some(0.8))
+            );
+            assert!(
+                live.trucks
+                    .list()
+                    .iter()
+                    .all(|t| t.shipment.locked_index.is_none())
+            );
+            let total = economy.goods_accounted();
+            // A policy change only applies to new dispatches.
+            economy.set_domestic_price_lock(false);
+            economy.markets.goods[good as usize] = 1.3;
+            live.markets.goods[good as usize] = 1.3;
+            for model in [&mut economy, &mut live] {
+                let mut junctions = Junctions::default();
+                for tick in 11..250 {
+                    model.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+                }
+                assert_eq!(model.totals.deliveries, 2);
+                assert_eq!(model.goods_accounted(), total);
+                let input = model.firms.get_mut(buyer).unwrap().book().input_cost;
+                let revenue: f64 = [1, 11]
+                    .iter()
+                    .map(|&number| {
+                        model
+                            .firms
+                            .get_mut(FirmNumber::new(number))
+                            .unwrap()
+                            .book()
+                            .revenue
+                    })
+                    .sum();
+                assert_eq!(input, revenue);
+            }
+            let base = economy.definitions.goods().price(good) * 10.0;
+            assert!(
+                (economy.firms.get_mut(buyer).unwrap().book().input_cost - base * 0.8).abs() < 1e-9
+            );
+            assert!(
+                (live.firms.get_mut(buyer).unwrap().book().input_cost - base * 1.3).abs() < 1e-9
+            );
+        });
+    }
+
+    #[test]
+    fn domestic_price_lock_requotes_returned_freight_and_validates_saved_index() {
+        with_freight_fixture(|mut economy, around| {
+            let good = Commodity::ConsumerGoods;
+            economy.set_domestic_price_lock(true);
+            economy.markets.goods[good as usize] = 0.8;
+            economy.send_trucks(10, around);
+            let saved = economy.trucks.saved(around.network);
+            assert_eq!(saved.vehicles[0].shipment.locked_index, Some(0.8));
+            assert_eq!(
+                Trucks::load(saved.clone(), &economy.grid, around.network).unwrap(),
+                economy.trucks
+            );
+            for bad in [0.69, 1.41, f64::NAN, f64::INFINITY] {
+                let mut invalid = saved.clone();
+                invalid.vehicles[0].shipment.locked_index = Some(bad);
+                assert!(Trucks::load(invalid, &economy.grid, around.network).is_err());
+            }
+            let mut invalid = saved.clone();
+            invalid.vehicles[0].shipment.origin_kind = prism_domain::economy::PartnerKind::Gateway;
+            invalid.vehicles[0].shipment.origin_id = Place::of(0, economy.grid.width).gateway_id();
+            assert!(Trucks::load(invalid, &economy.grid, around.network).is_err());
+            let all = economy.goods_accounted();
+            let returned = economy.trucks.remove_if(|_| true);
+            economy.end_shipments(
+                returned
+                    .into_iter()
+                    .map(|shipment| Ending {
+                        shipment,
+                        lateness: None,
+                    })
+                    .collect(),
+                around.surcharges,
+            );
+            assert_eq!(economy.totals.deliveries, 0);
+            assert_eq!(economy.goods_accounted(), all);
+            economy.markets.goods[good as usize] = 1.3;
+            economy.send_trucks(11, around);
+            assert_eq!(economy.trucks.list().len(), 2);
+            assert!(
+                economy
+                    .trucks
+                    .list()
+                    .iter()
+                    .all(|t| t.shipment.locked_index == Some(1.3))
+            );
+            assert_eq!(economy.goods_accounted(), all);
+        });
+    }
+
+    #[test]
+    fn domestic_price_lock_typed_policy_save_and_legacy_rejection() {
+        use crate::city::City;
+        let mut city = City::living().ok().unwrap();
+        let baseline = city.save_file().unwrap();
+        let mut replay = City::load(&baseline).unwrap();
+        assert!(!city.economy().domestic_price_lock());
+        assert!(!String::from_utf8_lossy(&baseline).contains("domesticPriceLock"));
+        city.set_domestic_price_lock(true);
+        let saved = city.save_file().unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        assert!(loaded.economy().domestic_price_lock());
+        assert!(replay.redo(&city.journal().entries().last().unwrap().edit));
+        for _ in 0..8 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+            replay.step().unwrap();
+        }
+        assert_eq!(city.save_file(), loaded.save_file());
+        assert_eq!(replay.save_file(), loaded.save_file());
+        let mut legacy: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        legacy["saveFormat"] = serde_json::json!(1);
+        let imported = prism_domain::compat::city_save::import_city_save_json(
+            &serde_json::to_vec(&legacy).unwrap(),
+        );
+        assert!(
+            matches!(imported, Err(prism_domain::error::P2AError::Decode { message })
+            if message == "domestic freight price locks require save format 2")
+        );
+        let mut invalid: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        invalid["economyDomain"]["markets"]["domesticPriceLock"] = serde_json::json!("invalid");
+        assert!(City::load(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        loaded.set_domestic_price_lock(false);
+        assert!(
+            !String::from_utf8_lossy(&loaded.save_file().unwrap()).contains("domesticPriceLock")
         );
     }
 

@@ -4,6 +4,7 @@
 #![deny(clippy::unwrap_used)]
 
 mod app;
+mod binding_language;
 mod bindings;
 mod budget;
 mod choices;

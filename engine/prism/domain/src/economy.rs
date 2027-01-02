@@ -142,6 +142,17 @@ pub struct SavedMarkets {
     pub wages: [f64; 3],
     /// What came from the region this month, less what went there.
     pub bought: Vec<f64>,
+    /// Opt-in index lock for newly dispatched local firm-to-firm freight.
+    #[serde(
+        default,
+        rename = "domesticPriceLock",
+        skip_serializing_if = "is_false"
+    )]
+    pub domestic_price_lock: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -433,6 +444,9 @@ pub struct SavedShipment {
     pub destination_node_id: String,
     pub created_tick: u64,
     pub generalized_cost: f64,
+    /// Absent on old, unlocked and gateway shipments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_index: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

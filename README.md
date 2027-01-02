@@ -44,7 +44,7 @@ From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate 
 
 Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
 
-Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use.
+Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use. Open Input arrival forecast for a current optimistic road-travel bound on dispatched inputs, with unknown shipments identified separately.
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
@@ -450,6 +450,8 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 **Warehouse receiving capacity:** In **Economy**, optionally require room before a warehouse-bound truck can leave. Inspect an operating warehouse to see the stock, incoming trucks, and space kept for freight that might return. See [Warehouse admission](docs/LOG01_WAREHOUSE_ADMISSION.md).
 
 **Freight dispatch:** Select supply-first, oldest-first or largest-first ordering and see occupied truck slots and actual waiting requests. See [Freight dispatch priorities](docs/LOG02_FREIGHT_DISPATCH.md).
+
+**Domestic freight pricing:** Choose between the live local index at delivery or locking the local index when new firm-to-firm freight leaves. See [Domestic price lock](docs/ECO06_DOMESTIC_PRICE_LOCK.md).
 
 ## Street directory
 

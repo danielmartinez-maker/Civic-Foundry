@@ -7,7 +7,7 @@ use prism_game::panels::escape;
 use prism_game::tools::TOOLS;
 use web_sys::Element;
 
-use crate::{app::App, page, storage};
+use crate::{app::App, binding_language, page, storage, tutorial_language::Language};
 
 fn option(value: &str, label: &str) -> String {
     format!(
@@ -18,6 +18,67 @@ fn option(value: &str, label: &str) -> String {
 }
 
 impl App {
+    pub fn show_binding_language(&self) {
+        let language = self.binding_language;
+        let entry = r#"#city-menu [data-do="keys"]"#;
+        if let Some(button) = page::find::<Element>(entry) {
+            page::set_attribute(&button, "lang", language.id());
+        }
+        page::write(
+            entry,
+            language.pick("Show all keys", "Mostrar todos los atajos"),
+        );
+        if let Some(dialog) = page::find::<Element>("#keys") {
+            page::set_attribute(&dialog, "lang", language.id());
+        }
+        page::set_value("#binding-language", language.id());
+        for (selector, english, spanish) in [
+            ("#keys-title", "Keys", "Atajos de teclado"),
+            (r#"#keys [data-do="close-keys"]"#, "Close", "Cerrar"),
+            (
+                "#keys summary",
+                "Change keyboard shortcuts",
+                "Cambiar atajos de teclado",
+            ),
+            (
+                "#keys .binding-editor > p:first-of-type",
+                "Choose an action and a shortcut. Free an occupied key by changing its current action first. Tab, Enter, Esc, Shift + arrows and system shortcuts stay fixed.",
+                "Elige una acción y un atajo. Para liberar una tecla ocupada, cambia primero su acción actual. Tab, Intro, Esc, Mayús + flechas y los atajos del sistema no cambian.",
+            ),
+            (r#"#keys label[for="binding-action"]"#, "Action", "Acción"),
+            (r#"#keys label[for="binding-key"]"#, "Shortcut", "Atajo"),
+            (
+                r#"#keys [data-do="apply-binding"]"#,
+                "Apply shortcut",
+                "Aplicar atajo",
+            ),
+            (
+                r#"#keys [data-do="reset-bindings"]"#,
+                "Restore all defaults",
+                "Restaurar todos los valores predeterminados",
+            ),
+        ] {
+            page::write(selector, language.pick(english, spanish));
+        }
+    }
+
+    pub fn choose_binding_language(&mut self, id: &str) {
+        let action = page::value("#binding-action");
+        let chord = page::value("#binding-key");
+        self.binding_language = Language::from_id(id);
+        storage::keep_binding_language(self.binding_language);
+        if let Some(actions) = page::find::<Element>("#binding-action") {
+            actions.set_inner_html("");
+        }
+        self.write_bindings();
+        page::set_value("#binding-action", &action);
+        self.show_current_binding();
+        if !chord.is_empty() {
+            page::set_value("#binding-key", &chord);
+        }
+        page::write("#binding-result", "");
+    }
+
     pub fn show_current_binding(&self) {
         let action = page::value("#binding-action");
         page::set_value(
@@ -36,39 +97,54 @@ impl App {
             &page::value("#binding-action"),
             &page::value("#binding-key"),
         ) {
-            page::write("#binding-result", message);
+            page::write(
+                "#binding-result",
+                binding_language::label(self.binding_language, message),
+            );
             return;
         }
         let saved = storage::keep_bindings(&self.bindings);
         self.write_bindings();
         self.show_binding_hints();
+        let language = self.binding_language;
         page::write(
             "#binding-result",
             if !saved {
-                "Applied for this session only: browser storage is unavailable."
+                language.pick(
+                    "Applied for this session only: browser storage is unavailable.",
+                    "Aplicado solo en esta sesión: el almacenamiento del navegador no está disponible.",
+                )
             } else if reset {
-                "Default shortcuts restored."
+                language.pick(
+                    "Default shortcuts restored.",
+                    "Atajos predeterminados restaurados.",
+                )
             } else {
-                "Shortcut saved."
+                language.pick("Shortcut saved.", "Atajo guardado.")
             },
         );
     }
 
     pub fn write_bindings(&self) {
+        self.show_binding_language();
+        let language = self.binding_language;
         let Some(actions) = page::find::<Element>("#binding-action") else {
             return;
         };
         if actions.child_element_count() == 0 {
             actions.set_inner_html(
                 &commands()
-                    .map(|(id, label)| option(id, label))
+                    .map(|(id, label)| option(id, binding_language::label(language, label)))
                     .collect::<String>(),
             );
             if let Some(select) = page::find::<Element>("#binding-key") {
-                let mut html = option("Default", "Default shortcut");
-                html += &option("Unassigned", "No shortcut");
+                let mut html = option(
+                    "Default",
+                    language.pick("Default shortcut", "Atajo predeterminado"),
+                );
+                html += &option("Unassigned", language.pick("No shortcut", "Sin atajo"));
                 for key in alternatives() {
-                    html += &option(&key, &key);
+                    html += &option(&key, &binding_language::chord(language, &key));
                 }
                 select.set_inner_html(&html);
             }
@@ -79,7 +155,10 @@ impl App {
         };
         let mut html = String::new();
         for section in keys::list() {
-            html += &format!("<section><h3>{}</h3><dl>", escape(section.title));
+            html += &format!(
+                "<section><h3>{}</h3><dl>",
+                escape(binding_language::label(language, section.title))
+            );
             for (key, label) in section.keys {
                 let entries = match (section.title, label) {
                     ("Map", "Move")
@@ -119,8 +198,8 @@ impl App {
                         .map_or(default, String::as_str);
                     html += &format!(
                         "<div><dt><kbd>{}</kbd></dt><dd>{}</dd></div>",
-                        escape(key),
-                        escape(label)
+                        escape(&binding_language::chord(language, key)),
+                        escape(binding_language::label(language, label))
                     );
                 }
             }
