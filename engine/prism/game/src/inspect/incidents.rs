@@ -14,7 +14,7 @@ pub fn network_html(city: &City) -> String {
         .next_end_tick
         .map_or_else(|| "none".to_owned(), |end| end.to_string());
     let mut html = format!(
-        r#"<p>Snapshot at tick {}. Close and reopen to refresh.</p><p data-testid="incident-report-counts">Active records: {}. Crashes: {crash}; breakdowns: {breakdown}; closures: {closure}; hazards: {hazard}.</p><p data-testid="incident-report-links">Affected live links: {}. Capacity-closed directions: {}; lane-only blocked directions: {}.</p><p data-testid="incident-report-end">Next scheduled end: {next} (may change).</p>"#,
+        r#"<details data-testid="network-incident-report"><summary>Network incident report</summary><p>Snapshot at tick {}. Close and reopen to refresh.</p><p data-testid="incident-report-counts">Active records: {}. Crashes: {crash}; breakdowns: {breakdown}; closures: {closure}; hazards: {hazard}.</p><p data-testid="incident-report-links">Affected live links: {}. Capacity-closed directions: {}; lane-only blocked directions: {}.</p><p data-testid="incident-report-end">Next scheduled end: {next} (may change).</p>"#,
         city.tick,
         report.active_records,
         report.affected_links,
@@ -22,7 +22,7 @@ pub fn network_html(city: &City) -> String {
         report.lane_only_directions
     );
     if report.worst.is_empty() {
-        html.push_str("<p>No affected live roads at this tick.</p>");
+        html.push_str("<p>No affected live roads at this tick.</p></details>");
         return html;
     }
     let width = city.world.terrain().grid.width;
@@ -36,7 +36,7 @@ pub fn network_html(city: &City) -> String {
             r#"<li data-testid="incident-report-link">{a} to {b}: {there}. {b} to {a}: {back}.</li>"#
         );
     }
-    html.push_str("</ul><p>Combined modeled approach capacity and added ticks; not measured actual trip time. Active records are not lifetime incident totals.</p>");
+    html.push_str("</ul><p>Combined modeled approach capacity and added ticks; not measured actual trip time. Active records are not lifetime incident totals.</p></details>");
     html
 }
 
