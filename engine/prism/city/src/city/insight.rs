@@ -411,6 +411,61 @@ pub struct RoadAccess {
     /// The first of those that are cut off or without a road: their name, the cell in the
     /// middle, and whether there is a road.
     pub alerts: Vec<(String, usize, bool)>,
+    /// Capacity, turn and route constraints among the connected parcels.
+    pub constraints: AccessConstraints,
+    /// The first connected parcels with a constraint: their name, the cell in
+    /// the middle, and which constraints hold.
+    pub constrained_alerts: Vec<ConstrainedParcel>,
+}
+
+/// How the access of connected occupied parcels is constrained. Every count
+/// is of connected parcels only, and a parcel can count more than once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessConstraints {
+    /// One live frontage road: closing it cuts the parcel off.
+    pub single_frontage: usize,
+    /// Every live frontage road is a local street, with no collector or
+    /// arterial frontage to carry more traffic.
+    pub local_only: usize,
+    /// Every junction in front of the parcel bans a left turn for private
+    /// cars.
+    pub turn_limited: usize,
+    /// At least one of the constraints above.
+    pub constrained: usize,
+}
+
+/// A connected occupied parcel whose access is constrained.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConstrainedParcel {
+    pub id: String,
+    /// The cell in the middle of the parcel.
+    pub cell: usize,
+    pub constraints: ParcelConstraints,
+}
+
+/// Which constraints hold for one connected parcel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ParcelConstraints {
+    pub single_frontage: bool,
+    pub local_only: bool,
+    pub turn_limited: bool,
+}
+
+impl ParcelConstraints {
+    pub fn is_constrained(&self) -> bool {
+        self.single_frontage || self.local_only || self.turn_limited
+    }
+}
+
+/// The constraints of a connected parcel from the kinds of its live frontage
+/// roads and, for each junction in front of it, whether that junction bans a
+/// left turn for private cars.
+fn constraints_of(frontage: &[RoadKind], doorstep_bans: &[bool]) -> ParcelConstraints {
+    ParcelConstraints {
+        single_frontage: frontage.len() == 1,
+        local_only: !frontage.is_empty() && frontage.iter().all(|kind| *kind == RoadKind::Local),
+        turn_limited: !doorstep_bans.is_empty() && doorstep_bans.iter().all(|ban| *ban),
+    }
 }
 
 /// How many parcels `RoadAccess` lists.
@@ -439,8 +494,13 @@ impl City {
                 continue;
             };
             let sides = parcel.frontage_edge_ids.iter();
-            let roads = sides.filter_map(|side| self.road_beside(side)?);
-            let groups: Vec<_> = roads.filter_map(|road| self.road_groups.at(road)).collect();
+            let mut roads: Vec<_> = sides.filter_map(|side| self.road_beside(side)?).collect();
+            roads.sort_unstable();
+            roads.dedup();
+            let groups: Vec<_> = roads
+                .iter()
+                .filter_map(|road| self.road_groups.at(*road))
+                .collect();
             let has_road = !groups.is_empty();
             if has_road && ways_out.is_empty() {
                 report.unknown += 1;
@@ -448,6 +508,29 @@ impl City {
             }
             if groups.iter().any(|group| ways_out.contains(group)) {
                 report.connected += 1;
+                let kinds: Vec<_> = roads
+                    .iter()
+                    .filter_map(|road| self.roads.cells()[*road])
+                    .collect();
+                let bans: Vec<_> = self
+                    .doorsteps(parcel)
+                    .iter()
+                    .map(|junction| self.bans_left_turn(*junction))
+                    .collect();
+                let constraints = constraints_of(&kinds, &bans);
+                if constraints.is_constrained() {
+                    report.constraints.single_frontage += constraints.single_frontage as usize;
+                    report.constraints.local_only += constraints.local_only as usize;
+                    report.constraints.turn_limited += constraints.turn_limited as usize;
+                    report.constraints.constrained += 1;
+                    if report.constrained_alerts.len() < ALERTS {
+                        report.constrained_alerts.push(ConstrainedParcel {
+                            id: id.clone(),
+                            cell: parcel_cell(parcel, grid),
+                            constraints,
+                        });
+                    }
+                }
                 continue;
             }
             if has_road {
@@ -456,16 +539,22 @@ impl City {
                 report.without_road += 1;
             }
             if report.alerts.len() < ALERTS {
-                let at = |meters: f64, cells: usize| {
-                    clamp((meters / CELL_METERS).floor(), 0.0, cells as f64 - 1.0) as usize
-                };
-                let WorldPoint { x, y } = parcel.centroid;
-                let cell = at(y, grid.height) * grid.width + at(x, grid.width);
-                report.alerts.push((id.clone(), cell, has_road));
+                report
+                    .alerts
+                    .push((id.clone(), parcel_cell(parcel, grid), has_road));
             }
         }
         report
     }
+}
+
+/// The cell in the middle of a parcel.
+fn parcel_cell(parcel: &Parcel, grid: &prism_world::drainage::Grid) -> usize {
+    let at = |meters: f64, cells: usize| {
+        clamp((meters / CELL_METERS).floor(), 0.0, cells as f64 - 1.0) as usize
+    };
+    let WorldPoint { x, y } = parcel.centroid;
+    at(y, grid.height) * grid.width + at(x, grid.width)
 }
 
 /// A left turn that private cars can be banned from.
@@ -482,6 +571,16 @@ pub struct LeftTurn {
 }
 
 impl City {
+    /// Whether private cars are banned from any left turn at a junction.
+    fn bans_left_turn(&self, junction: usize) -> bool {
+        let network = &self.network;
+        network.turns().iter().any(|turn| {
+            turn.kind == TurnKind::Left
+                && turn.closed_to_private_cars
+                && network.carriageways()[turn.from].to == junction
+        })
+    }
+
     /// The left turns at a cell in the order of their names.
     pub fn left_turns(&self, cell: usize) -> Vec<LeftTurn> {
         let network = &self.network;
@@ -688,5 +787,64 @@ impl City {
             meters: route.carriageways.len() as f64 * CYCLING_METERS,
             ticks: route.cost,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ANA-05: capacity, turn and route constraints of a connected parcel.
+    #[test]
+    fn ana05_fragile_access_counts_capacity_turn_and_route_constraints() {
+        // One local frontage road, and its only doorstep bans a left turn:
+        // constrained on all three counts.
+        let fragile = constraints_of(&[RoadKind::Local], &[true]);
+        assert!(fragile.single_frontage);
+        assert!(fragile.local_only);
+        assert!(fragile.turn_limited);
+        assert!(fragile.is_constrained());
+
+        // Two frontage roads, one of them a collector, and a doorstep
+        // without a ban: no constraint.
+        let sound = constraints_of(&[RoadKind::Local, RoadKind::Collector], &[true, false]);
+        assert!(!sound.single_frontage);
+        assert!(!sound.local_only);
+        assert!(!sound.turn_limited);
+        assert!(!sound.is_constrained());
+
+        // An arterial frontage is not local-only, however few roads there are.
+        let arterial = constraints_of(&[RoadKind::Arterial], &[]);
+        assert!(arterial.single_frontage);
+        assert!(!arterial.local_only);
+        // No doorstep junction is not evidence of a turn ban.
+        assert!(!arterial.turn_limited);
+
+        // Every doorstep bans a left turn, even with several frontages.
+        let banned = constraints_of(
+            &[RoadKind::Collector, RoadKind::Collector],
+            &[true, true, true],
+        );
+        assert!(!banned.single_frontage);
+        assert!(!banned.local_only);
+        assert!(banned.turn_limited);
+    }
+
+    #[test]
+    fn ana05_road_access_constraints_stay_within_connected_parcels() {
+        let city = City::living().ok().unwrap();
+        let access = city.road_access();
+        let again = city.road_access();
+        assert_eq!(access, again, "the report is deterministic");
+        let constraints = access.constraints;
+        assert!(constraints.single_frontage <= access.connected);
+        assert!(constraints.local_only <= access.connected);
+        assert!(constraints.turn_limited <= access.connected);
+        assert!(constraints.constrained <= access.connected);
+        assert!(access.constrained_alerts.len() <= ALERTS);
+        assert!(access.constrained_alerts.len() <= constraints.constrained);
+        for alert in &access.constrained_alerts {
+            assert!(alert.constraints.is_constrained());
+        }
     }
 }
