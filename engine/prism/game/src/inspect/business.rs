@@ -349,7 +349,9 @@ pub fn warehouse_expansion_html(city: &City, cell: usize) -> String {
     }
     let heading = r#"<section><h3 id="warehouse-expansion-heading" tabindex="-1">Municipal warehouse shelf</h3>"#;
     let Ok(quote) = city.quote_warehouse_expansion(cell) else {
-        return format!("{heading}<p>No prepared input shelf expansion is available within the capacity limit.</p></section>");
+        return format!(
+            "{heading}<p>No prepared input shelf expansion is available within the capacity limit.</p></section>"
+        );
     };
     let Some(good) = firm.trade().goods.get(quote.commodity) else {
         return String::new();
